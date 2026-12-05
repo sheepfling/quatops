@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from types import MappingProxyType
+from typing import Final
 
-_AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
+_AXIS_INDEX: Final = MappingProxyType({"x": 0, "y": 1, "z": 2})
 
 
 class SignedAxisMap:

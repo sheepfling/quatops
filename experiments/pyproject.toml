@@ -31,6 +31,9 @@ proj = ["pyproj==3.7.2; python_version >= '3.11'"]
 reference = ["numpy>=1.20", "scipy>=1.18; python_version >= '3.12'"]
 dev = ["pyright[nodejs]==1.1.414", "pytest>=7", "ruff>=0.8"]
 
+# Extras above select the capture dependencies. The uv setting below does not
+# select an extra; it only resolves the declared quatops dependency to this
+# checkout for local runs. Plain pip does not read that setting.
 # The native capture package consumes this checkout's scripts without publishing
 # them as a second distribution.
 [tool.uv.sources]

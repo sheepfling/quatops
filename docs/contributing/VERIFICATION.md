@@ -59,6 +59,11 @@ python -m pip install -r requirements-dev-experimental.txt
 python -m alphus --root . --config quality-gates.toml --run --profile review --output plain
 ```
 
+The lint dependencies live in the `dev-experimental` extra; the requirements
+file only selects that extra. Alphus itself is pinned separately to a source
+revision so the published QuatOps extras do not contain a direct GitHub
+dependency.
+
 The normal CI, type-check, package, and evidence-replay jobs remain unchanged.
 
 Before pushing, run the checks in a Linux Docker container as well:
