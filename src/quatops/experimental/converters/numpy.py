@@ -59,14 +59,20 @@ def _require_unit_quaternion_batch(values: Any, component_axis: int) -> None:
         )
 
 
+def _map_signed_axes(values_wxyz: np.ndarray, mapping: SignedAxisMap) -> np.ndarray:
+    if np.issubdtype(values_wxyz.dtype, np.unsignedinteger):
+        values_wxyz = values_wxyz.astype(np.float64)
+    xyzw = _engine_numpy.map_hamilton_wxyz(values_wxyz, mapping)
+    return xyzw[..., (3, 0, 1, 2)]
+
+
 def _to_destination_wxyz(
     values_wxyz: np.ndarray, frame_map: SemanticQuaternionMap
 ) -> np.ndarray:
     compiled = frame_map._compiled
     shared_map = compiled._shared_map
     if isinstance(shared_map, SignedAxisMap):
-        xyzw = _engine_numpy.map_hamilton_wxyz(values_wxyz, shared_map)
-        return xyzw[..., (3, 0, 1, 2)]
+        return _map_signed_axes(values_wxyz, shared_map)
     after_world = _hamilton.multiply(
         np.asarray(compiled.world_correction_wxyz), values_wxyz
     )
@@ -82,8 +88,7 @@ def _from_destination_wxyz(
     compiled = frame_map._compiled
     shared_map = compiled._shared_map
     if isinstance(shared_map, SignedAxisMap):
-        xyzw = _engine_numpy.map_hamilton_wxyz(values_wxyz, shared_map.inverse())
-        return xyzw[..., (3, 0, 1, 2)]
+        return _map_signed_axes(values_wxyz, shared_map.inverse())
     before_body = _hamilton.multiply(
         np.asarray(_scalar_hamilton.inverse(compiled.world_correction_wxyz)),
         values_wxyz,
@@ -100,8 +105,8 @@ def to_target_array(
     """Convert a canonical WXYZ batch to a target's declared representation.
 
     The source batch carries its parent/child frame IDs. Signed-axis maps keep
-    the input dtype; general world/body corrections and rotation-vector
-    conversion use the float64 Hamilton NumPy kernels.
+    the input dtype unless it is unsigned, which uses float64 to preserve
+    negative coefficients. General corrections and rotation vectors use float64.
     """
     if not isinstance(orientations, FramedOrientationBatch):
         raise TypeError("orientations must be a FramedOrientationBatch")

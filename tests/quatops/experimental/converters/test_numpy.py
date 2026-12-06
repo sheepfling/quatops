@@ -1,6 +1,9 @@
 """Tests for common vectorized target conversion."""
 
+from dataclasses import replace
+
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
 from quatops.experimental.converters import (
@@ -14,7 +17,7 @@ from quatops.experimental.engines import OrthogonalBasisMap, SignedAxisMap
 from quatops.python import hamilton
 
 
-def _semantic_map(general=False):
+def _semantic_map(general=False, target_basis=None):
     identity = SignedAxisMap(("x", "y", "z"))
     source_world = CoordinateFrame(
         "source.world", "world-reference", ("right", "forward", "up"), identity
@@ -39,10 +42,18 @@ def _semantic_map(general=False):
         )
     else:
         target_world = CoordinateFrame(
-            "target.world", "world-reference", ("x", "y", "z"), identity
+            "target.world",
+            "world-reference",
+            ("x", "y", "z"),
+            target_basis or identity,
+            handedness="left" if target_basis else "right",
         )
         target_body = CoordinateFrame(
-            "target.body", "body-reference", ("x", "y", "z"), identity
+            "target.body",
+            "body-reference",
+            ("x", "y", "z"),
+            target_basis or identity,
+            handedness="left" if target_basis else "right",
         )
     return SemanticQuaternionMap(
         FrameCorrespondence(source_world, target_world),
@@ -148,3 +159,21 @@ def test_vectorized_converter_rejects_mismatched_frame_labels():
         assert "child frame" in str(error)
     else:
         raise AssertionError("expected mismatched frame label to be rejected")
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint64])
+def test_signed_axis_conversion_promotes_unsigned_quaternions_in_both_directions(dtype):
+    mapping = _semantic_map(target_basis=SignedAxisMap(("x", "z", "y")))
+    values = np.array([[0, 1, 0, 0]], dtype=dtype)
+    source = FramedOrientationBatch(values, "source.body", "source.world")
+    profile = get_converter("blender.mathutils.quaternion")
+
+    target = profile.to_target_array(source, mapping)
+    np.testing.assert_array_equal(target.values, [[0, -1, 0, 0]])
+    np.testing.assert_array_equal(
+        profile.from_target_array(target, mapping).values, values
+    )
+
+    unsigned_target = replace(target, values=values)
+    reverse = profile.from_target_array(unsigned_target, mapping)
+    np.testing.assert_array_equal(reverse.values, [[0, -1, 0, 0]])
