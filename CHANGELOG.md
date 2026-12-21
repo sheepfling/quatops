@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Catalogs scalar and NumPy operations and verifies primary references
-  and behavioral requirements for storage and rotation conversions.
+  and behavioral requirements for algebra, storage and rotation conversions.
+- Fixes Hamilton dataclass `norm` returning infinity when the norm exceeds
+  the float range. It now raises the documented `OverflowError`.
 - Fixes JPL imports in fresh interpreters.
 
 ## 0.1.0a0

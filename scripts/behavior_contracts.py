@@ -12,7 +12,10 @@ def requirements(registry):
     seen = set(registry["requirements"])
     for key, spec in registry["requirements"].items():
         yield key, spec, key.partition(".")[2]
-    for variant, group in registry.get("groups", {}).items():
+    for group_id, group in registry.get("groups", {}).items():
+        # Optional family prefixes let suites share variant names without
+        # changing public operation.variant IDs.
+        variant = group_id.split(".", 1)[-1]
         spec = group.copy()
         operations = spec.pop("operations")
         if not operations:

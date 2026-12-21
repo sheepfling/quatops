@@ -70,6 +70,63 @@
     },
     "swing_twist": {
       "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "add": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "commutator": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "conjugate": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "divide": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "dot": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "inverse": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "left_divide": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "multiply": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "negate": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "norm": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "norm_squared": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "normalize": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "right_divide": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "scalar_part": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "scale": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "subtract": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "to_left_matrix": {
+      "contract": "docs/API.md#matrix-representations"
+    },
+    "to_right_matrix": {
+      "contract": "docs/API.md#matrix-representations"
+    },
+    "vector_part": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
     }
   },
   "requirements": {
@@ -598,6 +655,366 @@
       "route": "numpy",
       "expectation": "Reject complex arrays even when the imaginary part is zero",
       "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "algebra.coefficients": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Match independent coefficient formulas for non-unit inputs and the public result type",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.zero": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve valid zero operands and reject zero normalization, inversion or divisors",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.malformed": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a three-component quaternion with ValueError",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.nonfinite": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a nonfinite quaternion component with ValueError",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.invalid_rhs": {
+      "operations": [
+        "add",
+        "commutator",
+        "divide",
+        "dot",
+        "left_divide",
+        "multiply",
+        "right_divide",
+        "subtract"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a malformed or nonfinite second operand with ValueError",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.basis_order": {
+      "operations": [
+        "commutator",
+        "divide",
+        "left_divide",
+        "multiply",
+        "right_divide"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Respect both operand orders and the convention cross-product sign on scaled basis vectors",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.zero_numerator": {
+      "operations": [
+        "divide",
+        "left_divide",
+        "right_divide"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Return zero for a zero numerator and nonzero divisor on the correct side",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.invalid_factor": {
+      "operations": [
+        "scale"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a nonfinite or nonscalar scale factor with ValueError",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.large": {
+      "operations": [
+        "inverse",
+        "norm",
+        "normalize"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve finite results at coefficient scale 1e300",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.tiny": {
+      "operations": [
+        "inverse",
+        "norm",
+        "normalize"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve finite results at coefficient scale 1e-300",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.overflow": {
+      "operations": [
+        "add",
+        "dot",
+        "inverse",
+        "multiply",
+        "norm",
+        "norm_squared",
+        "scale",
+        "subtract"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Raise OverflowError when the mathematical result exceeds float64 range",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.batch": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve read-only multidimensional batch axes and match individual coefficient references",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.empty": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve empty axes and float64 output types",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.invalid_batch": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject an entire batch containing one nonfinite sample with ValueError",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.invalid_dtype": {
+      "operations": [
+        "add",
+        "commutator",
+        "conjugate",
+        "divide",
+        "dot",
+        "inverse",
+        "left_divide",
+        "multiply",
+        "negate",
+        "norm",
+        "norm_squared",
+        "normalize",
+        "right_divide",
+        "scalar_part",
+        "scale",
+        "subtract",
+        "to_left_matrix",
+        "to_right_matrix",
+        "vector_part"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject complex arrays with ValueError even for zero imaginary parts",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.incompatible_shapes": {
+      "operations": [
+        "add",
+        "commutator",
+        "divide",
+        "dot",
+        "left_divide",
+        "multiply",
+        "right_divide",
+        "subtract"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject incompatible leading batch dimensions with ValueError",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.mixed_zero": {
+      "operations": [
+        "divide",
+        "inverse",
+        "left_divide",
+        "normalize",
+        "right_divide"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject the entire batch for one undefined zero operand",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.subnormal": {
+      "operations": [
+        "norm",
+        "normalize"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Resolve the norm and direction of four smallest positive binary64 subnormals",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.zero_factor": {
+      "operations": [
+        "scale"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "A zero scalar maps a nonzero quaternion to zero",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "algebra.two_sided": {
+      "operations": [
+        "inverse"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "A non-unit quaternion times its inverse is identity in either order",
+      "test": "tests/test_algebra_contracts.py::test_algebra"
     }
   }
 }

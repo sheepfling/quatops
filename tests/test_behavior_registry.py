@@ -6,6 +6,8 @@ import pytest
 
 from scripts.behavior_contracts import REGISTRY, cases, results
 from scripts.core_catalog import ROOT, load_catalog
+from tests.test_algebra_contracts import ALGEBRA
+from tests.test_algebra_contracts import PARAMETERS as ALGEBRA_CASES
 from tests.test_conversion_contracts import CONVERSIONS, PARAMETERS
 from tests.test_rotate_contracts import (
     ACTION,
@@ -98,26 +100,31 @@ def test_requires_exact_assertion_and_complete_test(problem, status):
     assert next(results([case], reports))["status"] == status
 
 
-def test_conversion_registry_matches_independent_cases():
+@pytest.mark.parametrize(
+    "category,suite,operations,parameters",
+    [
+        ("Storage and rotation conversions", "conversion", CONVERSIONS, PARAMETERS),
+        ("Algebra", "algebra", ALGEBRA, ALGEBRA_CASES),
+    ],
+)
+def test_registry_matches_independent_cases(category, suite, operations, parameters):
     catalog = load_catalog()
     registry = load_catalog(REGISTRY)
     family = {
-        op
-        for op, spec in catalog["operations"].items()
-        if spec["category"] == "Storage and rotation conversions"
+        op for op, spec in catalog["operations"].items() if spec["category"] == category
     }
-    assert family == set(CONVERSIONS) | {"rotate"}
+    assert family == set(operations) | ({"rotate"} if suite == "conversion" else set())
     assert family <= registry["reviewed"].keys()
     expected = {
-        f"tests/test_conversion_contracts.py::test_conversion[{module}-{key}]"
-        for module, key in PARAMETERS
+        f"tests/test_{suite}_contracts.py::test_{suite}[{module}-{key}]"
+        for module, key in parameters
     }
     actual = [
         case["nodeid"]
         for case in cases(catalog, registry)
-        if case["operation"] in CONVERSIONS
+        if case["operation"] in operations
     ]
-    assert len(actual) == len(expected) == len(PARAMETERS)
+    assert len(actual) == len(expected) == len(parameters)
     assert set(actual) == expected
 
 
@@ -126,4 +133,11 @@ def test_repeated_group_member_is_rejected():
     group = registry["groups"]["order"]["operations"]
     group.append(group[0])
     with pytest.raises(ValueError, match="Duplicate requirement"):
+        list(cases(load_catalog(), registry))
+
+
+def test_group_prefix_cannot_duplicate_a_requirement():
+    registry = load_catalog(REGISTRY)
+    registry["groups"]["algebra.batch"]["operations"].append("from_rotvec")
+    with pytest.raises(ValueError, match="Duplicate requirement: from_rotvec.batch"):
         list(cases(load_catalog(), registry))

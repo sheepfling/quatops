@@ -55,8 +55,8 @@ Behavioral cases have their own counts, separate from primary pairs.
 ### Behavioral verification
 
 [behavior_contracts.json](../behavior_contracts.json) records the reviewed
-operations and their required cases. The storage and rotation conversion
-family covers 23 function names with 229 requirements and 2,518 cases
+operations and their required cases. The algebra and conversion
+families cover 42 function names with 429 requirements and 4,784 cases
 across the applicable scalar and NumPy modules. Compatibility aliases stay in the primary inventory.
 The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining families.
 
@@ -98,8 +98,10 @@ and enumerate the expected variants independently in tests. The original
 `requirements` entries use `test_function[module-variant]` IDs. For a
 shared check, add a variant to `groups` with an explicit list of operations.
 Each applicable module gets a separate `test_function[module-operation.variant]`
-ID. Duplicate requirements fail expansion. The conversion suite compares
-the expanded IDs against its own parameter list. Keep checks in test helpers and
+ID. Prefix a group key with the family name to reuse a variant across
+suites. For example, `algebra.overflow` expands to `norm.overflow` and other
+operation-specific IDs. Duplicate requirements fail expansion. Each suite
+compares its expanded IDs against an independently defined parameter list. Keep checks in test helpers and
 verification tooling. Never load the registry in a runtime backend.
 
 ### Catalog format and maintenance

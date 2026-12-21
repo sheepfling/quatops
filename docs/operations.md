@@ -11,8 +11,8 @@ before mixing sources.
 ## Query coverage
 
 The [behavior registry](behavior_contracts.json) separately enumerates
-reviewed requirements. The storage and rotation conversion family has
-been reviewed for its declared cases. Use
+reviewed requirements. Algebra, storage and rotation conversions have
+been reviewed for their declared cases. Use
 [behavioral verification](contributing/VERIFICATION.md#behavioral-verification)
 to query individual cases and identify unreviewed functions.
 

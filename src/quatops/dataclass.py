@@ -94,10 +94,6 @@ def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     )
     return Quaternion(*_scalar._checked(values))
 
-def norm(q: Iterable[FloatT]) -> float:
-    """Return the Euclidean quaternion norm without normalizing."""
-    return hypot(*_scalar._quaternion(q))
-
 def normalize(q: Iterable[FloatT]) -> Quaternion:
     """Return a unit quaternion; reject zero and non-finite inputs."""
     _, parts = _scalar._scaled(_scalar._quaternion(q))
@@ -238,6 +234,7 @@ def tan(q: Iterable[FloatT]) -> Quaternion:
     return Quaternion(*_scalar.tan(q))
 
 dot = _scalar.dot
+norm = _scalar.norm
 norm_squared = _scalar.norm_squared
 
 def right_divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:

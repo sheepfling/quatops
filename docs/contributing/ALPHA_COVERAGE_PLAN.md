@@ -1,10 +1,10 @@
 # Quaternion alpha coverage plan
 
-**Status — storage and rotation conversions reviewed.** The
-[behavioral registry](../behavior_contracts.json) covers 229 requirements
-across 2,518 canonical cases for 23 function names. See [verification](VERIFICATION.md#behavioral-verification)
-for the local commands and evidence rules. The remaining 66 function names
-await review. Algebra is next. Steps 2 and 3 are in progress and steps 4
+**Status — algebra, storage and rotation conversions reviewed.** The
+[behavioral registry](../behavior_contracts.json) covers 429 requirements
+across 4,784 canonical cases for 42 function names. See [verification](VERIFICATION.md#behavioral-verification)
+for the local commands and evidence rules. The remaining 47 function names
+await review. Analytic functions are next. Steps 2 and 3 are in progress and steps 4
 and 5 remain open.
 
 The alpha covers the scalar and NumPy API in the [operation catalog](../operations.json).
@@ -139,12 +139,27 @@ retains randomized references and all 24 Euler sequences.
 Only the rotate pilot currently distinguishes compiled dispatch and fallback
 in the behavioral registry. Existing acceleration suites remain separate.
 
+## Algebra review
+
+The [algebra contracts](../../tests/test_algebra_contracts.py) cover 19
+functions through 200 requirements and 2,266 cases. The deterministic
+checks use independent real and vector formulas alongside the existing
+[seeded reference suite](../../tests/test_numpy_quaternion_oracle.py).
+They distinguish left and right divisors, check basis products in both
+orders and both conventions, and exercise read-only broadcasting,
+empty dimensions, invalid inputs and scalar result types.
+
+The numerical cases include representable large and tiny values, subnormal
+norms, and overflow. The `norm.overflow` case guards the Hamilton dataclass
+regression on four coefficients of magnitude `1e308`. Separate acceleration
+and performance review remains open.
+
 ## Family audit
 
 | Family | Names | Review first |
 | --- | ---: | --- |
 | Storage and rotation conversions | 23 | Reviewed for the declared cases. Keep acceleration and benchmark checks separate. |
-| Algebra | 19 | Check noncommutativity, left and right quotients, zero divisors, scale, magnitude and result types. |
+| Algebra | 19 | Reviewed for the declared cases. Keep acceleration and benchmark checks separate. |
 | Analytic functions | 22 | Check real-axis branches, singularities, near-zero stability and exponent kinds. |
 | Comparison, interpolation and rates | 19 | Check antipodes, long arcs, extrapolation, body/world frames, sampled methods and Jacobian limits. |
 | Alignment, estimation and sampling | 6 | Check weights, degeneracy, convergence, covariance, reproducibility and sample shape. |
