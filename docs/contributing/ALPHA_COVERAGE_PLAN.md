@@ -68,7 +68,7 @@ thousands of nearly identical rows.
 
 Use the requirement ID, module, variant and route as the measured case key.
 Include the interpreter and dependency versions in run metadata. Keep time,
-pass status, counts, CSV and HTML in generated output. Catalog export must
+pass status, counts, CSV and JSON in generated output. Catalog export must
 work with the standard library alone. No runtime registration, decorators,
 imports of verification tools or per-call coverage branches.
 
@@ -76,17 +76,15 @@ imports of verification tools or per-call coverage branches.
   nonempty expansions, signature and documentation drift, and exact matches
   between expected and collected cases. Flag a removed requirement in review
   even when the remaining cases are green.
-- Extend `python -m scripts.verify_core` as the single local entry point.
-  Preserve the current primary checks. Add the relevant edge and route suites
-  explicitly. The verifier now explicitly includes
-  `test_oracle_edge_contracts.py`.
+- Run `python3 -m scripts.ci` for local CI. Its coverage step includes the
+  primary checks, edge contracts, behavioral cases and dispatch audit.
 - Bind evidence to the exact parameterized case and its assertion. Split
   broad tests or add test-only assertion helpers where attribution is
   ambiguous. A setup call, successful return, wrong backend, expected failure
   or skipped test cannot satisfy a required case. Expected exceptions count
   through passing rejection assertions. Fail the run on collection or
   teardown errors.
-- Use `python -m scripts.verify_core --require-complete` locally and in CI.
+- Use `python3 -m scripts.ci coverage` for the strict coverage step alone.
   Release verification must fail on any unreviewed name, missing required
   case or unavailable required environment. A local run without Numba can
   verify fallback behavior and must identify compiled checks as unrun.

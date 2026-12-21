@@ -72,10 +72,6 @@ def write_report(report, output):
         )
     with (output / "behaviors.csv").open("w", encoding="utf-8", newline="") as stream:
         write_csv(stream, report["behaviors"])
-    template = Path(__file__).with_name("core_catalog.html").read_text(encoding="utf-8")
-    (output / "index.html").write_text(
-        template.replace("__DATA__", data.replace("<", r"\u003c")), encoding="utf-8"
-    )
 
 
 if __name__ == "__main__":

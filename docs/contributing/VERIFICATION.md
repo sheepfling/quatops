@@ -1,43 +1,70 @@
-# Contributor verification
+# Checkout and local CI
 
-This page is for development checks. Package users can use the
-[README](../../README.md) and [API contract](../API.md) without installing the
-development tools.
-
-## Set up the development environment
-
-From the repository root, create the local environment and install the declared
-development dependencies:
+Use Git and Python 3.9–3.15 with `venv` and pip. Start with a checkout
+of the branch containing the changes you want to check. For an existing
+checkout, skip the first two commands. On Windows use `py` for `python3`.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev,typecheck]'
+git clone https://github.com/sheepfling/quatops.git
+cd quatops
+python3 -m scripts.ci
 ```
 
-Use the repository `.venv` for all Python commands. Do not substitute a global
-interpreter when a dependency is missing.
+The first run creates a private `.venv` in the repository, installs QuatOps
+in editable mode with the `dev` and `typecheck` extras, and runs the checks.
+Allow network access for setup and extra time for initial Numba compilation.
+No activation is needed. After edits, run **`python3 -m scripts.ci`** again.
+A successful run ends with `PASS` and exits zero.
+
+## Run routine checks
+
+| Command from the repository root | What it does |
+| --- | --- |
+| `python3 -m scripts.ci` | Run all five checks in order |
+| `python3 -m scripts.ci lint` | Check source, tests, scripts and experiments with Ruff |
+| `python3 -m scripts.ci mypy` | Check the three typed consumer examples |
+| `python3 -m scripts.ci pyright` | Check the package and typed examples |
+| `python3 -m scripts.ci coverage` | Verify strict coverage and write JSON and CSV |
+| `python3 -m scripts.ci test` | Run the default pytest suite, excluding opt-in benchmarks |
+| `python3 -m scripts.ci setup` | Install or refresh dependencies without running checks |
+
+The [CI workflow](../../.github/workflows/ci.yml) uses the same
+[check definitions](../../scripts/ci.py) with `--current` to use its
+preinstalled environment. Local CI runs on one interpreter. GitHub runs
+lint, mypy and tests on the Python matrix, strict coverage on 3.13 and
+Pyright on 3.15.
+
+## If a check fails
+
+1. Read the first error above `FAILED`. The runner stops there and prints a
+   retry command. After fixing the issue, rerun that check, then the full command.
+2. For an interrupted installation, missing tool or changed dependencies,
+   run `python3 -m scripts.ci setup`. If you need a different Python version,
+   use a fresh checkout and invoke that interpreter on the first run.
+3. For a failed behavior case, copy its complete pytest ID, including brackets.
+   For example, run the following on macOS or Linux. On Windows use
+   `.venv\Scripts\python.exe` for the environment interpreter.
+
+```sh
+.venv/bin/python -m pytest -q 'tests/test_dispatch_contracts.py::test_dispatch[quatops.numpy.hamilton.wxyz-rotate.dispatch]'
+```
 
 ## Verify the quaternion alpha
 
-From the repository root, run the focused check after installing the
-development dependencies.
+`python3 -m scripts.ci coverage` checks the catalog, public exports, fresh
+imports, behavioral requirements and [independent reference tests](ORACLE_COVERAGE.md).
+The terminal shows missing evidence and pass counts. For details, open the
+CSV files in a spreadsheet or read the JSON. The files under
+`build/core-coverage/` are disposable and describe the last coverage run.
 
-```sh
-.venv/bin/python -m scripts.verify_core --require-complete
-```
+| File | Contents |
+| --- | --- |
+| `coverage.csv` | One row per operation and module with the primary test ID |
+| `behaviors.csv` | One row per required case with convention, layout, route, status and pytest ID |
+| `coverage.json` | Both tables, package versions, run time, unreviewed names and exit codes |
 
-This compares the [JSON catalog](../operations.json) with the
-[operation guide](../operations.md) and scalar and NumPy exports,
-checks first imports in separate processes and runs the behavioral checks,
-edge contracts and seven mathematical
-[oracle suites](ORACLE_COVERAGE.md#coverage-map-and-branch-policies).
-Open `build/core-coverage/index.html` locally. The standalone report includes
-the run time, interpreter and pytest exit code. Choose **Path → canonical**
-to exclude scalar compatibility imports. Select **Operation → rotate**,
-**Mode → vectorized** and **Convention → JPL** to inspect four layouts.
-Expand the reference for the exact pytest ID. Select **Status → gap** to
-isolate missing evidence. Export the selection or query the complete
-`build/core-coverage/coverage.json` directly, for example with jq.
+For example, filter `coverage.csv` by `status = gap`. The optional `jq`
+examples below work from the repository root.
 
 ```sh
 jq '.rows[] | select(.status == "gap" or .limit != "")' build/core-coverage/coverage.json
@@ -60,17 +87,14 @@ The 1,144 requirements expand to 12,414 cases across applicable scalar and
 NumPy modules. Compatibility aliases stay in the primary inventory.
 The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining release checks.
 
-Export expectations with the standard library, then measure the actual cases
-with the development environment.
+To inspect expected cases before running tests, use the standard library.
 
 ```sh
-.venv/bin/python -S -m scripts.behavior_contracts > /tmp/quatops-behaviors.csv
-.venv/bin/python -m scripts.verify_core --require-complete
+python3 -m scripts.behavior_contracts > /tmp/quatops-behaviors.csv
 ```
 
-In the report, select **Behavioral requirements**, **rotate**, **JPL** and **first**.
-The two coefficient orders have 21 cases each. For scripts, use
-`build/core-coverage/behaviors.csv` or query the JSON.
+To inspect measured results, filter `behaviors.csv` by `operation = rotate`,
+`convention = JPL` and `axis = first`, or query the JSON.
 
 ```sh
 jq '.behaviors[] | select(.operation == "rotate" and .convention == "JPL" and .axis == "first")' build/core-coverage/coverage.json
@@ -107,9 +131,8 @@ set. Keep checks in test helpers and verification tooling. Never load the regist
 
 ### Query acceleration by operation and layout
 
-In **Behavioral requirements**, filter on **Batch size** and **Route**.
-For example, choose `conjugate` and batch size 128, then compare `wxyz`
-and `xyzw`. Select a kernel combination or search for one kernel name.
+In `behaviors.csv`, filter by `operation = conjugate` and `batch_size = 128`.
+Compare the `route` and `order` columns for `wxyz` and `xyzw`.
 The `kernels` field lists expected dispatcher names separated by spaces.
 A passing dispatch case confirms the calls actually occurred.
 
@@ -161,28 +184,6 @@ When adding an operation, update the JSON entry, operation guide, API
 contract, public modules and independent oracle together. Ordinary pytest
 checks the inventory and exports. The focused command also requires actual
 calls in the designated passing tests. Both run in CI.
-
-## Run routine checks
-
-These are the same checks used by CI:
-
-```sh
-.venv/bin/python -m scripts.verify_core --require-complete
-.venv/bin/python -m pytest -q
-.venv/bin/python -m mypy tests/typing_tests/foundational_consumer.py \
-    tests/typing_tests/consumer.py tests/typing_tests/float32_consumer.py
-.venv/bin/pyright --pythonpath .venv/bin/python
-.venv/bin/ruff check src tests experiments
-```
-
-Pytest's default configuration skips opt-in performance cases. The routine
-suite covers API behavior, conventions, numerical edge cases, scalar and NumPy
-surfaces, and independent SciPy and numpy-quaternion references. The detailed
-test map is in [oracle coverage](ORACLE_COVERAGE.md).
-
-CI runs the declared Python compatibility matrix. Check the workflow results
-for the current branch when confirming a change; this page intentionally does
-not preserve old pass counts or environment snapshots.
 
 ## Compare hot paths across revisions
 

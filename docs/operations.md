@@ -24,14 +24,11 @@ library is needed.
 python -m scripts.core_catalog > catalog.csv
 ```
 
-For measured results, run `.venv/bin/python -m scripts.verify_core --require-complete` and read
-`build/core-coverage/coverage.csv` or `build/core-coverage/coverage.json`.
-For interactive filtering, open
-`build/core-coverage/index.html`. Filter by operation, convention, scalar or
-vectorized API, storage layout and test status. In **Behavioral requirements**, filter by
-[batch size, route and kernels](contributing/VERIFICATION.md#query-acceleration-by-operation-and-layout)
-to check compiled dispatch and failure recovery. Expand a reference for its test ID. See [coverage queries](contributing/VERIFICATION.md#verify-the-quaternion-alpha)
-for JSON export and the limits of the evidence.
+Run `python3 -m scripts.ci coverage` from the repository root.
+Filter `build/core-coverage/coverage.csv` by operation and backend, or
+`build/core-coverage/behaviors.csv` by convention, layout, route and status.
+[Local CI and coverage queries](contributing/VERIFICATION.md) explain the
+checks and the combined JSON report.
 
 ## Algebra
 

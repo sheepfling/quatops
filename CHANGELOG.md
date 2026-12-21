@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Adds `python3 -m scripts.ci` for checkout setup and local checks.
+  Coverage results are available in the terminal, JSON and CSV.
 - Catalogs scalar and NumPy operations and verifies primary references
   and behavioral requirements for all 89 cataloged names in local and hosted CI.
 - Records dispatch by NumPy layout and batch size, checks fallback after

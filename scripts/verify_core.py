@@ -1,4 +1,4 @@
-"""Run the core oracles and produce a searchable operation coverage report."""
+"""Run the core oracles and write JSON and CSV coverage reports."""
 
 import argparse
 import platform
@@ -128,7 +128,11 @@ def main() -> int:
     print(
         f"{len(unreviewed)} operations awaiting behavioral review (see coverage.json)"
     )
-    print((args.output / "index.html").resolve())
+    if unreviewed:
+        print(", ".join(unreviewed))
+    print(
+        f"Reports in {args.output.resolve()} (coverage.json, coverage.csv, behaviors.csv)"
+    )
     return exit_code
 
 

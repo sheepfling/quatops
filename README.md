@@ -102,6 +102,20 @@ To include NumPy operations:
 python -m pip install '.[numpy]'
 ```
 
+## Local CI
+
+From the root of a Git checkout, run one command with Python 3.9–3.15
+(on Windows use `py` in place of `python3`).
+
+```sh
+python3 -m scripts.ci
+```
+
+The first run creates `.venv` and installs development tools. Later runs
+reuse it. Look for `PASS` after lint, type checks, strict catalog verification
+and tests. See [checkout and troubleshooting](docs/contributing/VERIFICATION.md)
+for the clone command, individual checks and failure recovery.
+
 ## Documentation and compatibility
 
 The [API contract](docs/API.md) covers storage rules, available operations,
