@@ -2381,5 +2381,615 @@
       "expectation": "Reject a supplied zero center",
       "test": "tests/test_estimation_contracts.py::test_estimation"
     }
+  },
+  "dispatch": {
+    "acos.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "acosh.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "add.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "align_sign.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "dot"
+      ]
+    },
+    "align_vectors.dispatch": {
+      "batch_size": 43,
+      "kernels": [
+        "align_vectors"
+      ]
+    },
+    "asin.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "asinh.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "atan.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "atanh.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "boxminus.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "multiply",
+        "to_rotvec"
+      ]
+    },
+    "boxplus.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_rotvec",
+        "multiply"
+      ]
+    },
+    "canonicalize.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "canonicalize"
+      ]
+    },
+    "commutator.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "commutator"
+      ]
+    },
+    "conjugate.dispatch": {
+      "batch_size": 128,
+      "kernels": {
+        "wxyz": [
+          "conjugate"
+        ],
+        "xyzw": []
+      }
+    },
+    "cos.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "cosh.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "divide.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "inverse",
+        "multiply"
+      ]
+    },
+    "dot.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "dot"
+      ]
+    },
+    "exp.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "expm1.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "from_axis_angle.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_axis_angle"
+      ],
+      "on_failure": [
+        "canonicalize"
+      ]
+    },
+    "from_euler.dispatch": {
+      "batch_size": 8192,
+      "kernels": [
+        "from_euler"
+      ]
+    },
+    "from_hamilton.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "component_transform"
+      ]
+    },
+    "from_homogeneous_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "canonicalize",
+        "from_rotation_matrix"
+      ]
+    },
+    "from_mrp.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_mrp"
+      ]
+    },
+    "from_rotation_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "canonicalize",
+        "from_rotation_matrix"
+      ]
+    },
+    "from_rotation_vector.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_rotvec"
+      ]
+    },
+    "from_rotvec.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_rotvec"
+      ]
+    },
+    "from_two_vectors.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_two_vectors"
+      ],
+      "on_failure": [
+        "canonicalize"
+      ]
+    },
+    "from_wxyz.dispatch": {
+      "batch_size": 128,
+      "kernels": {
+        "wxyz": [],
+        "xyzw": [
+          "component_transform"
+        ]
+      }
+    },
+    "from_xyzw.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "integrate_angular_velocity.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "from_rotvec",
+        "multiply",
+        "normalize"
+      ]
+    },
+    "integrate_angular_velocity_samples.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "integrate_angular_velocity"
+      ]
+    },
+    "inverse.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "inverse"
+      ]
+    },
+    "left_divide.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "left_divide"
+      ]
+    },
+    "log.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "log10.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "log1p.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "log2.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "make_sign_continuous.dispatch": {
+      "batch_size": 64,
+      "kernels": [
+        "make_sign_continuous"
+      ]
+    },
+    "multiply.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "multiply"
+      ]
+    },
+    "negate.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "nlerp.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "nlerp"
+      ]
+    },
+    "norm.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "norm"
+      ]
+    },
+    "norm_squared.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "dot"
+      ]
+    },
+    "normalize.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "normalize"
+      ]
+    },
+    "pow_real.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "power_real"
+      ],
+      "on_failure": [
+        "algebraic"
+      ]
+    },
+    "power.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "power_real"
+      ],
+      "on_failure": [
+        "algebraic"
+      ]
+    },
+    "power_quaternion.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "power_quaternion"
+      ]
+    },
+    "quaternion_derivative.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "multiply"
+      ]
+    },
+    "random_quaternion.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "random_quaternion"
+      ]
+    },
+    "random_rotation.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "random_quaternion"
+      ]
+    },
+    "right_divide.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "right_divide"
+      ]
+    },
+    "rotate.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "rotate"
+      ]
+    },
+    "rotation_covariance.dispatch": {
+      "batch_size": 64,
+      "kernels": [
+        "rotation_covariance"
+      ]
+    },
+    "rotation_distance.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "rotation_distance"
+      ]
+    },
+    "rotation_mean.dispatch": {
+      "batch_size": 64,
+      "kernels": [
+        "rotation_mean"
+      ]
+    },
+    "rotations_equivalent.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "rotations_equivalent"
+      ],
+      "on_failure": [
+        "rotation_distance"
+      ]
+    },
+    "scalar_part.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "scale.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "sin.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "sinh.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "skew_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "skew_matrix"
+      ]
+    },
+    "slerp.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "slerp"
+      ]
+    },
+    "so3_adjoint.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_rotation_matrix"
+      ]
+    },
+    "so3_left_jacobian.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "so3_jacobian"
+      ],
+      "on_failure": [
+        "skew_matrix"
+      ]
+    },
+    "so3_left_jacobian_inverse.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "so3_jacobian"
+      ],
+      "on_failure": [
+        "skew_matrix"
+      ]
+    },
+    "so3_right_jacobian.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "so3_jacobian"
+      ],
+      "on_failure": [
+        "skew_matrix"
+      ]
+    },
+    "so3_right_jacobian_inverse.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "so3_jacobian"
+      ],
+      "on_failure": [
+        "skew_matrix"
+      ]
+    },
+    "sqrt.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "power_real"
+      ],
+      "on_failure": [
+        "algebraic"
+      ]
+    },
+    "squad.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "slerp"
+      ]
+    },
+    "subtract.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "swing_twist.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "inverse",
+        "multiply",
+        "normalize"
+      ]
+    },
+    "tan.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "tanh.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "algebraic"
+      ]
+    },
+    "to_axis_angle.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_axis_angle"
+      ],
+      "on_failure": [
+        "canonicalize"
+      ]
+    },
+    "to_euler.dispatch": {
+      "batch_size": 8192,
+      "kernels": [
+        "to_euler"
+      ]
+    },
+    "to_euler_with_status.dispatch": {
+      "batch_size": 8192,
+      "kernels": [
+        "to_euler"
+      ]
+    },
+    "to_hamilton.dispatch": {
+      "batch_size": 128,
+      "kernels": {
+        "wxyz": [
+          "component_transform"
+        ],
+        "xyzw": []
+      }
+    },
+    "to_homogeneous_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_rotation_matrix"
+      ]
+    },
+    "to_left_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "quaternion_matrix"
+      ]
+    },
+    "to_mrp.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_mrp"
+      ]
+    },
+    "to_right_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "quaternion_matrix"
+      ]
+    },
+    "to_rotation_matrix.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_rotation_matrix"
+      ]
+    },
+    "to_rotation_vector.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_rotvec"
+      ]
+    },
+    "to_rotvec.dispatch": {
+      "batch_size": 128,
+      "kernels": [
+        "to_rotvec"
+      ]
+    },
+    "to_wxyz.dispatch": {
+      "batch_size": 128,
+      "kernels": []
+    },
+    "to_xyzw.dispatch": {
+      "batch_size": 128,
+      "kernels": {
+        "wxyz": [
+          "component_transform"
+        ],
+        "xyzw": []
+      }
+    },
+    "vector_part.dispatch": {
+      "batch_size": 128,
+      "kernels": {
+        "wxyz": [
+          "vector_part"
+        ],
+        "xyzw": []
+      }
+    },
+    "power.dispatch_integer": {
+      "batch_size": 128,
+      "kernels": [
+        "power_integer"
+      ]
+    },
+    "pow_real.dispatch_integer": {
+      "batch_size": 128,
+      "kernels": [
+        "power_integer"
+      ]
+    },
+    "rotation_distance.dispatch_parallel": {
+      "batch_size": 8192,
+      "kernels": [
+        "rotation_distance_parallel"
+      ],
+      "on_failure": [
+        "rotation_distance"
+      ]
+    },
+    "rotations_equivalent.dispatch_parallel": {
+      "batch_size": 8192,
+      "kernels": [
+        "rotation_distance_parallel"
+      ],
+      "on_failure": [
+        "rotations_equivalent",
+        "rotation_distance"
+      ]
+    }
   }
 }

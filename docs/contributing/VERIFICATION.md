@@ -56,7 +56,7 @@ Behavioral cases have their own counts, separate from primary pairs.
 
 [behavior_contracts.json](../behavior_contracts.json) records the reviewed
 operations and their required cases. All 89 function names have requirements.
-The 965 requirements expand to 11,016 cases across applicable scalar and
+The 1,144 requirements expand to 12,414 cases across applicable scalar and
 NumPy modules. Compatibility aliases stay in the primary inventory.
 The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining release checks.
 
@@ -69,7 +69,7 @@ with the development environment.
 ```
 
 In the report, select **Behavioral requirements**, **rotate**, **JPL** and **first**.
-The two coefficient orders have 19 cases each. For scripts, use
+The two coefficient orders have 21 cases each. For scripts, use
 `build/core-coverage/behaviors.csv` or query the JSON.
 
 ```sh
@@ -100,9 +100,43 @@ shared check, add a variant to `groups` with an explicit list of operations.
 Each applicable module gets a separate `test_function[module-operation.variant]`
 ID. Prefix a group key with the family name to reuse a variant across
 suites. For example, `algebra.overflow` expands to `norm.overflow` and other
-operation-specific IDs. Duplicate requirements fail expansion. Each suite
-compares its expanded IDs against an independently defined parameter list. Keep checks in test helpers and
-verification tooling. Never load the registry in a runtime backend.
+operation-specific IDs. Duplicate requirements fail expansion. The family suites
+compare expanded IDs against independent parameter lists. Dispatch checks
+also compare the inventory against canonical NumPy pairs and the core kernel
+set. Keep checks in test helpers and verification tooling. Never load the registry in a runtime backend.
+
+### Query acceleration by operation and layout
+
+In **Behavioral requirements**, filter on **Batch size** and **Route**.
+For example, choose `conjugate` and batch size 128, then compare `wxyz`
+and `xyzw`. Select a kernel combination or search for one kernel name.
+The `kernels` field lists expected dispatcher names separated by spaces.
+A passing dispatch case confirms the calls actually occurred.
+
+```sh
+jq '.behaviors[] | select(.variant == "dispatch" and .operation == "conjugate") |
+    {module, batch_size, route, kernels, status}' build/core-coverage/coverage.json
+jq '.behaviors[] | select(.batch_size != "" and .route == "fallback" and .status != "passed")' build/core-coverage/coverage.json
+```
+
+The registry's `dispatch` section defines one packed workload per canonical
+NumPy pair, plus integer powers and parallel distances. Batch size counts
+outer rows. Each estimator row contains two quaternions or three vector
+correspondences. The [dispatch tests](../../tests/test_dispatch_contracts.py)
+observe calls at the declared size and one row below. For parallel distance
+checks, the smaller batch uses the serial kernel. At the declared size,
+the tests compare results, shapes and dtypes with dispatch disabled.
+
+- `numba` requires successful kernel calls with compiled signatures.
+- `numpy` with a batch size requires zero kernel calls on that workload.
+- `fallback` injects execution failures, checks every attempted kernel,
+  then retries to verify eviction. The registry's `on_failure` names extra
+  kernels attempted after an earlier failure.
+
+These rows describe the selected inputs. Contiguity, broadcasting, optional
+arguments and other batch sizes can change the route. A blank batch size
+identifies a separate family or pilot case. Mathematical references remain
+independent of the dispatch comparisons.
 
 ### Catalog format and maintenance
 
@@ -149,6 +183,27 @@ test map is in [oracle coverage](ORACLE_COVERAGE.md).
 CI runs the declared Python compatibility matrix. Check the workflow results
 for the current branch when confirming a change; this page intentionally does
 not preserve old pass counts or environment snapshots.
+
+## Compare hot paths across revisions
+
+Run from the repository root with Git, tar and the development environment.
+Use committed revisions. The command ignores working tree changes.
+
+```sh
+mkdir -p build/benchmarks
+.venv/bin/python -m scripts.benchmark_core --base e6bc2b1 --candidate HEAD \
+    --rounds 5 > build/benchmarks/alpha.json
+```
+
+The script alternates revision order and runs each sample in a fresh process
+with its own Numba cache. It times Hamilton scalar import, incremental NumPy
+backend import, and the first compiled 128-row rotation separately. The
+first compiled call includes lazy loading. Filesystem caches may be warm.
+Warmed measurements use five repetitions of 5,000 scalar calls or 300
+NumPy calls on packed float64 `wxyz` rows. Each process reports its median.
+The JSON includes raw process measurements and min, median and max in
+nanoseconds per call. Review the spread before drawing conclusions about
+small differences. This comparison sets no timing threshold.
 
 ## Run opt-in benchmarks
 

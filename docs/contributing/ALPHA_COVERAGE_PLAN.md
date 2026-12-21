@@ -1,10 +1,10 @@
 # Quaternion alpha coverage plan
 
 **Status — all 89 cataloged names reviewed for their declared cases.** The
-[behavioral registry](../behavior_contracts.json) covers 965 requirements
-across 11,016 canonical cases. See [verification](VERIFICATION.md#behavioral-verification)
-for the local commands and evidence rules. Steps 4 and 5 remain open for
-acceleration, performance and release qualification.
+[behavioral registry](../behavior_contracts.json) covers 1,144 requirements
+across 12,414 canonical cases. See [verification](VERIFICATION.md#behavioral-verification)
+for the local commands and evidence rules. Step 4 now includes a dispatch audit
+and a reproducible hot-path comparison. Release qualification remains open.
 
 The alpha covers the scalar and NumPy API in the [operation catalog](../operations.json).
 Game integrations and experimental converters stay outside this review.
@@ -137,7 +137,14 @@ retains randomized references and all 24 Euler sequences.
 
 The rotate pilot distinguishes compiled dispatch and fallback. The
 analytic suite also checks the compiled threshold for selected branches.
-Existing acceleration suites remain separate.
+The [dispatch audit](VERIFICATION.md#query-acceleration-by-operation-and-layout)
+adds 179 requirements and 1,398 cases. The default workloads cover 704
+canonical NumPy pairs. Of these, 630 call compiled kernels and 74 use NumPy
+alone. Integer powers and parallel distances add 32 compiled cases. Each of
+the 662 compiled cases has a corresponding failure and retry check.
+The [compatibility suite](../../tests/test_numba_compatibility.py) reconciles
+the 82 names with accelerated workloads against the experiment inventory.
+These checks exclude engine adapters.
 
 ## Algebra review
 
@@ -151,8 +158,7 @@ empty dimensions, invalid inputs and scalar result types.
 
 The numerical cases include representable large and tiny values, subnormal
 norms, and overflow. The `norm.overflow` case guards the Hamilton dataclass
-regression on four coefficients of magnitude `1e308`. Separate acceleration
-and performance review remains open.
+regression on four coefficients of magnitude `1e308`. Performance qualification remains separate.
 
 ## Analytic review
 
@@ -207,7 +213,7 @@ Identify any unimplemented desired operations explicitly before scope sign-off.
 - Reconcile applicable NumPy routes with the [existing acceleration inventory](../../experiments/numba_coverage.py).
   Exercise both sides of dispatch thresholds, including absence and failure
   of optional acceleration. Confirm dispatch independently of result parity.
-- Compare scalar and batch benchmarks against a recorded base on the same
+- [Compare scalar and batch benchmarks](VERIFICATION.md#compare-hot-paths-across-revisions) against a recorded base on the same
   machine. Separate cold import, compilation and warmed execution. Record
   environment, workload, repetitions and spread before setting thresholds.
 - Run the focused verifier, full suite, lint, typing and package checks in

@@ -28,8 +28,9 @@ For measured results, run `.venv/bin/python -m scripts.verify_core --require-com
 `build/core-coverage/coverage.csv` or `build/core-coverage/coverage.json`.
 For interactive filtering, open
 `build/core-coverage/index.html`. Filter by operation, convention, scalar or
-vectorized API, storage layout and test status. Expand a reference for its
-test ID. See [coverage queries](contributing/VERIFICATION.md#verify-the-quaternion-alpha)
+vectorized API, storage layout and test status. In **Behavioral requirements**, filter by
+[batch size, route and kernels](contributing/VERIFICATION.md#query-acceleration-by-operation-and-layout)
+to check compiled dispatch and failure recovery. Expand a reference for its test ID. See [coverage queries](contributing/VERIFICATION.md#verify-the-quaternion-alpha)
 for JSON export and the limits of the evidence.
 
 ## Algebra

@@ -27,6 +27,55 @@ def requirements(registry):
             seen.add(key)
             yield key, spec, key
 
+    for key, probe in registry["dispatch"].items():
+        if (
+            set(probe) - {"on_failure"} != {"batch_size", "kernels"}
+            or type(probe["batch_size"]) is not int
+            or probe["batch_size"] < 2
+        ):
+            raise ValueError(f"Invalid dispatch probe: {key}")
+        kernels = probe["kernels"]
+        if isinstance(kernels, dict):
+            if set(kernels) != {"wxyz", "xyzw"}:
+                raise ValueError(f"Missing dispatch order: {key}")
+            orders = kernels.values()
+        else:
+            orders = [kernels]
+        extra = probe.get("on_failure", [])
+        if not isinstance(extra, list) or (extra and not all(orders)):
+            raise ValueError(f"Invalid failure kernels: {key}")
+        for names in orders:
+            if (
+                not isinstance(names, list)
+                or not all(
+                    isinstance(k, str) and k.isidentifier() for k in names + extra
+                )
+                or len(set(names + extra)) != len(names + extra)
+            ):
+                raise ValueError(f"Invalid kernels: {key}")
+        for failure in (False, True):
+            if failure and not any(orders):
+                continue
+            requirement = key + "_failure" if failure else key
+            if requirement in seen:
+                raise ValueError(f"Duplicate requirement: {requirement}")
+            seen.add(requirement)
+            yield (
+                requirement,
+                {
+                    "mode": "vectorized",
+                    "route": "fallback" if failure else "numpy",
+                    "expectation": "Disable failed kernels and preserve results on retry"
+                    if failure
+                    else "Check dispatch and match acceleration-disabled results",
+                    "test": "tests/test_dispatch_contracts.py::test_dispatch",
+                    "batch_size": probe["batch_size"],
+                    "kernels": kernels,
+                    "on_failure": extra if failure else [],
+                },
+                requirement,
+            )
+
 
 def cases(catalog, registry):
     reviewed = registry["reviewed"]
@@ -36,7 +85,10 @@ def cases(catalog, registry):
         op, _, variant = requirement.partition(".")
         if op not in reviewed or not variant.isidentifier():
             raise ValueError(f"Invalid requirement {requirement}")
-        if set(spec) != {"mode", "route", "expectation", "test"}:
+        fields = {"mode", "route", "expectation", "test"}
+        if variant.startswith("dispatch"):
+            fields.update({"batch_size", "kernels", "on_failure"})
+        if set(spec) != fields:
             raise ValueError(f"Invalid fields for {requirement}")
         if spec["route"] not in ("default", "numpy", "numba", "fallback"):
             raise ValueError(f"Unknown route for {requirement}")
@@ -48,14 +100,28 @@ def cases(catalog, registry):
         for row in supported:
             if row["operation"] != op or spec["mode"] not in ("all", row["mode"]):
                 continue
+            route = spec["route"]
+            expectation = spec["expectation"]
+            kernels = spec.get("kernels", [])
+            if isinstance(kernels, dict):
+                kernels = kernels[row["order"]]
+            if "kernels" in spec:
+                kernels = kernels + spec["on_failure"]
+                if route == "fallback" and not kernels:
+                    continue
+                if kernels and route != "fallback":
+                    route = "numba"
+                expectation += f" at batch size {spec['batch_size']} ({', '.join(kernels) or 'NumPy only'})"
             matched = True
             module = row["module"]
             covered.add((op, module))
             yield {
                 "requirement": requirement,
                 "variant": variant,
-                "route": spec["route"],
-                "expectation": spec["expectation"],
+                "route": route,
+                "kernels": " ".join(kernels),
+                "batch_size": str(spec.get("batch_size", "")),
+                "expectation": expectation,
                 "contract": reviewed[op]["contract"],
                 "limitation": reviewed[op].get("limitation", ""),
                 **{

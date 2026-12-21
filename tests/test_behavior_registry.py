@@ -41,7 +41,11 @@ def test_registry_matches_independently_defined_rotate_cases():
         for variant in variants
     }
     expanded = list(cases(load_catalog(), registry))
-    nodes = [row["nodeid"] for row in expanded if row["operation"] == "rotate"]
+    nodes = [
+        row["nodeid"]
+        for row in expanded
+        if row["operation"] == "rotate" and not row["batch_size"]
+    ]
     assert len(nodes) == len(set(nodes))
     assert set(nodes) == expected
     for review in registry["reviewed"].values():
@@ -141,7 +145,7 @@ def test_registry_matches_independent_cases(category, suite, operations, paramet
     actual = [
         case["nodeid"]
         for case in cases(catalog, registry)
-        if case["operation"] in operations
+        if case["operation"] in operations and not case["batch_size"]
     ]
     assert len(actual) == len(expected) == len(parameters)
     assert set(actual) == expected
@@ -159,4 +163,66 @@ def test_group_prefix_cannot_duplicate_a_requirement():
     registry = load_catalog(REGISTRY)
     registry["groups"]["algebra.batch"]["operations"].append("from_rotvec")
     with pytest.raises(ValueError, match="Duplicate requirement: from_rotvec.batch"):
+        list(cases(load_catalog(), registry))
+
+
+def test_dispatch_inventory_covers_each_numpy_pair_and_core_kernel():
+    from quatops import _numpy
+    from scripts.core_catalog import matrix
+
+    catalog = load_catalog()
+    probes = [c for c in cases(catalog, load_catalog(REGISTRY)) if c["batch_size"]]
+    expected = {
+        (row["module"], row["operation"])
+        for row in matrix(catalog)
+        if row["path"] == "canonical" and row["mode"] == "vectorized"
+    }
+    actual = {
+        (c["module"], c["operation"]) for c in probes if c["variant"] == "dispatch"
+    }
+    assert actual == expected
+    assert len(probes) == len({c["nodeid"] for c in probes})
+    accelerated = {
+        (c["module"], c["variant"], c["operation"])
+        for c in probes
+        if c["route"] == "numba"
+    }
+    failures = {
+        (c["module"], c["variant"].removesuffix("_failure"), c["operation"])
+        for c in probes
+        if c["route"] == "fallback"
+    }
+    assert accelerated == failures
+    for variant, ops in (
+        ("dispatch_parallel", {"rotation_distance", "rotations_equivalent"}),
+        ("dispatch_integer", {"power", "pow_real"}),
+    ):
+        assert {(m, op) for m, v, op in accelerated if v == variant} == {
+            (m, op) for m, op in expected if op in ops
+        }
+    observed = {
+        kernel
+        for c in probes
+        if c["route"] == "numba"
+        for kernel in c["kernels"].split()
+    }
+    assert observed == (_numpy._NUMBA_ROTATION_KERNEL_NAMES - {"engine_axis_map"}) | {
+        "multiply",
+        "rotate",
+    }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("batch_size", 0),
+        ("kernels", {"wxyz": []}),
+        ("kernels", ["norm", "norm"]),
+        ("on_failure", ["norm"]),
+    ],
+)
+def test_invalid_dispatch_probe_fails(field, value):
+    registry = load_catalog(REGISTRY)
+    registry["dispatch"]["norm.dispatch"][field] = value
+    with pytest.raises(ValueError):
         list(cases(load_catalog(), registry))

@@ -4,6 +4,8 @@
 
 - Catalogs scalar and NumPy operations and verifies primary references
   and behavioral requirements for all 89 cataloged names in local and hosted CI.
+- Records dispatch by NumPy layout and batch size, checks fallback after
+  kernel failures and adds an isolated benchmark for comparing revisions.
 - Validates sampled integration frames, methods and shared timestamp order
   even when NumPy broadcasting produces an empty batch.
 - Aligns compiled JPL real-axis inverse functions with scalar results.

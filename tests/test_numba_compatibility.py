@@ -16,6 +16,7 @@ from quatops.numpy.hamilton import wxyz as hamilton_wxyz
 from quatops.numpy.hamilton import xyzw as hamilton_xyzw
 from quatops.numpy.jpl import wxyz as jpl_wxyz
 from quatops.numpy.jpl import xyzw as jpl_xyzw
+from scripts.behavior_contracts import REGISTRY, cases, load_catalog
 
 NUMBA_AVAILABLE = find_spec("numba") is not None
 COUNT = 128
@@ -32,6 +33,19 @@ def test_numba_api_catalog_covers_every_public_numpy_and_engine_export():
 
     assert _api_catalog_complete()
     assert len(categorized) == len(set(categorized))
+    # The experiment groups names across layouts. The registry narrows
+    # each one to the exact orders and workloads that dispatch.
+    accelerated = {
+        name
+        for group in ("numba", "composed")
+        for names in catalog[group].values()
+        for name in names
+    }
+    assert accelerated == {
+        row["operation"]
+        for row in cases(load_catalog(), load_catalog(REGISTRY))
+        if row["batch_size"] and row["route"] == "numba"
+    }
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
