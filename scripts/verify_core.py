@@ -119,6 +119,13 @@ def main() -> int:
         "rows": entries,
     }
     write_report(report, args.output)
+    print(
+        f"Python {report['python']} | NumPy {dependencies['numpy']} | Numba {dependencies['numba']}"
+    )
+    for route in ("numba", "fallback"):
+        probes = [b for b in behaviors if b["batch_size"] and b["route"] == route]
+        passed = sum(b["status"] == "passed" for b in probes)
+        print(f"{passed}/{len(probes)} {route} dispatch cases passed")
     for row in gaps[:20]:
         print(f"Missing primary evidence: {row['module']}.{row['operation']}")
     print(f"{len(entries) - len(gaps)}/{len(entries)} pairs with primary evidence")

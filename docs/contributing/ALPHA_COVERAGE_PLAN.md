@@ -216,7 +216,7 @@ Identify any unimplemented desired operations explicitly before scope sign-off.
   environment, workload, repetitions and spread before setting thresholds.
 - Run the focused verifier, full suite, lint, typing and package checks in
   the [verification guide](VERIFICATION.md). Verify hosted Python 3.9–3.15
-  results separately. The current dedicated primary check runs on 3.13.
+  results separately. The strict coverage check runs on 3.12, 3.13 and 3.15.
 - Check dependency-free scalar imports and NumPy usage from an installed
   wheel outside the checkout. Verify the source archive includes the
   registry and required test tooling. Confirm the wheel excludes the catalog

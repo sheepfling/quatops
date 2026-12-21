@@ -52,3 +52,50 @@ def test_current_cannot_install_into_host():
     with pytest.raises(SystemExit) as result:
         ci.main(["--current", "setup"])
     assert result.value.code == 2
+
+
+def test_numba_uses_both_versions_and_distinct_reports(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ci, "numba_python", lambda version: f"python{version}")
+    monkeypatch.setattr(ci, "run", lambda *args: calls.append(args))
+    assert ci.main(["numba"]) == 0
+    assert len(calls) == 4
+    for i, version in enumerate(("3.12", "3.15")):
+        verify, tests = calls[2 * i : 2 * i + 2]
+        assert verify == (
+            f"python{version}",
+            "scripts.verify_core",
+            "--require-complete",
+            "--output",
+            f"build/numba/{version}",
+        )
+        assert tests[:2] == (verify[0], "pytest")
+        assert "tests/test_numba_optional_import.py" in tests
+
+
+def test_numba_rejects_wrong_interpreter(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ci, "ROOT", tmp_path)
+    python = tmp_path / ".venv-numba-3.12" / ci.VENV_PYTHON
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "3.15\n")
+    assert ci.main(["numba"]) == 1
+    assert "expected 3.12" in capsys.readouterr().err
+
+
+def test_numba_reuses_environment_until_dependencies_change(tmp_path, monkeypatch):
+    monkeypatch.setattr(ci, "ROOT", tmp_path)
+    python = tmp_path / ".venv-numba-3.12" / ci.VENV_PYTHON
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "3.12\n")
+    calls = []
+    monkeypatch.setattr(ci, "run", lambda *args: calls.append(args))
+    project = tmp_path / "pyproject.toml"
+    project.write_text("v1")
+    assert ci.numba_python("3.12") == python
+    assert ci.numba_python("3.12") == python
+    assert len(calls) == 1
+    project.write_text("v2")
+    assert ci.numba_python("3.12") == python
+    assert len(calls) == 2

@@ -116,6 +116,13 @@ reuse it. Look for `PASS` after lint, type checks, strict catalog verification
 and tests. See [checkout and troubleshooting](docs/contributing/VERIFICATION.md)
 for the clone command, individual checks and failure recovery.
 
+To check Numba on **both Python 3.12 and 3.15**, install both interpreters
+and run the [two-version check](docs/contributing/VERIFICATION.md#check-numba-on-python-312-and-315).
+
+```sh
+python3 -m scripts.ci numba
+```
+
 ## Documentation and compatibility
 
 The [API contract](docs/API.md) covers storage rules, available operations,

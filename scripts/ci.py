@@ -8,7 +8,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / ".venv"
-PYTHON = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+VENV_PYTHON = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+PYTHON = VENV / VENV_PYTHON
+NUMBA_VERSIONS = ("3.12", "3.15")
 CHECKS = {
     "lint": ("ruff", "check", "src", "tests", "scripts", "experiments"),
     "mypy": (
@@ -28,14 +30,54 @@ def run(python, *args):
     subprocess.run([str(python), "-m", *args], cwd=ROOT, check=True)
 
 
+def numba_python(version):
+    """Reuse only an environment built for the requested Python minor."""
+    env = ROOT / f".venv-numba-{version}"
+    python = env / VENV_PYTHON
+    ready = env / ".installed"
+    creating = not python.is_file()
+    if creating:
+        launcher = ["py", f"-{version}"] if os.name == "nt" else [f"python{version}"]
+        print(f"Creating {env.name} with {' '.join(launcher)}", flush=True)
+        subprocess.run([*launcher, "-m", "venv", str(env)], cwd=ROOT, check=True)
+    actual = subprocess.check_output(
+        [str(python), "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+        text=True,
+    ).strip()
+    if actual != version:
+        raise OSError(
+            f"{env} uses Python {actual}, expected {version}. Move it aside and retry."
+        )
+    project = (ROOT / "pyproject.toml").read_bytes()
+    if creating or not ready.exists() or ready.read_bytes() != project:
+        run(python, "pip", "--require-virtualenv", "install", "-e", ".[dev]")
+        ready.write_bytes(project)
+    return python
+
+
+def check_numba():
+    for version in NUMBA_VERSIONS:
+        print(f"\nChecking Numba on Python {version}", flush=True)
+        python = numba_python(version)
+        run(python, *CHECKS["coverage"], "--output", f"build/numba/{version}")
+        run(
+            python,
+            "pytest",
+            "-q",
+            "tests/test_numba_compatibility.py",
+            "tests/test_numba_optional_import.py",
+            "tests/test_numba_remaining_coverage.py",
+        )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "check",
         nargs="?",
-        choices=["all", "setup", *CHECKS],
+        choices=["all", "setup", "numba", *CHECKS],
         default="all",
-        help="Default: all checks. Use setup to install or refresh dependencies.",
+        help="Default: routine checks. Use numba for Python 3.12 and 3.15, setup to refresh .venv.",
     )
     parser.add_argument(
         "--current",
@@ -45,10 +87,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.current and args.check == "setup":
         parser.error("setup installs only into the checkout's .venv")
+    if args.current and args.check == "numba":
+        parser.error("numba manages its own Python 3.12 and 3.15 environments")
     python = Path(sys.executable) if args.current else PYTHON
     checks = list(CHECKS) if args.check == "all" else [args.check]
     step = "setup"
     try:
+        if args.check == "numba":
+            step = "numba"
+            check_numba()
+            print("\nPASS  Numba on Python " + " and ".join(NUMBA_VERSIONS))
+            return 0
         if not args.current and (args.check == "setup" or not python.is_file()):
             if not python.is_file():
                 run(sys.executable, "venv", str(VENV))

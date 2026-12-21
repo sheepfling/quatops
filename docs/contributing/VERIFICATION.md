@@ -26,13 +26,49 @@ A successful run ends with `PASS` and exits zero.
 | `python3 -m scripts.ci pyright` | Check the package and typed examples |
 | `python3 -m scripts.ci coverage` | Verify strict coverage and write JSON and CSV |
 | `python3 -m scripts.ci test` | Run the default pytest suite, excluding opt-in benchmarks |
+| `python3 -m scripts.ci numba` | Check Numba on Python 3.12 and 3.15 in separate environments |
 | `python3 -m scripts.ci setup` | Install or refresh dependencies without running checks |
 
 The [CI workflow](../../.github/workflows/ci.yml) uses the same
 [check definitions](../../scripts/ci.py) with `--current` to use its
-preinstalled environment. Local CI runs on one interpreter. GitHub runs
-lint, mypy and tests on the Python matrix, strict coverage on 3.13 and
-Pyright on 3.15.
+preinstalled environment. The default local run uses one interpreter. GitHub
+runs lint, mypy and tests on the Python matrix, strict coverage on 3.12,
+3.13 and 3.15, and Pyright on 3.15.
+
+## Check Numba on Python 3.12 and 3.15
+
+Install both interpreters so `python3.12` and `python3.15` are on your path.
+On Windows, the runner uses `py -3.12` and `py -3.15`. From the checkout run
+
+```sh
+python3 -m scripts.ci numba
+```
+
+The command creates `.venv-numba-3.12` and `.venv-numba-3.15`, installs the
+project's development dependencies in each and leaves `.venv` alone. It
+reuses the environments on subsequent runs and repeats installation when
+`pyproject.toml` changes. To rebuild one environment, move its directory
+aside and rerun the command.
+
+For each version, strict coverage checks actual compiled calls and fallback
+after injected failures. The Numba tests also exercise optional imports,
+registration failures and numerical parity. A skipped required dispatch
+case fails verification. Look for the Python, NumPy and Numba versions and
+dispatch counts in the terminal. The strict coverage reports are under
+`build/numba/3.12/` and `build/numba/3.15/`. The separate Numba tests
+report to the terminal. The command stops on the first failure.
+
+For optional warmed timings after verification, run this from a macOS or
+Linux shell. It measures 10,000-row Hamilton and JPL multiplication and
+rotation in each environment. Run the versions serially on an idle machine.
+
+```sh
+for version in 3.12 3.15; do
+    .venv-numba-$version/bin/python -m pytest tests/benchmarks/test_public_operations.py \
+        -m benchmark -k '10k_quatops and not checked' --benchmark-only \
+        --benchmark-json=build/numba/$version/benchmarks.json
+done
+```
 
 ## If a check fails
 
@@ -110,7 +146,7 @@ skipped, failed or missing case makes the verifier exit nonzero, even when
 pytest alone would pass. Without Numba the compiled cases are skipped and
 reported separately. An unavailable accelerator cannot earn compiled credit.
 
-Local release checks and the Python 3.13 CI coverage job use
+Local release checks and the CI coverage jobs use
 `--require-complete` to reject unreviewed names as well. The default
 command still lists unreviewed names for exploratory work.
 The numerical limitation for
