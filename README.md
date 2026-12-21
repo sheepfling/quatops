@@ -4,6 +4,14 @@ QuatOps provides verified quaternion algebra and rotation operations through
 lightweight Python functions for individual quaternions and vectorized NumPy
 APIs for large batches.
 
+## Alpha scope
+
+Browse the [operation catalog](docs/operations.md) for 87 shared function
+names and two JPL conversions. It groups scalar and NumPy operations by task
+and links to their numerical contracts. The [JSON catalog](docs/operations.json)
+lists supported backends and expected tests. Game integrations and experimental
+frame converters are outside the supported alpha scope.
+
 ## Why QuatOps?
 
 AI coding agents often rewrite small quaternion operations instead of using a
@@ -54,8 +62,9 @@ from math import pi
 
 from quatops.numpy.jpl import xyzw as jpl_xyzw
 
-q = jpl_xyzw.from_rotvec((0, 0, pi / 2))
+q = jpl_xyzw.from_rotvec([(0, 0, 0), (0, 0, pi / 2)])
 rotated = jpl_xyzw.rotate(q, (1, 0, 0))
+# Shape (2, 3). The rows are approximately (1, 0, 0) and (0, 1, 0).
 ```
 
 The NumPy modules also provide vectorized operations over arrays and batches.
@@ -78,11 +87,6 @@ needs.
 | QuatOps | Lightweight Python operations, vectorized NumPy batches, explicit Hamilton/JPL behavior, and quaternion algebra alongside rotation tools. |
 | [SciPy `Rotation`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.html) | A rotation-focused object with conversions among quaternions, matrices, rotation vectors, Euler angles, and other rotation representations. |
 | [`numpy-quaternion`](https://quaternion.readthedocs.io/en/latest/) | A quaternion dtype integrated with NumPy arrays and NumPy-style quaternion arithmetic. |
-
-For game-engine boundaries, use a caller-defined `SignedAxisMap` to convert
-quaternion keyframes once, then sample them with the target engine's native
-SLERP. See the [trajectory guide](docs/engines/trajectory.md) and the
-[Unreal, Unity, and Godot references](docs/engines/README.md).
 
 ## Install
 

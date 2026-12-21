@@ -1,0 +1,136 @@
+"""Run the core oracles and produce a searchable operation coverage report."""
+
+import argparse
+import platform
+from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+import pytest
+
+from scripts.behavior_contracts import REGISTRY, cases, results
+from scripts.core_catalog import load_catalog, rows, write_report
+from tests import oracle_support
+
+
+class Evidence:
+    """Credit successful public calls only after the test has passed."""
+
+    def __init__(self, expected):
+        self.reports = {case["nodeid"]: {} for case in expected}
+        self.pending = set()
+        self.passed = {}
+
+    def pytest_runtest_setup(self, item):
+        self.pending.clear()
+
+    def pytest_runtest_logreport(self, report):
+        if report.nodeid in self.reports:
+            self.reports[report.nodeid][report.when] = report
+        if report.when == "call" and report.passed:
+            test = report.nodeid.split("[", 1)[0]
+            for pair in self.pending:
+                self.passed.setdefault(pair, {})[test] = report.nodeid
+
+
+class ObservedBackend:
+    def __init__(self, module, evidence):
+        self.module = module
+        self.evidence = evidence
+
+    def __getattr__(self, name):
+        operation = getattr(self.module, name)
+        if not callable(operation) or not name.islower():
+            return operation
+
+        def record(*args, **kwargs):
+            value = operation(*args, **kwargs)
+            self.evidence.pending.add((self.module.__name__, name))
+            return value
+
+        return record
+
+
+def dependency_version(package):
+    try:
+        return version(package)
+    except PackageNotFoundError:
+        return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("build/core-coverage"))
+    parser.add_argument(
+        "--require-complete",
+        action="store_true",
+        help="Also fail on unreviewed operations",
+    )
+    args = parser.parse_args()
+    catalog = load_catalog()
+    registry = load_catalog(REGISTRY)
+    expected = list(cases(catalog, registry))
+    unreviewed = sorted(catalog["operations"].keys() - registry["reviewed"].keys())
+    evidence = Evidence(expected)
+    original = oracle_support.BACKENDS
+    # Oracle parametrization captures BACKENDS at collection time.
+    oracle_support.BACKENDS = tuple(
+        (name, ObservedBackend(module, evidence), *flags)
+        for name, module, *flags in original
+    )
+    try:
+        result = pytest.main(
+            [
+                "-q",
+                "tests/test_operation_catalog.py",
+                "tests/test_behavior_registry.py",
+                *sorted({case["nodeid"].split("::")[0] for case in expected}),
+                "tests/test_oracle_edge_contracts.py",
+                *sorted(
+                    {
+                        op["expected_test"].split("::")[0]
+                        for op in catalog["operations"].values()
+                    }
+                ),
+            ],
+            plugins=[evidence],
+        )
+    finally:
+        oracle_support.BACKENDS = original
+    entries = list(rows(catalog, evidence.passed))
+    gaps = [row for row in entries if row["status"] == "gap"]
+    behaviors = list(results(expected, evidence.reports))
+    missing = [item for item in behaviors if item["status"] != "passed"]
+    dependencies = {
+        package: dependency_version(package)
+        for package in ("numpy", "numpy-quaternion", "scipy", "pytest", "numba")
+    }
+    exit_code = int(result) or int(
+        bool(gaps or missing or (args.require_complete and unreviewed)) or not entries
+    )
+    report = {
+        "dependencies": dependencies,
+        "verification_exit": exit_code,
+        "unreviewed": unreviewed,
+        "behaviors": behaviors,
+        "utc": datetime.now(timezone.utc).isoformat(),
+        "python": platform.python_version(),
+        "pytest_exit": int(result),
+        "rows": entries,
+    }
+    write_report(report, args.output)
+    for row in gaps[:20]:
+        print(f"Missing primary evidence: {row['module']}.{row['operation']}")
+    print(f"{len(entries) - len(gaps)}/{len(entries)} pairs with primary evidence")
+    for item in missing[:20]:
+        print(f"{item['status']}: {item['nodeid']}")
+    print(f"{len(behaviors) - len(missing)}/{len(behaviors)} behavior cases passed")
+    print(
+        f"{len(unreviewed)} operations awaiting behavioral review (see coverage.json)"
+    )
+    print((args.output / "index.html").resolve())
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

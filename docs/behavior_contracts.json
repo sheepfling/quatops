@@ -1,0 +1,603 @@
+{
+  "schema_version": 1,
+  "reviewed": {
+    "rotate": {
+      "contract": "docs/API.md#conventions-and-errors",
+      "limitation": "https://github.com/sheepfling/quatops/issues/6"
+    },
+    "from_wxyz": {
+      "contract": "docs/API.md#convention-storage-and-rotation"
+    },
+    "from_xyzw": {
+      "contract": "docs/API.md#convention-storage-and-rotation"
+    },
+    "to_wxyz": {
+      "contract": "docs/API.md#convention-storage-and-rotation"
+    },
+    "to_xyzw": {
+      "contract": "docs/API.md#convention-storage-and-rotation"
+    },
+    "from_hamilton": {
+      "contract": "docs/API.md#convention-storage-and-rotation"
+    },
+    "to_hamilton": {
+      "contract": "docs/API.md#convention-storage-and-rotation"
+    },
+    "from_axis_angle": {
+      "contract": "docs/API.md#axis-angle-and-rotation-vector-conversions"
+    },
+    "from_rotvec": {
+      "contract": "docs/API.md#axis-angle-and-rotation-vector-conversions"
+    },
+    "from_rotation_vector": {
+      "contract": "docs/API.md#axis-angle-and-rotation-vector-conversions"
+    },
+    "to_axis_angle": {
+      "contract": "docs/API.md#axis-angle-and-rotation-vector-conversions"
+    },
+    "to_rotvec": {
+      "contract": "docs/API.md#axis-angle-and-rotation-vector-conversions"
+    },
+    "to_rotation_vector": {
+      "contract": "docs/API.md#axis-angle-and-rotation-vector-conversions"
+    },
+    "from_rotation_matrix": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "from_homogeneous_matrix": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "to_rotation_matrix": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "to_homogeneous_matrix": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "from_euler": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "to_euler": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "to_euler_with_status": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "from_mrp": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "to_mrp": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "swing_twist": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    }
+  },
+  "requirements": {
+    "rotate.action": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Active right-handed quarter turn maps X to Y",
+      "test": "tests/test_rotate_contracts.py::test_action"
+    },
+    "rotate.negated": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Negating all coefficients preserves the action",
+      "test": "tests/test_rotate_contracts.py::test_action"
+    },
+    "rotate.scaled": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Non-unit scale preserves the action",
+      "test": "tests/test_rotate_contracts.py::test_action"
+    },
+    "rotate.large_scale": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Large finite coefficients preserve a representable result",
+      "test": "tests/test_rotate_contracts.py::test_action"
+    },
+    "rotate.tiny_scale": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Small finite coefficients preserve a representable result",
+      "test": "tests/test_rotate_contracts.py::test_action"
+    },
+    "rotate.zero_quaternion": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a zero quaternion with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.nonfinite_quaternion": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a NaN quaternion component with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.nonfinite_vector": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an infinite vector component with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.short_vector": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject two vector components with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.short_quaternion": {
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject three quaternion components with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.complex_dtype": {
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject complex arrays with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.invalid_batch": {
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "One zero quaternion invalidates the entire batch",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.incompatible_shapes": {
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject incompatible batch shapes with ValueError",
+      "test": "tests/test_rotate_contracts.py::test_rejection"
+    },
+    "rotate.broadcast": {
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Broadcast read-only multidimensional inputs and match scalar samples",
+      "test": "tests/test_rotate_contracts.py::test_batch"
+    },
+    "rotate.empty": {
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve component placement and empty batch axes",
+      "test": "tests/test_rotate_contracts.py::test_batch"
+    },
+    "rotate.below_threshold": {
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Do not request a kernel for 127 samples",
+      "test": "tests/test_rotate_contracts.py::test_dispatch"
+    },
+    "rotate.compiled": {
+      "mode": "vectorized",
+      "route": "numba",
+      "expectation": "Execute the compiled rotation kernel at 128 samples",
+      "test": "tests/test_rotate_contracts.py::test_dispatch"
+    },
+    "rotate.absent": {
+      "mode": "vectorized",
+      "route": "fallback",
+      "expectation": "Use NumPy when the optional module is unavailable",
+      "test": "tests/test_rotate_contracts.py::test_dispatch"
+    },
+    "rotate.failure": {
+      "mode": "vectorized",
+      "route": "fallback",
+      "expectation": "Disable a failing dispatcher and return NumPy results",
+      "test": "tests/test_rotate_contracts.py::test_dispatch"
+    }
+  },
+  "groups": {
+    "order": {
+      "operations": [
+        "from_hamilton",
+        "from_wxyz",
+        "from_xyzw",
+        "to_hamilton",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve magnitude and signs under explicit coefficient permutation or convention change",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "zero_coefficients": {
+      "operations": [
+        "from_hamilton",
+        "from_wxyz",
+        "from_xyzw",
+        "to_hamilton",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Allow all-zero coefficients without normalization",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "quarter_turn": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Match the active positive Z quarter turn, including negative non-unit extraction inputs",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "nonfinite": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_hamilton",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "from_wxyz",
+        "from_xyzw",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_hamilton",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a nonfinite input with ValueError",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "malformed": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_hamilton",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "from_wxyz",
+        "from_xyzw",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_hamilton",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a truncated component or matrix dimension with ValueError",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "batch": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_hamilton",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "from_wxyz",
+        "from_xyzw",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_hamilton",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve multidimensional read-only batches, result dtype and component placement",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "empty": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_hamilton",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "from_wxyz",
+        "from_xyzw",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_hamilton",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve empty batch dimensions and output axes",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "zero_input": {
+      "operations": [
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a zero quaternion with ValueError",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "identity": {
+      "operations": [
+        "from_axis_angle",
+        "from_mrp",
+        "from_rotation_vector",
+        "from_rotvec",
+        "to_axis_angle",
+        "to_mrp",
+        "to_rotation_vector",
+        "to_rotvec"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Use the canonical identity and zero-angle representation",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "half_turn": {
+      "operations": [
+        "from_axis_angle",
+        "from_rotation_vector",
+        "from_rotvec",
+        "to_axis_angle",
+        "to_rotation_vector",
+        "to_rotvec"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Resolve exact negative half-turn ties to the positive physical X axis",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "zero_axis": {
+      "operations": [
+        "from_axis_angle",
+        "swing_twist"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a zero axis even for identity",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "shadow": {
+      "operations": [
+        "from_mrp",
+        "to_mrp"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Choose the principal representative of a nonprincipal MRP",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "orthogonal": {
+      "operations": [
+        "swing_twist"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve the signed swing and use identity twist at an orthogonal half turn",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "reflection": {
+      "operations": [
+        "from_homogeneous_matrix",
+        "from_rotation_matrix"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an improper rotation",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "tolerance": {
+      "operations": [
+        "from_homogeneous_matrix",
+        "from_rotation_matrix"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Accept bounded noise and reject it under a tighter tolerance",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "bad_tolerance": {
+      "operations": [
+        "from_homogeneous_matrix",
+        "from_rotation_matrix"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject negative and unit matrix tolerances",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "translation": {
+      "operations": [
+        "from_homogeneous_matrix",
+        "to_homogeneous_matrix"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Write the translation column or ignore it during rotation extraction",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "bottom_row": {
+      "operations": [
+        "from_homogeneous_matrix"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an invalid homogeneous bottom row",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "degrees": {
+      "operations": [
+        "from_euler",
+        "to_euler",
+        "to_euler_with_status"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Interpret intrinsic ZYX angles in degrees",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "mixed_case": {
+      "operations": [
+        "from_euler",
+        "to_euler",
+        "to_euler_with_status"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a mixed-case sequence",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "gimbal": {
+      "operations": [
+        "to_euler",
+        "to_euler_with_status"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Respect gimbal tolerance in radians with degree output and zero the third angle",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "bad_gimbal": {
+      "operations": [
+        "to_euler",
+        "to_euler_with_status"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject gimbal tolerances outside the half-open interval [0, pi/2)",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "axes": {
+      "operations": [
+        "from_euler",
+        "to_euler",
+        "to_euler_with_status"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Place the angle and coefficient axes independently and preserve the status mask",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "invalid_batch": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_hamilton",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "from_wxyz",
+        "from_xyzw",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_hamilton",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject the entire batch when one sample contains a nonfinite component",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    },
+    "invalid_dtype": {
+      "operations": [
+        "from_axis_angle",
+        "from_euler",
+        "from_hamilton",
+        "from_homogeneous_matrix",
+        "from_mrp",
+        "from_rotation_matrix",
+        "from_rotation_vector",
+        "from_rotvec",
+        "from_wxyz",
+        "from_xyzw",
+        "swing_twist",
+        "to_axis_angle",
+        "to_euler",
+        "to_euler_with_status",
+        "to_hamilton",
+        "to_homogeneous_matrix",
+        "to_mrp",
+        "to_rotation_matrix",
+        "to_rotation_vector",
+        "to_rotvec",
+        "to_wxyz",
+        "to_xyzw"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject complex arrays even when the imaginary part is zero",
+      "test": "tests/test_conversion_contracts.py::test_conversion"
+    }
+  }
+}

@@ -2,6 +2,8 @@
 
 ## For users
 
+- [Alpha operation catalog](operations.md) groups scalar and vectorized
+  functions by task and identifies the supported scope.
 - [Project README](../README.md): installation, short examples, and backend
   selection.
 - [API contract](API.md): conventions, representations, layouts, operations,
@@ -12,6 +14,8 @@
 
 ## For contributors
 
+- [Alpha coverage plan](contributing/ALPHA_COVERAGE_PLAN.md) tracks the
+  behavioral registry and release checks.
 - [Verification](contributing/VERIFICATION.md): development setup, routine
   checks, and how to run the test suite.
 - [Oracle coverage](contributing/ORACLE_COVERAGE.md): independent references

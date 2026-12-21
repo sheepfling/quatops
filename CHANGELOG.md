@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Catalogs scalar and NumPy operations and verifies primary references
+  and behavioral requirements for storage and rotation conversions.
+- Fixes JPL imports in fresh interpreters.
+
 ## 0.1.0a0
 
 Initial alpha release of QuatOps.

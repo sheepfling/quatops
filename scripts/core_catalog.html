@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuatOps | Alpha coverage</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1500px;padding:3vw;color:#182c38;background:#f4f6f8;font:15px/1.5 system-ui}
+h1{font-size:clamp(26px,3vw,38px);letter-spacing:-.04em;margin:6px 0}
+header,nav{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+small,label,th{font-size:12px;font-weight:600;color:#496074}
+label{display:grid;gap:4px}
+#filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}
+input,select,button{font:inherit;font-size:14px;min-width:0;background:white;border:1px solid #bbcbd6;padding:8px;border-radius:6px;color:inherit}
+button{cursor:pointer;color:#105a63;font-weight:600}
+button:hover,summary:hover{background:#edfafa}
+section{padding:18px;background:white;border:1px solid #dae2e6;border-radius:10px;margin:16px 0}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+td,th{padding:12px;border-bottom:1px solid #e5eaef;vertical-align:top}
+th{background:#f4f6f8;white-space:nowrap}
+code{overflow-wrap:anywhere}
+summary{cursor:pointer;color:#136571}
+details{max-width:400px;min-width:150px}
+.good{color:#00745e}.bad{color:#a53b15}
+#stats{font-size:17px;font-weight:650}
+nav{margin:14px 0}
+</style>
+<header><div><small>QUATOPS / ALPHA</small><h1>Quaternion coverage</h1></div><small id="run"></small></header>
+<p>Primary coverage counts successful calls in designated passing tests. Behavioral coverage also requires the matching assertion for each case.
+Expand the reference to see the pytest ID. Vectorized means the NumPy API. This report does not measure speed or exhaustive edge coverage.</p>
+<details style="max-width:100%"><summary id="review"></summary><p id="unreviewed"></p></details>
+<section>
+<label>View<select id="view" style="margin-bottom:12px"><option value="rows">Primary operation coverage</option><option value="behaviors">Behavioral requirements</option></select></label>
+<input id="search" type="search" aria-label="Search" placeholder="Search operations, tasks, modules or test IDs" style="width:100%;margin-bottom:14px">
+<div id="filters"></div>
+</section>
+<nav><span id="stats" aria-live="polite"></span><div><button id="clear">Reset</button> <button id="download">Export filtered JSON</button></div></nav>
+<div style="overflow:auto;background:white">
+<table><thead><tr><th>Operation</th><th>Backend</th><th>Convention / order</th><th>Status</th><th>Reference &amp; evidence</th></tr></thead>
+<tbody id="body"></tbody></table></div>
+<nav><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></nav>
+<script>
+const report=__DATA__;
+const $=id=>document.getElementById(id);
+const size=50;
+let filters={},source=[];
+let filtered=[],page=0;
+$("run").textContent="Python "+report.python+" · "+report.utc.slice(0,19)+" UTC · pytest exit "+report.pytest_exit;
+$("run").textContent+=" · verification exit "+report.verification_exit;
+$("review").textContent=report.unreviewed.length+" functions awaiting behavioral review";
+$("unreviewed").textContent=report.unreviewed.join(", ");
+if(report.verification_exit) $("run").className="bad";
+function add(parent,tag,value,cls=""){
+  const node=document.createElement(tag);
+  node.textContent=value;node.className=cls;parent.append(node);return node;
+}
+function changeView(){
+source=report[$("view").value];
+filters={};$("filters").replaceChildren();
+const fields=$("view").value==="rows"?["category","operation","mode","representation","convention","order","axis","path","status","method","limit"]:["operation","requirement","mode","representation","convention","order","axis","route","status","limit"];
+for(const key of fields){
+  const label=add($("filters"),"label",key[0].toUpperCase()+key.slice(1));
+  const select=add(label,"select","");
+  filters[key]=select;
+  select.add(new Option("All",""));
+  const options=key==="status"?["passed","gap","failed","skipped"]:[...new Set(source.map(r=>r[key]).filter(Boolean))].sort();
+  for(const option of options)select.add(new Option(option,option));
+  select.onchange=filter;
+}
+$("search").value="";filter();
+}
+function filter(){
+  const q=$("search").value.toLowerCase().trim();
+  filtered=source.filter(r=>Object.entries(filters).every(([k,s])=>!s.value||r[k]===s.value)
+    &&(!q||Object.values(r).join(" ").toLowerCase().includes(q)));
+  page=0;render();
+}
+function render(){
+  const gaps=filtered.filter(r=>r.status!=="passed").length;
+  $("stats").textContent=new Set(filtered.map(r=>r.operation)).size+" functions · "+filtered.length+" cases · "+gaps+" without a pass";
+  $("body").replaceChildren();
+  for(const r of filtered.slice(page*size,(page+1)*size)){
+    const row=add($("body"),"tr","");
+    const op=add(row,"td","");
+    add(op,"code",r.requirement||r.operation);add(op,"div",r.task||r.expectation);
+    if(r.limit)add(op,"small",r.limit,"bad");
+    const mode=add(row,"td",r.mode+" · "+r.representation);
+    add(mode,"div",r.module);add(mode,"small",r.path||r.route);
+    const layout=add(row,"td",r.convention+" · "+r.order);
+    if(r.axis!=="none")add(layout,"div","Components "+r.axis);
+    add(row,"td",r.status,r.status==="passed"?"good":"bad");
+    const evidence=add(add(row,"td",""),"details","");
+    add(evidence,"summary",r.method||"Test ID and contract");
+    add(evidence,"p",r.rule||r.contract);
+    add(evidence,"code",r.nodeid||r.primary||"Missing "+r.expected_test);
+    if(r.other_calls?.length){
+      add(evidence,"p","Additional calls, including possible setup");
+      for(const id of r.other_calls)add(add(evidence,"div",""),"code",id);
+    }
+  }
+  $("prev").disabled=!page;$("next").disabled=(page+1)*size>=filtered.length;
+  $("page").textContent=filtered.length?"Page "+(page+1)+" of "+Math.ceil(filtered.length/size):"No matching pairs";
+}
+$("search").oninput=filter;
+$("clear").onclick=()=>{for(const s of Object.values(filters))s.value="";$("search").value="";filter()};
+$("prev").onclick=()=>{page--;render();$("stats").scrollIntoView()};
+$("next").onclick=()=>{page++;render();$("stats").scrollIntoView()};
+$("download").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({utc:report.utc,python:report.python,dependencies:report.dependencies,verification_exit:report.verification_exit,pytest_exit:report.pytest_exit,unreviewed:report.unreviewed,[$("view").value]:filtered},null,2)],{type:"application/json"}));
+  a.download="quatops-coverage.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("view").onchange=changeView;changeView();
+</script>
+</html>

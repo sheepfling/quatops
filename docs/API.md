@@ -187,6 +187,9 @@ to JPL; use the explicit conversion functions above for that.
 
 ## Shared operations
 
+The [complete operation catalog](operations.md) includes the additional
+functions detailed in the sections below this table.
+
 `lhs` and `rhs` are values in the selected convention and `v` is a
 three-component vector. The two multiplication symbols have the different
 algebra specified above; their names and composition order are shared.

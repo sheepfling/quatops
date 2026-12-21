@@ -17,11 +17,121 @@ python3 -m venv .venv
 Use the repository `.venv` for all Python commands. Do not substitute a global
 interpreter when a dependency is missing.
 
+## Verify the quaternion alpha
+
+From the repository root, run the focused check after installing the
+development dependencies.
+
+```sh
+.venv/bin/python -m scripts.verify_core
+```
+
+This compares the [JSON catalog](../operations.json) with the
+[operation guide](../operations.md) and scalar and NumPy exports,
+checks first imports in separate processes and runs the behavioral checks,
+edge contracts and seven mathematical
+[oracle suites](ORACLE_COVERAGE.md#coverage-map-and-branch-policies).
+Open `build/core-coverage/index.html` locally. The standalone report includes
+the run time, interpreter and pytest exit code. Choose **Path → canonical**
+to exclude scalar compatibility imports. Select **Operation → rotate**,
+**Mode → vectorized** and **Convention → JPL** to inspect four layouts.
+Expand the reference for the exact pytest ID. Select **Status → gap** to
+isolate missing evidence. Export the selection or query the complete
+`build/core-coverage/coverage.json` directly, for example with jq.
+
+```sh
+jq '.rows[] | select(.status == "gap" or .limit != "")' build/core-coverage/coverage.json
+```
+
+A pair needs a successful call in the designated primary test and a passing
+test call phase. The script exits nonzero for missing pairs or pytest errors.
+Other successful calls, including setup helpers, appear separately.
+Check the overall exit code even if every primary row passes. The matrix
+counts operation names, including synonyms. NumPy compatibility paths are
+checked for identity separately. Vectorized denotes the NumPy interface,
+without implying a particular kernel, speed or exhaustive input coverage.
+Behavioral cases have their own counts, separate from primary pairs.
+
+### Behavioral verification
+
+[behavior_contracts.json](../behavior_contracts.json) records the reviewed
+operations and their required cases. The storage and rotation conversion
+family covers 23 function names with 229 requirements and 2,518 cases
+across the applicable scalar and NumPy modules. Compatibility aliases stay in the primary inventory.
+The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining families.
+
+Export expectations with the standard library, then measure the actual cases
+with the development environment.
+
+```sh
+.venv/bin/python -S -m scripts.behavior_contracts > /tmp/quatops-behaviors.csv
+.venv/bin/python -m scripts.verify_core
+```
+
+In the report, select **Behavioral requirements**, **rotate**, **JPL** and **first**.
+The two coefficient orders have 19 cases each. For scripts, use
+`build/core-coverage/behaviors.csv` or query the JSON.
+
+```sh
+jq '.behaviors[] | select(.operation == "rotate" and .convention == "JPL" and .axis == "first")' build/core-coverage/coverage.json
+jq '{unreviewed, verification_exit, pytest_exit, dependencies}' build/core-coverage/coverage.json
+```
+
+A requirement ID combines the operation and variant. Its mode selects
+canonical backends. Each expanded row gives the expected behavior, route,
+contract and exact pytest ID. The test helper records the actual module and
+requirement after checking results or the expected exception. A case must
+finish setup, call and teardown successfully with matching evidence. A
+skipped, failed or missing case makes the verifier exit nonzero, even when
+pytest alone would pass. Without Numba the compiled cases are skipped and
+reported separately. An unavailable accelerator cannot earn compiled credit.
+
+During migration the default command enforces reviewed requirements and
+lists unreviewed names. Run `.venv/bin/python -m scripts.verify_core --require-complete`
+to fail on any unreviewed names as well. This stricter check is expected to
+fail until every operation is reviewed. The numerical limitation for
+[issue 6](https://github.com/sheepfling/quatops/issues/6) remains visible
+alongside results and earns no passing case.
+
+To extend coverage, audit the existing assertions, add reviewed requirements
+and enumerate the expected variants independently in tests. The original
+`requirements` entries use `test_function[module-variant]` IDs. For a
+shared check, add a variant to `groups` with an explicit list of operations.
+Each applicable module gets a separate `test_function[module-operation.variant]`
+ID. Duplicate requirements fail expansion. The conversion suite compares
+the expanded IDs against its own parameter list. Keep checks in test helpers and
+verification tooling. Never load the registry in a runtime backend.
+
+### Catalog format and maintenance
+
+`docs/operations.json` is the reviewed inventory. Schema version 1 has two
+objects keyed by public function name and module import path respectively.
+
+- `operations` gives the category, task, result rule, supported conventions,
+  reference method, known limit and expected pytest `file::function`.
+- `backends` gives the convention, scalar or vectorized mode, representation,
+  coefficient order, component axis and canonical or alias status.
+- Each operation applies to every backend in its listed conventions.
+  The pair of operation and module identifies a row. Use
+  `python -m scripts.core_catalog > catalog.csv` to expand these rows offline.
+  This command imports neither QuatOps nor third-party libraries.
+
+The inventory contains no run results. The verifier adds `status`, the
+parameterized `primary` test ID and `other_calls` to each measured row.
+In `coverage.csv`, the last field is a JSON array. In `coverage.json`,
+the top-level metadata records run time, Python version and pytest exit code.
+
+When adding an operation, update the JSON entry, operation guide, API
+contract, public modules and independent oracle together. Ordinary pytest
+checks the inventory and exports. The focused command also requires actual
+calls in the designated passing tests. Both run in CI.
+
 ## Run routine checks
 
 These are the same checks used by CI:
 
 ```sh
+.venv/bin/python -m scripts.verify_core
 .venv/bin/python -m pytest -q
 .venv/bin/python -m mypy tests/typing_tests/foundational_consumer.py \
     tests/typing_tests/consumer.py tests/typing_tests/float32_consumer.py

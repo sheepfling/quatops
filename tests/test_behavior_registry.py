@@ -1,0 +1,129 @@
+"""Guard against silently shrinking the pilot or mistaking test reach for proof."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.behavior_contracts import REGISTRY, cases, results
+from scripts.core_catalog import ROOT, load_catalog
+from tests.test_conversion_contracts import CONVERSIONS, PARAMETERS
+from tests.test_rotate_contracts import (
+    ACTION,
+    ALL,
+    ARRAY_INVALID,
+    BATCH,
+    DISPATCH,
+    INVALID,
+    NUMPY_MODULES,
+)
+
+
+def test_registry_matches_independently_defined_rotate_cases():
+    registry = load_catalog(REGISTRY)
+    expected = {
+        f"tests/test_rotate_contracts.py::test_{test}[{module}-{variant}]"
+        for test, modules, variants in (
+            ("action", ALL, ACTION),
+            ("rejection", ALL, INVALID),
+            ("rejection", NUMPY_MODULES, ARRAY_INVALID),
+            ("batch", NUMPY_MODULES, BATCH),
+            ("dispatch", NUMPY_MODULES, DISPATCH),
+        )
+        for module in modules
+        for variant in variants
+    }
+    expanded = list(cases(load_catalog(), registry))
+    nodes = [row["nodeid"] for row in expanded if row["operation"] == "rotate"]
+    assert len(nodes) == len(set(nodes))
+    assert set(nodes) == expected
+    for review in registry["reviewed"].values():
+        assert (ROOT / review["contract"].split("#")[0]).is_file()
+
+
+@pytest.mark.parametrize("problem", ["unknown", "selector", "route", "missing_backend"])
+def test_invalid_registry_fails(problem):
+    registry = load_catalog(REGISTRY)
+    catalog = load_catalog()
+    if problem == "unknown":
+        registry["reviewed"].clear()
+    elif problem == "selector":
+        registry["requirements"]["rotate.action"]["mode"] = "typo"
+    elif problem == "route":
+        registry["requirements"]["rotate.compiled"]["route"] = "typo"
+    else:
+        registry["requirements"] = {
+            "rotate.compiled": registry["requirements"]["rotate.compiled"]
+        }
+    with pytest.raises(ValueError):
+        list(cases(catalog, registry))
+
+
+@pytest.mark.parametrize(
+    "problem,status",
+    [
+        ("none", "passed"),
+        ("skipped", "skipped"),
+        ("teardown", "failed"),
+        ("wrong_backend", "gap"),
+        ("missing_assertion", "gap"),
+        ("wrong_case", "gap"),
+        ("missing_test", "gap"),
+        ("missing_teardown", "gap"),
+    ],
+)
+def test_requires_exact_assertion_and_complete_test(problem, status):
+    case = next(
+        c
+        for c in cases(load_catalog(), load_catalog(REGISTRY))
+        if c["requirement"] == "rotate.zero_quaternion"
+    )
+    assertion = (case["requirement"], case["module"])
+    if problem == "wrong_backend":
+        assertion = (case["requirement"], "wrong")
+    properties = (
+        [] if problem == "missing_assertion" else [("verified_contract", assertion)]
+    )
+    phases = {
+        phase: SimpleNamespace(
+            failed=problem == phase,
+            skipped=problem == "skipped",
+            user_properties=properties,
+        )
+        for phase in ("setup", "call", "teardown")
+    }
+    if problem == "missing_teardown":
+        del phases["teardown"]
+    node = case["nodeid"] if problem != "wrong_case" else "another_case"
+    reports = {} if problem == "missing_test" else {node: phases}
+    assert next(results([case], reports))["status"] == status
+
+
+def test_conversion_registry_matches_independent_cases():
+    catalog = load_catalog()
+    registry = load_catalog(REGISTRY)
+    family = {
+        op
+        for op, spec in catalog["operations"].items()
+        if spec["category"] == "Storage and rotation conversions"
+    }
+    assert family == set(CONVERSIONS) | {"rotate"}
+    assert family <= registry["reviewed"].keys()
+    expected = {
+        f"tests/test_conversion_contracts.py::test_conversion[{module}-{key}]"
+        for module, key in PARAMETERS
+    }
+    actual = [
+        case["nodeid"]
+        for case in cases(catalog, registry)
+        if case["operation"] in CONVERSIONS
+    ]
+    assert len(actual) == len(expected) == len(PARAMETERS)
+    assert set(actual) == expected
+
+
+def test_repeated_group_member_is_rejected():
+    registry = load_catalog(REGISTRY)
+    group = registry["groups"]["order"]["operations"]
+    group.append(group[0])
+    with pytest.raises(ValueError, match="Duplicate requirement"):
+        list(cases(load_catalog(), registry))
