@@ -249,3 +249,44 @@ def test_homogeneous_transforms_and_adjoint_match_scipy(
         atol=5e-13,
         err_msg=f"{backend_name}.from_homogeneous_matrix",
     )
+
+
+@pytest.mark.parametrize(
+    "backend_name,module,is_jpl,is_numpy,component_first",
+    BACKENDS,
+    ids=[backend[0] for backend in BACKENDS],
+)
+def test_sola_rotated_vector_derivative(
+    backend_name, module, is_jpl, is_numpy, component_first
+):
+    """Solà (arXiv:1711.02508, eq. 188), checked by central differences."""
+    # Physical rotation vectors are independent of quaternion storage and algebra.
+    angles = np.array([
+        [0., 0., 0.],
+        [1e-10, -2e-10, 3e-10],
+        [.3, -.7, .5],
+        [0., math.pi, 0.],
+    ])
+    vector = np.array([.7, -1.2, .4])
+    if is_numpy:
+        r = orient_vectors(angles, component_first)
+        rotations = matrices_to_trailing(
+            module.to_rotation_matrix(module.from_rotvec(r)), component_first
+        )
+        right = matrices_to_trailing(module.so3_right_jacobian(r), component_first)
+    else:
+        rotations = np.stack([
+            module.to_rotation_matrix(module.from_rotvec(tuple(r))) for r in angles
+        ])
+        right = np.stack([module.so3_right_jacobian(tuple(r)) for r in angles])
+
+    # Vary the three coordinates of the rotation vector, not the rotated vector.
+    step = 1e-5
+    columns = []
+    for delta in step * np.eye(3):
+        plus = Rotation.from_rotvec(angles + delta).apply(vector)
+        minus = Rotation.from_rotvec(angles - delta).apply(vector)
+        columns.append((plus - minus) / (2 * step))
+    expected = np.stack(columns, axis=-1)
+    actual = -rotations @ _skew(vector) @ right
+    np.testing.assert_allclose(actual, expected, atol=1e-10, rtol=1e-9, err_msg=backend_name)

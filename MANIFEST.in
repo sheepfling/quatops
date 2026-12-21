@@ -10,3 +10,4 @@ include docs/contributing/VERIFICATION.md docs/contributing/ORACLE_COVERAGE.md
 include docs/contributing/ALPHA_COVERAGE_PLAN.md docs/behavior_contracts.json
 include scripts/behavior_contracts.py scripts/verify_core.py
 include scripts/core_catalog.py
+prune references
