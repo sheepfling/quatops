@@ -328,7 +328,7 @@ def _algebraic(q: Any, scalar_last: bool, operation: str) -> np.ndarray:
         if kernel is not None:
             rows = np.ascontiguousarray(a.reshape((-1, 4)))
             try:
-                result, status = kernel(rows, operation_codes[operation], scalar_last)
+                result, status = kernel(rows, operation_codes[operation], scalar_last, False)
             except Exception as exc:  # noqa: BLE001
                 _NUMBA_ROTATION_KERNELS.pop("algebraic", None)
                 _warn_numba_failure(f"quaternion {operation}", exc)
@@ -410,7 +410,7 @@ def _analytic_samples(
     q: Any,
     operation: str,
     scalar_last: bool,
-    function_scalar_last: bool,
+    jpl: bool,
 ) -> np.ndarray:
     """Use one fused Numba pass for large quaternion analytic batches."""
     values = _components(q, 4, "quaternion")
@@ -420,7 +420,7 @@ def _analytic_samples(
             rows = np.ascontiguousarray(values.reshape((-1, 4)))
             try:
                 result, status = kernel(
-                    rows, _ANALYTIC_NUMBA_CODES[operation], scalar_last
+                    rows, _ANALYTIC_NUMBA_CODES[operation], scalar_last, jpl
                 )
             except Exception as exc:  # noqa: BLE001
                 _NUMBA_ROTATION_KERNELS.pop("algebraic", None)
@@ -436,7 +436,7 @@ def _analytic_samples(
         component_arguments={0: (4, "quaternion")},
         result_shape=(4,),
         array_scalar_last=scalar_last,
-        function_scalar_last=function_scalar_last,
+        function_scalar_last=jpl,
     )
 
 

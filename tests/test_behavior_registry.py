@@ -8,6 +8,8 @@ from scripts.behavior_contracts import REGISTRY, cases, results
 from scripts.core_catalog import ROOT, load_catalog
 from tests.test_algebra_contracts import ALGEBRA
 from tests.test_algebra_contracts import PARAMETERS as ALGEBRA_CASES
+from tests.test_analytic_contracts import ANALYTIC
+from tests.test_analytic_contracts import PARAMETERS as ANALYTIC_CASES
 from tests.test_conversion_contracts import CONVERSIONS, PARAMETERS
 from tests.test_rotate_contracts import (
     ACTION,
@@ -105,6 +107,7 @@ def test_requires_exact_assertion_and_complete_test(problem, status):
     [
         ("Storage and rotation conversions", "conversion", CONVERSIONS, PARAMETERS),
         ("Algebra", "algebra", ALGEBRA, ALGEBRA_CASES),
+        ("Analytic functions", "analytic", ANALYTIC, ANALYTIC_CASES),
     ],
 )
 def test_registry_matches_independent_cases(category, suite, operations, parameters):

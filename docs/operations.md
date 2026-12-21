@@ -11,8 +11,8 @@ before mixing sources.
 ## Query coverage
 
 The [behavior registry](behavior_contracts.json) separately enumerates
-reviewed requirements. Algebra, storage and rotation conversions have
-been reviewed for their declared cases. Use
+reviewed requirements. Analytic functions, algebra, storage and rotation
+conversions have been reviewed for their declared cases. Use
 [behavioral verification](contributing/VERIFICATION.md#behavioral-verification)
 to query individual cases and identify unreviewed functions.
 

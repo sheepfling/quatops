@@ -1,11 +1,11 @@
 # Quaternion alpha coverage plan
 
-**Status — algebra, storage and rotation conversions reviewed.** The
-[behavioral registry](../behavior_contracts.json) covers 429 requirements
-across 4,784 canonical cases for 42 function names. See [verification](VERIFICATION.md#behavioral-verification)
-for the local commands and evidence rules. The remaining 47 function names
-await review. Analytic functions are next. Steps 2 and 3 are in progress and steps 4
-and 5 remain open.
+**Status — analytic functions, algebra and conversions reviewed.** The
+[behavioral registry](../behavior_contracts.json) covers 676 requirements
+across 7,636 canonical cases for 64 function names. See [verification](VERIFICATION.md#behavioral-verification)
+for the local commands and evidence rules. The remaining 25 function names
+await review. Comparison, interpolation and rates are next. Steps 2 and 3
+are in progress and steps 4 and 5 remain open.
 
 The alpha covers the scalar and NumPy API in the [operation catalog](../operations.json).
 Game integrations and experimental converters stay outside this review.
@@ -136,8 +136,9 @@ retains randomized references and all 24 Euler sequences.
 - For each NumPy layout, check read-only multidimensional and empty inputs,
   output shape and dtype, complex rejection and one bad sample in a batch.
 
-Only the rotate pilot currently distinguishes compiled dispatch and fallback
-in the behavioral registry. Existing acceleration suites remain separate.
+The rotate pilot distinguishes compiled dispatch and fallback. The
+analytic suite also checks the compiled threshold for selected branches.
+Existing acceleration suites remain separate.
 
 ## Algebra review
 
@@ -154,13 +155,26 @@ norms, and overflow. The `norm.overflow` case guards the Hamilton dataclass
 regression on four coefficients of magnitude `1e308`. Separate acceleration
 and performance review remains open.
 
+## Analytic review
+
+The [analytic contracts](../../tests/test_analytic_contracts.py) cover 22
+functions through 247 requirements and 2,852 cases. Complex-slice references
+exercise nonreal values, the exact negative real axis and nearby vectors.
+The suite checks noncommuting quaternion exponents, integer powers, zero
+rules, small increments, overflow and invalid inputs.
+
+At 127 and 128 samples, the tests check inverse functions and selected
+logarithms against the expected branch and observe the compiled dispatcher.
+They also check the exception type at both poles of `atan` and `atanh`.
+These cases supplement the [randomized analytic oracle](../../tests/test_analytic_oracle.py).
+
 ## Family audit
 
 | Family | Names | Review first |
 | --- | ---: | --- |
 | Storage and rotation conversions | 23 | Reviewed for the declared cases. Keep acceleration and benchmark checks separate. |
 | Algebra | 19 | Reviewed for the declared cases. Keep acceleration and benchmark checks separate. |
-| Analytic functions | 22 | Check real-axis branches, singularities, near-zero stability and exponent kinds. |
+| Analytic functions | 22 | Reviewed for the declared cases, including selected compiled branches. |
 | Comparison, interpolation and rates | 19 | Check antipodes, long arcs, extrapolation, body/world frames, sampled methods and Jacobian limits. |
 | Alignment, estimation and sampling | 6 | Check weights, degeneracy, convergence, covariance, reproducibility and sample shape. |
 

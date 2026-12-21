@@ -127,6 +127,72 @@
     },
     "vector_part": {
       "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "acos": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "acosh": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "asin": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "asinh": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "atan": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "atanh": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "cos": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "cosh": {
+      "contract": "docs/API.md#hyperbolic-functions"
+    },
+    "exp": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "expm1": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "log": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "log10": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "log1p": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "log2": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "pow_real": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "power": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "power_quaternion": {
+      "contract": "docs/API.md#inverse-functions-and-stable-logarithms"
+    },
+    "sin": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "sinh": {
+      "contract": "docs/API.md#hyperbolic-functions"
+    },
+    "sqrt": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "tan": {
+      "contract": "docs/API.md#algebraic-functions"
+    },
+    "tanh": {
+      "contract": "docs/API.md#hyperbolic-functions"
     }
   },
   "requirements": {
@@ -1015,6 +1081,437 @@
       "route": "default",
       "expectation": "A non-unit quaternion times its inverse is identity in either order",
       "test": "tests/test_algebra_contracts.py::test_algebra"
+    },
+    "analytic.slice": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Lift a principal complex value along a non-axis-aligned vector and preserve the public result type",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.zero": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Check the zero value or reject zero logarithms and nonzero quaternion powers of zero",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.negative_real": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Evaluate the exact negative real axis with the documented branch convention",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.near_cut": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sqrt"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Retain the input vector direction on both sides of a negative real value",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.malformed": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a truncated quaternion with ValueError",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.nonfinite": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a nonfinite coefficient with ValueError",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.zero_exponent": {
+      "operations": [
+        "pow_real",
+        "power",
+        "power_quaternion"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Return identity for zero exponent even when the base is zero",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.invalid_exponent": {
+      "operations": [
+        "pow_real",
+        "power",
+        "power_quaternion"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a nonfinite or invalid exponent with ValueError",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.integer": {
+      "operations": [
+        "pow_real",
+        "power"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Check positive and negative integer powers of a non-unit pure imaginary quaternion",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.zero_negative": {
+      "operations": [
+        "pow_real",
+        "power"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject negative integer and fractional powers of zero",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.left_product": {
+      "operations": [
+        "power_quaternion"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Apply the quaternion exponent on the left of the logarithm in each convention",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.tiny_increment": {
+      "operations": [
+        "expm1",
+        "log1p"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Retain positive and negative increments smaller than the spacing at unity",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.singularity": {
+      "operations": [
+        "log1p"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject the shifted zero logarithm with ValueError",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.pole": {
+      "operations": [
+        "atan",
+        "atanh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Raise OverflowError at both singular points of the complex slice",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.overflow": {
+      "operations": [
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "sin",
+        "sinh"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject unrepresentable function values with OverflowError",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.batch": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve multidimensional read-only batches, result dtype and component axes",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.empty": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Keep empty batch axes and float64 dtype",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.invalid_batch": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject the entire batch when one coefficient is nonfinite",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.invalid_dtype": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "cos",
+        "cosh",
+        "exp",
+        "expm1",
+        "log",
+        "log10",
+        "log1p",
+        "log2",
+        "pow_real",
+        "power",
+        "power_quaternion",
+        "sin",
+        "sinh",
+        "sqrt",
+        "tan",
+        "tanh"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject complex arrays even for a zero imaginary part",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.broadcast": {
+      "operations": [
+        "power_quaternion"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Broadcast distinct bases and quaternion exponents over two batch axes",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.incompatible_shapes": {
+      "operations": [
+        "power_quaternion"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject incompatible base and exponent batch axes",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.compiled_branch": {
+      "operations": [
+        "acos",
+        "acosh",
+        "asin",
+        "asinh",
+        "atan",
+        "atanh",
+        "log10",
+        "log1p",
+        "log2"
+      ],
+      "mode": "vectorized",
+      "route": "numba",
+      "expectation": "Compare real-axis and nonreal results before and at the compiled threshold and verify dispatch",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "analytic.compiled_pole": {
+      "operations": [
+        "atan",
+        "atanh"
+      ],
+      "mode": "vectorized",
+      "route": "numba",
+      "expectation": "Verify consistent OverflowError at both poles below and at the compiled threshold",
+      "test": "tests/test_analytic_contracts.py::test_analytic"
     }
   }
 }

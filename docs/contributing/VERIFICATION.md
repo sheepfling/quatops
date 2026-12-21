@@ -55,8 +55,8 @@ Behavioral cases have their own counts, separate from primary pairs.
 ### Behavioral verification
 
 [behavior_contracts.json](../behavior_contracts.json) records the reviewed
-operations and their required cases. The algebra and conversion
-families cover 42 function names with 429 requirements and 4,784 cases
+operations and their required cases. The analytic, algebra and conversion
+families cover 64 function names with 676 requirements and 7,636 cases
 across the applicable scalar and NumPy modules. Compatibility aliases stay in the primary inventory.
 The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining families.
 

@@ -1420,7 +1420,7 @@ def _dot_numba_impl(
 
 
 def _analytic_numba_impl(
-    quaternions: np.ndarray, operation: int, scalar_last: bool
+    quaternions: np.ndarray, operation: int, scalar_last: bool, jpl: bool
 ) -> tuple[np.ndarray, int]:
     """Apply scalar-slice quaternion analytic functions in one batch loop."""
     result = np.empty_like(quaternions)
@@ -1563,7 +1563,9 @@ def _analytic_numba_impl(
             return result, 2
 
         if radius == 0.0:
-            vector_x = transformed.imag
+            # Only inverse functions (asin through atanh) use the JPL
+            # negative-X slice on real inputs. Logs retain positive X.
+            vector_x = -transformed.imag if jpl and 8 <= operation <= 13 else transformed.imag
             vector_y = 0.0
             vector_z = 0.0
         else:

@@ -3,7 +3,10 @@
 ## Unreleased
 
 - Catalogs scalar and NumPy operations and verifies primary references
-  and behavioral requirements for algebra, storage and rotation conversions.
+  and behavioral requirements for analytic functions, algebra and conversions.
+- Aligns compiled JPL real-axis inverse functions with scalar results.
+  Exact poles of `atan` and `atanh` now consistently raise `OverflowError`
+  instead of exposing a complex math domain error on scalar paths.
 - Fixes Hamilton dataclass `norm` returning infinity when the norm exceeds
   the float range. It now raises the documented `OverflowError`.
 - Fixes JPL imports in fresh interpreters.

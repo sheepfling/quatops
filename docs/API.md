@@ -302,10 +302,16 @@ definition; it raises `ValueError` when `cosh(q)` is zero.
 
 `asin`, `acos`, `atan`, `asinh`, `acosh`, and `atanh` apply the principal
 complex function to the slice `w + r*i`, then map its imaginary part back onto
-the input vector direction. This is independent of the Hamilton/JPL product
-sign. For a real input outside the real function's domain, the selected slice
-uses +X as its imaginary direction. The usual complex branch cuts apply;
-singularities whose result is not finite raise `OverflowError`.
+the input vector direction when the vector part is nonzero. On the exact
+real axis, the imaginary part of the principal complex value multiplies
+the stored +X basis in Hamilton and the stored −X basis in JPL, independent
+of coefficient order. For example, in `wxyz` order the X component of
+`asin((2, 0, 0, 0))` is positive in Hamilton and negative in JPL.
+The negative-real logarithm keeps its separate +X rule in both conventions.
+
+The poles of `atan` at zero scalar part and unit vector magnitude, and
+of `atanh` at real ±1, raise `OverflowError`. The shifted logarithm
+`log1p` at real −1 raises `ValueError`, just as `log` does at zero.
 
 `expm1(q)` computes `exp(q) - 1` with a power series near zero, preserving
 small results that direct subtraction would round away. `log1p(q)` similarly

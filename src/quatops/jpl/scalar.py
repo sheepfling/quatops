@@ -651,7 +651,11 @@ def _complex_slice(q: Iterable[FloatT],
     """Lift a complex function along the JPL coefficient-vector direction."""
     x, y, z, w = _quaternion(q)
     radius = math.hypot(x, y, z)
-    value = function(complex(w, radius))
+    try:
+        value = function(complex(w, radius))
+    except ValueError as exc:
+        # cmath reports the poles of atan and atanh as domain errors.
+        raise OverflowError("singular quaternion inverse function") from exc
     if radius == 0.0:
         return _checked((-value.imag, 0.0, 0.0, value.real))  # type: ignore[return-value]
     factor = value.imag / radius
