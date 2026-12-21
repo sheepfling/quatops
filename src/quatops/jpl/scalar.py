@@ -13,8 +13,12 @@ import random
 from collections.abc import Callable, Iterable
 from numbers import Integral
 
-from .. import _advanced
 from .. import scalar as _h
+
+# isort: split
+# Load scalar first. It defines the primitives that _advanced imports
+# before scalar re-exports the extended operations.
+from .. import _advanced
 from .._typing import FloatLike, FloatT
 
 Quaternion = tuple[float, float, float, float]

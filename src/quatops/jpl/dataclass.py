@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from math import hypot, isfinite
 
-from .._advanced import EulerResult
+from .._euler_types import EulerResult
 from .._typing import FloatLike, FloatT
 from . import scalar as _s
 
