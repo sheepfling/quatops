@@ -27,7 +27,7 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Verify core operation coverage
         if: matrix.python-version == '3.13'
-        run: python -m scripts.verify_core
+        run: python -m scripts.verify_core --require-complete
       - name: Run tests
         run: python -m pytest -q
       - name: Check types

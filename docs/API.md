@@ -374,7 +374,10 @@ modules, and on axis zero in `components_first` modules. Sampled quaternion
 sequences have shape `(..., samples, 4)` or `(4, ..., samples)` respectively;
 angular-rate samples use `(..., samples, 3)` or `(3, ..., samples)`. The
 timestamp sample axis is the final axis in either layout. Batch axes broadcast
-as in the other NumPy APIs.
+as in the other NumPy APIs. For interpolation, one scalar `t` applies to
+the entire batch. Constant-rate integration likewise takes one scalar `dt`.
+Sampled integration checks the frame, method and supplied timestamp order
+even when the resulting batch is empty.
 
 ### Attitude conversions, alignment, statistics, and random sampling
 
@@ -507,7 +510,8 @@ four quaternion components: `(..., samples, 4)` in trailing layout and
 their two matrix axes last when the coefficient axis is last and first when
 the coefficient axis is at axis 0.
 
-`random_quaternion(size=None, rng=None)` draws uniform unit quaternions on
+Scalar `random_quaternion(rng=None)` and NumPy
+`random_quaternion(size=None, rng=None)` draw uniform unit quaternions on
 the 3-sphere using Shoemake's construction; `random_rotation` is an alias for
 uniform SO(3) sampling with the same quaternion result. The returned sign is
 not canonicalized. Scalar APIs accept an object whose `random()` method draws

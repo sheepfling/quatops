@@ -11,8 +11,7 @@ before mixing sources.
 ## Query coverage
 
 The [behavior registry](behavior_contracts.json) separately enumerates
-reviewed requirements. Analytic functions, algebra, storage and rotation
-conversions have been reviewed for their declared cases. Use
+reviewed requirements for all 89 names. Use
 [behavioral verification](contributing/VERIFICATION.md#behavioral-verification)
 to query individual cases and identify unreviewed functions.
 
@@ -25,7 +24,7 @@ library is needed.
 python -m scripts.core_catalog > catalog.csv
 ```
 
-For measured results, run `.venv/bin/python -m scripts.verify_core` and read
+For measured results, run `.venv/bin/python -m scripts.verify_core --require-complete` and read
 `build/core-coverage/coverage.csv` or `build/core-coverage/coverage.json`.
 For interactive filtering, open
 `build/core-coverage/index.html`. Filter by operation, convention, scalar or

@@ -2057,16 +2057,22 @@ def _integrate_angular_velocity_samples(
     if rates.shape[-2] == 0:
         raise ValueError("at least one angular-rate sample is required")
     batch_shape = np.broadcast_shapes(attitude.shape[:-1], rates.shape[:-2], stamps.shape[:-1])
-    attitude = np.broadcast_to(attitude, batch_shape + (4,))
-    rates = np.broadcast_to(rates, batch_shape + rates.shape[-2:])
-    stamps = np.broadcast_to(stamps, batch_shape + (stamps.shape[-1],))
     count = prod(batch_shape)
-    work = count * max(rates.shape[-2] - 1, 0)
-    if count and work >= 128:
+    work = count * (rates.shape[-2] - 1)
+    if not count or work >= 128:
         if frame not in ("body", "world"):
             raise ValueError("frame must be 'body' or 'world'")
         if method not in ("left", "midpoint"):
             raise ValueError("method must be 'left' or 'midpoint'")
+    if not count:
+        # Broadcasting would discard a shared grid before the per-row checks.
+        if np.any(stamps[..., 1:] <= stamps[..., :-1]):
+            raise ValueError("times must be strictly increasing")
+        return np.empty(batch_shape + (4,), dtype=np.float64)
+    attitude = np.broadcast_to(attitude, batch_shape + (4,))
+    rates = np.broadcast_to(rates, batch_shape + rates.shape[-2:])
+    stamps = np.broadcast_to(stamps, batch_shape + (stamps.shape[-1],))
+    if work >= 128:
         kernel = _numba_rotation_kernel("integrate_angular_velocity")
         if kernel is not None:
             attitude_rows = np.ascontiguousarray(attitude.reshape((-1, 4)))

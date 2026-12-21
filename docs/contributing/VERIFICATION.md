@@ -23,7 +23,7 @@ From the repository root, run the focused check after installing the
 development dependencies.
 
 ```sh
-.venv/bin/python -m scripts.verify_core
+.venv/bin/python -m scripts.verify_core --require-complete
 ```
 
 This compares the [JSON catalog](../operations.json) with the
@@ -55,17 +55,17 @@ Behavioral cases have their own counts, separate from primary pairs.
 ### Behavioral verification
 
 [behavior_contracts.json](../behavior_contracts.json) records the reviewed
-operations and their required cases. The analytic, algebra and conversion
-families cover 64 function names with 676 requirements and 7,636 cases
-across the applicable scalar and NumPy modules. Compatibility aliases stay in the primary inventory.
-The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining families.
+operations and their required cases. All 89 function names have requirements.
+The 965 requirements expand to 11,016 cases across applicable scalar and
+NumPy modules. Compatibility aliases stay in the primary inventory.
+The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining release checks.
 
 Export expectations with the standard library, then measure the actual cases
 with the development environment.
 
 ```sh
 .venv/bin/python -S -m scripts.behavior_contracts > /tmp/quatops-behaviors.csv
-.venv/bin/python -m scripts.verify_core
+.venv/bin/python -m scripts.verify_core --require-complete
 ```
 
 In the report, select **Behavioral requirements**, **rotate**, **JPL** and **first**.
@@ -86,10 +86,10 @@ skipped, failed or missing case makes the verifier exit nonzero, even when
 pytest alone would pass. Without Numba the compiled cases are skipped and
 reported separately. An unavailable accelerator cannot earn compiled credit.
 
-During migration the default command enforces reviewed requirements and
-lists unreviewed names. Run `.venv/bin/python -m scripts.verify_core --require-complete`
-to fail on any unreviewed names as well. This stricter check is expected to
-fail until every operation is reviewed. The numerical limitation for
+Local release checks and the Python 3.13 CI coverage job use
+`--require-complete` to reject unreviewed names as well. The default
+command still lists unreviewed names for exploratory work.
+The numerical limitation for
 [issue 6](https://github.com/sheepfling/quatops/issues/6) remains visible
 alongside results and earns no passing case.
 
@@ -133,7 +133,7 @@ calls in the designated passing tests. Both run in CI.
 These are the same checks used by CI:
 
 ```sh
-.venv/bin/python -m scripts.verify_core
+.venv/bin/python -m scripts.verify_core --require-complete
 .venv/bin/python -m pytest -q
 .venv/bin/python -m mypy tests/typing_tests/foundational_consumer.py \
     tests/typing_tests/consumer.py tests/typing_tests/float32_consumer.py

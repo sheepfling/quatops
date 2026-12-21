@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Catalogs scalar and NumPy operations and verifies primary references
-  and behavioral requirements for analytic functions, algebra and conversions.
+  and behavioral requirements for all 89 cataloged names in local and hosted CI.
+- Validates sampled integration frames, methods and shared timestamp order
+  even when NumPy broadcasting produces an empty batch.
 - Aligns compiled JPL real-axis inverse functions with scalar results.
   Exact poles of `atan` and `atanh` now consistently raise `OverflowError`
   instead of exposing a complex math domain error on scalar paths.

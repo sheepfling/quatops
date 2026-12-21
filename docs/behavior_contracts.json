@@ -193,6 +193,81 @@
     },
     "tanh": {
       "contract": "docs/API.md#hyperbolic-functions"
+    },
+    "align_sign": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "boxminus": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "boxplus": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "canonicalize": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "integrate_angular_velocity": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "integrate_angular_velocity_samples": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "make_sign_continuous": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "nlerp": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "quaternion_derivative": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "rotation_distance": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "rotations_equivalent": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "skew_matrix": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "slerp": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "so3_adjoint": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "so3_left_jacobian": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "so3_left_jacobian_inverse": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "so3_right_jacobian": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "so3_right_jacobian_inverse": {
+      "contract": "docs/API.md#slerp-so3-jacobians-and-angular-velocity"
+    },
+    "squad": {
+      "contract": "docs/API.md#local-attitude-interpolation-and-sampled-rates"
+    },
+    "from_two_vectors": {
+      "contract": "docs/API.md#shared-operations"
+    },
+    "align_vectors": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "rotation_mean": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "rotation_covariance": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "random_rotation": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
+    },
+    "random_quaternion": {
+      "contract": "docs/API.md#attitude-conversions-alignment-statistics-and-random-sampling"
     }
   },
   "requirements": {
@@ -1512,6 +1587,799 @@
       "route": "numba",
       "expectation": "Verify consistent OverflowError at both poles below and at the compiled threshold",
       "test": "tests/test_analytic_contracts.py::test_analytic"
+    },
+    "attitude.reference": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Match an independent right-handed reference under default options in native storage",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.malformed": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an incomplete component axis",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.nonfinite": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject nonfinite coefficients or vector components",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.zero": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Check the zero limit or reject an undefined zero attitude",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.batch": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve read-only multidimensional batches, output axes and dtype",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.invalid_batch": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject a batch containing one nonfinite value",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.invalid_dtype": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject complex inputs with zero imaginary part",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.empty": {
+      "operations": [
+        "align_sign",
+        "boxminus",
+        "boxplus",
+        "canonicalize",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "make_sign_continuous",
+        "nlerp",
+        "quaternion_derivative",
+        "rotation_distance",
+        "rotations_equivalent",
+        "skew_matrix",
+        "slerp",
+        "so3_adjoint",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse",
+        "squad"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve empty batch dimensions and dtype",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.array_time": {
+      "operations": [
+        "integrate_angular_velocity",
+        "nlerp",
+        "slerp",
+        "squad"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject an array where a shared scalar t or dt is required",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.empty_validation": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Validate frame, method and shared timestamp order even for zero output rows",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.mixed_samples": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Broadcast distinct time grids against independent starting attitudes",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.world": {
+      "operations": [
+        "boxminus",
+        "boxplus",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "quaternion_derivative"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Apply world-frame rates and increments on the left for noncommuting rotations",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.bad_frame": {
+      "operations": [
+        "boxminus",
+        "boxplus",
+        "integrate_angular_velocity",
+        "integrate_angular_velocity_samples",
+        "quaternion_derivative"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an unknown rate or increment frame",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.tiny": {
+      "operations": [
+        "rotation_distance",
+        "rotations_equivalent",
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Resolve small angular distances or first-order Jacobian terms near zero",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.full_turn": {
+      "operations": [
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Match the full-turn Jacobian and reject its singular inverse",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.half_turn": {
+      "operations": [
+        "so3_left_jacobian",
+        "so3_left_jacobian_inverse",
+        "so3_right_jacobian",
+        "so3_right_jacobian_inverse"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Check the half-turn limit against a block matrix exponential",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.extrapolate": {
+      "operations": [
+        "nlerp",
+        "slerp",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Continue beyond the second endpoint without clamping",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.endpoints": {
+      "operations": [
+        "nlerp",
+        "slerp",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Return the normalized sign-aligned endpoints at zero and one",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.bad_time": {
+      "operations": [
+        "integrate_angular_velocity",
+        "nlerp",
+        "slerp",
+        "squad"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an infinite time or blend parameter",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.long_arc": {
+      "operations": [
+        "nlerp",
+        "slerp"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve supplied signs when shortest is false",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.undefined": {
+      "operations": [
+        "nlerp",
+        "slerp"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject the undefined full-path midpoint of antipodes",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.bad_shortest": {
+      "operations": [
+        "nlerp",
+        "slerp"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an integer shortest flag",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.near_equal": {
+      "operations": [
+        "nlerp",
+        "slerp"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Resolve a small separation after sign alignment",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.antipodes": {
+      "operations": [
+        "boxminus",
+        "nlerp",
+        "rotation_distance",
+        "rotations_equivalent",
+        "slerp"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Treat opposite signs as the same attitude under the default policy",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.left": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Hold the left rate over each nonuniform interval",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.single": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Normalize the initial attitude for a single timestamp",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.timestamps": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject repeated, decreasing or infinite times",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.bad_method": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an unknown integration method",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.sample_count": {
+      "operations": [
+        "integrate_angular_velocity_samples"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject empty and mismatched sample sequences",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.negative_dt": {
+      "operations": [
+        "integrate_angular_velocity"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Compose a backward constant-rate increment",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.tolerance": {
+      "operations": [
+        "rotations_equivalent"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Compare absolute angles in radians and reject negative tolerances",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.tie": {
+      "operations": [
+        "align_sign",
+        "canonicalize"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve sign at zero dot or break a zero scalar tie in the native convention",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "attitude.empty_sequence": {
+      "operations": [
+        "make_sign_continuous"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve an empty sample sequence",
+      "test": "tests/test_attitude_contracts.py::test_attitude"
+    },
+    "estimation.reference": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "random_quaternion",
+        "random_rotation",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Match an independent active rotation, tangent covariance or fixed Shoemake draw in native layout",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.batch": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "random_quaternion",
+        "random_rotation",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve multidimensional batch and output axes with float64 results",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.empty": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "random_quaternion",
+        "random_rotation",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Preserve zero-length batch dimensions and output dtype",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.stream": {
+      "operations": [
+        "random_quaternion",
+        "random_rotation"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reproduce a seeded stream and match Shoemake coefficients including signs",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.bad_rng": {
+      "operations": [
+        "random_quaternion",
+        "random_rotation"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a generator without a random method",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.bad_draw": {
+      "operations": [
+        "random_quaternion",
+        "random_rotation"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject negative, unit, NaN and infinite draws",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.bad_size": {
+      "operations": [
+        "random_quaternion",
+        "random_rotation"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject Boolean, fractional and negative size dimensions",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.wrong_shape": {
+      "operations": [
+        "random_quaternion",
+        "random_rotation"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject draws with an unexpected shape",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.integer_size": {
+      "operations": [
+        "random_quaternion",
+        "random_rotation"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Verify a seeded one-dimensional batch requested by integer size",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.zero": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a zero source vector or zero quaternion",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.nonfinite": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject infinite input coefficients",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.malformed": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an incomplete component axis",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.invalid_batch": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject a single infinite coefficient in a batch",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.invalid_dtype": {
+      "operations": [
+        "align_vectors",
+        "from_two_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Reject complex input arrays",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.parallel": {
+      "operations": [
+        "from_two_vectors"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Return identity for parallel vectors of unequal length",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.opposite": {
+      "operations": [
+        "from_two_vectors"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Choose the deterministic least-aligned basis for antiparallel vectors",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.near_opposite": {
+      "operations": [
+        "from_two_vectors"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Retain the small deviation from an exact half-turn",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.weighted": {
+      "operations": [
+        "align_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Match weighted SciPy estimates or tangent second moments with zero weights and rescaled weights",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.weight_rows": {
+      "operations": [
+        "align_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "vectorized",
+      "route": "numpy",
+      "expectation": "Broadcast distinct weight rows across an independent batch dimension",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.bad_weights": {
+      "operations": [
+        "align_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject negative, nonfinite, all-zero and mismatched weights",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.no_samples": {
+      "operations": [
+        "align_vectors",
+        "rotation_covariance",
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an empty observation axis",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.ambiguous": {
+      "operations": [
+        "align_vectors"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject collinear correspondences without a unique solution",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.rescale": {
+      "operations": [
+        "align_vectors"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Preserve the weighted optimum under common positive scaling of each vector set",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.intrinsic": {
+      "operations": [
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Recover the weighted mean angle on a common geodesic",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.iteration_limit": {
+      "operations": [
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Raise RuntimeError when the intrinsic iteration budget runs out",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.bad_options": {
+      "operations": [
+        "rotation_mean"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject unknown methods and nonpositive intrinsic solver limits",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.world": {
+      "operations": [
+        "rotation_covariance"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Use world tangent coordinates around a supplied non-unit center",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.explicit": {
+      "operations": [
+        "rotation_covariance"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Use body tangent coordinates around a supplied non-unit center",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.bad_frame": {
+      "operations": [
+        "rotation_covariance"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject an unknown tangent frame",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
+    },
+    "estimation.zero_mean": {
+      "operations": [
+        "rotation_covariance"
+      ],
+      "mode": "all",
+      "route": "default",
+      "expectation": "Reject a supplied zero center",
+      "test": "tests/test_estimation_contracts.py::test_estimation"
     }
   }
 }

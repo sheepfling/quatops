@@ -1,11 +1,10 @@
 # Quaternion alpha coverage plan
 
-**Status — analytic functions, algebra and conversions reviewed.** The
-[behavioral registry](../behavior_contracts.json) covers 676 requirements
-across 7,636 canonical cases for 64 function names. See [verification](VERIFICATION.md#behavioral-verification)
-for the local commands and evidence rules. The remaining 25 function names
-await review. Comparison, interpolation and rates are next. Steps 2 and 3
-are in progress and steps 4 and 5 remain open.
+**Status — all 89 cataloged names reviewed for their declared cases.** The
+[behavioral registry](../behavior_contracts.json) covers 965 requirements
+across 11,016 canonical cases. See [verification](VERIFICATION.md#behavioral-verification)
+for the local commands and evidence rules. Steps 4 and 5 remain open for
+acceleration, performance and release qualification.
 
 The alpha covers the scalar and NumPy API in the [operation catalog](../operations.json).
 Game integrations and experimental converters stay outside this review.
@@ -87,7 +86,7 @@ imports of verification tools or per-call coverage branches.
   or skipped test cannot satisfy a required case. Expected exceptions count
   through passing rejection assertions. Fail the run on collection or
   teardown errors.
-- During migration, enforce reviewed families and list the rest as unreviewed.
+- Use `python -m scripts.verify_core --require-complete` locally and in CI.
   Release verification must fail on any unreviewed name, missing required
   case or unavailable required environment. A local run without Numba can
   verify fallback behavior and must identify compiled checks as unrun.
@@ -168,6 +167,24 @@ logarithms against the expected branch and observe the compiled dispatcher.
 They also check the exception type at both poles of `atan` and `atanh`.
 These cases supplement the [randomized analytic oracle](../../tests/test_analytic_oracle.py).
 
+## Attitude comparison, interpolation and rates
+
+The [attitude contracts](../../tests/test_attitude_contracts.py) cover 19
+functions through 215 requirements and 2,518 cases. Signed arcs distinguish
+shortest paths from long arcs. Noncommuting rotations distinguish body
+from world increments. A block matrix exponential supplies independent
+Jacobian references. Sampled integration checks nonuniform time grids,
+broadcasting, both methods and validation on empty output batches.
+
+## Alignment, estimation and sampling
+
+The [estimation contracts](../../tests/test_estimation_contracts.py) cover six
+functions through 74 requirements and 862 cases. They check directional
+alignment, weighted fits and means, tangent covariance, ambiguous inputs
+and convergence limits. Fixed draws and seeded streams verify sample shape,
+coefficient signs and repeatability. The [random oracle](../../tests/test_random_oracle.py)
+separately checks empirical moments.
+
 ## Family audit
 
 | Family | Names | Review first |
@@ -175,8 +192,8 @@ These cases supplement the [randomized analytic oracle](../../tests/test_analyti
 | Storage and rotation conversions | 23 | Reviewed for the declared cases. Keep acceleration and benchmark checks separate. |
 | Algebra | 19 | Reviewed for the declared cases. Keep acceleration and benchmark checks separate. |
 | Analytic functions | 22 | Reviewed for the declared cases, including selected compiled branches. |
-| Comparison, interpolation and rates | 19 | Check antipodes, long arcs, extrapolation, body/world frames, sampled methods and Jacobian limits. |
-| Alignment, estimation and sampling | 6 | Check weights, degeneracy, convergence, covariance, reproducibility and sample shape. |
+| Comparison, interpolation and rates | 19 | Reviewed for the declared cases, including frames, sampled methods and Jacobian limits. |
+| Alignment, estimation and sampling | 6 | Reviewed for the declared cases, including degeneracy, convergence and reproducibility. |
 
 Review the 19 names with optional parameters against actual signatures.
 Cover defaults, meaningful alternatives, rejection rules and documented

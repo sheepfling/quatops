@@ -10,7 +10,11 @@ from tests.test_algebra_contracts import ALGEBRA
 from tests.test_algebra_contracts import PARAMETERS as ALGEBRA_CASES
 from tests.test_analytic_contracts import ANALYTIC
 from tests.test_analytic_contracts import PARAMETERS as ANALYTIC_CASES
+from tests.test_attitude_contracts import ATTITUDE
+from tests.test_attitude_contracts import PARAMETERS as ATTITUDE_CASES
 from tests.test_conversion_contracts import CONVERSIONS, PARAMETERS
+from tests.test_estimation_contracts import ESTIMATION
+from tests.test_estimation_contracts import PARAMETERS as ESTIMATION_CASES
 from tests.test_rotate_contracts import (
     ACTION,
     ALL,
@@ -107,6 +111,18 @@ def test_requires_exact_assertion_and_complete_test(problem, status):
     [
         ("Storage and rotation conversions", "conversion", CONVERSIONS, PARAMETERS),
         ("Algebra", "algebra", ALGEBRA, ALGEBRA_CASES),
+        (
+            "Attitude comparison, interpolation and rates",
+            "attitude",
+            ATTITUDE,
+            ATTITUDE_CASES,
+        ),
+        (
+            "Alignment, estimation and sampling",
+            "estimation",
+            ESTIMATION,
+            ESTIMATION_CASES,
+        ),
         ("Analytic functions", "analytic", ANALYTIC, ANALYTIC_CASES),
     ],
 )
