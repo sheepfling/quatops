@@ -82,6 +82,11 @@ def test_numba_uses_both_versions_and_distinct_reports(
         )
         assert tests[:2] == (verify[0], "pytest")
         assert "tests/test_numba_optional_import.py" in tests
+        assert "tests/test_numba_compatibility.py" in tests
+        assert "tests/test_numba_remaining_coverage.py" in tests
+        assert ("tests/test_numba_report.py" in tests) == (
+            ci.ROOT / "experiments"
+        ).is_dir()
 
 
 def test_numba_rejects_wrong_interpreter(

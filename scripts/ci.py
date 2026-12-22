@@ -12,8 +12,12 @@ VENV = ROOT / ".venv"
 VENV_PYTHON = "Scripts/python.exe" if os.name == "nt" else "bin/python"
 PYTHON = VENV / VENV_PYTHON
 NUMBA_VERSIONS = ("3.12", "3.15")
+# Source distributions omit experimental reports and their tests.
+LINT_PATHS = ["src", "tests", "scripts"]
+if (ROOT / "experiments").is_dir():
+    LINT_PATHS.append("experiments")
 CHECKS = {
-    "lint": ("ruff", "check", "src", "tests", "scripts", "experiments"),
+    "lint": ("ruff", "check", *LINT_PATHS),
     "mypy": (
         "mypy",
         "tests/typing_tests/foundational_consumer.py",
@@ -57,18 +61,14 @@ def numba_python(version):
 
 
 def check_numba():
+    suites = sorted(
+        path.relative_to(ROOT).as_posix() for path in ROOT.glob("tests/test_numba_*.py")
+    )
     for version in NUMBA_VERSIONS:
         print(f"\nChecking Numba on Python {version}", flush=True)
         python = numba_python(version)
         run(python, *CHECKS["coverage"], "--output", f"build/numba/{version}")
-        run(
-            python,
-            "pytest",
-            "-q",
-            "tests/test_numba_compatibility.py",
-            "tests/test_numba_optional_import.py",
-            "tests/test_numba_remaining_coverage.py",
-        )
+        run(python, "pytest", "-q", *suites)
 
 
 def main(argv=None):

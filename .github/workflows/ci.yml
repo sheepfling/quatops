@@ -50,3 +50,13 @@ jobs:
         run: python -m pip install -e ".[dev,typecheck]"
       - name: Check types with Pyright
         run: python -m scripts.ci --current pyright
+      - name: Check source archive test collection without experiments
+        run: |
+          python -m pip install build
+          python -m build --sdist --outdir "$RUNNER_TEMP/sdist"
+          cd "$RUNNER_TEMP/sdist"
+          tar -xzf quatops-*.tar.gz
+          cd quatops-*/
+          test ! -d experiments
+          python -m pytest --collect-only -qq
+          python -m pytest -q tests/test_local_ci.py tests/test_discovery.py

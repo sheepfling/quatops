@@ -4,6 +4,8 @@ graft src
 graft tests
 prune docs
 prune experiments
+# Only these tests require the checkout-only experiment reports.
+exclude tests/test_numba_report.py tests/test_one_off_benchmark_report.py
 global-exclude *.py[cod] *.nbc *.nbi
 include docs/README.md docs/API.md docs/operations.md docs/operations.json
 include docs/contributing/VERIFICATION.md docs/contributing/ORACLE_COVERAGE.md
