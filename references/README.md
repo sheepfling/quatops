@@ -4,6 +4,9 @@ Use Joan Solà's [Quaternion kinematics for the error-state Kalman filter](https
 as a cross-check. Record the edition, section and equation when comparing
 formulas. Check the convention and domain before applying an identity.
 
+See the [formula notes](../docs/API.md#solà-formula-notes) for the five
+source discrepancies and their effect on quaternion calculations.
+
 ## Equation map
 
 Use [arXiv v1](https://arxiv.org/pdf/1711.02508v1) for page and equation
