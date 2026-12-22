@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import sola
 from scripts.behavior_contracts import REGISTRY, cases, results
 from scripts.core_catalog import load_catalog, rows, write_report
 from tests import oracle_support
@@ -86,6 +87,7 @@ def main() -> int:
                 "tests/test_behavior_registry.py",
                 *sorted({case["nodeid"].split("::")[0] for case in expected}),
                 "tests/test_oracle_edge_contracts.py",
+                "tests/test_sola_oracle.py",
                 *sorted(
                     {
                         op["expected_test"].split("::")[0]
@@ -101,12 +103,21 @@ def main() -> int:
     gaps = [row for row in entries if row["status"] == "gap"]
     behaviors = list(results(expected, evidence.reports))
     missing = [item for item in behaviors if item["status"] != "passed"]
+    links = list(sola.results(catalog, entries))
+    unmatched = [row for row in links if row["status"] == "gap"]
     dependencies = {
         package: dependency_version(package)
         for package in ("numpy", "numpy-quaternion", "scipy", "pytest", "numba")
     }
     exit_code = int(result) or int(
-        bool(gaps or missing or (args.require_complete and unreviewed)) or not entries
+        bool(
+            gaps
+            or missing
+            or unmatched
+            or not links
+            or (args.require_complete and unreviewed)
+        )
+        or not entries
     )
     report = {
         "dependencies": dependencies,
@@ -117,6 +128,7 @@ def main() -> int:
         "python": platform.python_version(),
         "pytest_exit": int(result),
         "rows": entries,
+        "sola": links,
     }
     write_report(report, args.output)
     print(
@@ -129,6 +141,14 @@ def main() -> int:
     for row in gaps[:20]:
         print(f"Missing primary evidence: {row['module']}.{row['operation']}")
     print(f"{len(entries) - len(gaps)}/{len(entries)} pairs with primary evidence")
+    for row in unmatched[:20]:
+        print(
+            f"Missing Solà evidence: {row['first']} {row['operation']} {row['nodeid']}"
+        )
+    for kind in ("identity", "related"):
+        total = sum(row["kind"] == kind for row in links)
+        failed = sum(row["kind"] == kind for row in unmatched)
+        print(f"{total - failed}/{total} Solà {kind} links with evidence")
     for item in missing[:20]:
         print(f"{item['status']}: {item['nodeid']}")
     print(f"{len(behaviors) - len(missing)}/{len(behaviors)} behavior cases passed")
@@ -138,7 +158,7 @@ def main() -> int:
     if unreviewed:
         print(", ".join(unreviewed))
     print(
-        f"Reports in {args.output.resolve()} (coverage.json, coverage.csv, behaviors.csv)"
+        f"Reports in {args.output.resolve()} (coverage.json, coverage.csv, behaviors.csv, sola.csv)"
     )
     return exit_code
 

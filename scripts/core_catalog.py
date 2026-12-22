@@ -70,8 +70,9 @@ def write_report(report, output):
                 for row in report["rows"]
             ],
         )
-    with (output / "behaviors.csv").open("w", encoding="utf-8", newline="") as stream:
-        write_csv(stream, report["behaviors"])
+    for name in ("behaviors", "sola"):
+        with (output / f"{name}.csv").open("w", encoding="utf-8", newline="") as stream:
+            write_csv(stream, report[name])
 
 
 if __name__ == "__main__":

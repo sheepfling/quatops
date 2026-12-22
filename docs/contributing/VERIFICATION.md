@@ -97,7 +97,8 @@ CSV files in a spreadsheet or read the JSON. The files under
 | --- | --- |
 | `coverage.csv` | One row per operation and module with the primary test ID |
 | `behaviors.csv` | One row per required case with convention, layout, route, status and pytest ID |
-| `coverage.json` | Both tables, package versions, run time, unreviewed names and exit codes |
+| `sola.csv` | One row per linked equation group, operation and supported backend |
+| `coverage.json` | All three tables, package versions, run time, unreviewed names and exit codes |
 
 For example, filter `coverage.csv` by `status = gap`. The optional `jq`
 examples below work from the repository root.
@@ -114,6 +115,27 @@ counts operation names, including synonyms. NumPy compatibility paths are
 checked for identity separately. Vectorized denotes the NumPy interface,
 without implying a particular kernel, speed or exhaustive input coverage.
 Behavioral cases have their own counts, separate from primary pairs.
+
+### Check a Solà equation
+
+[sola_equations.csv](../sola_equations.csv) partitions equations 1–229 in
+[Solà §§1–4](https://arxiv.org/pdf/1711.02508v1) into inclusive groups.
+Lettered parts share the base number. The page is where the group starts.
+Filter this source by `candidate` for possible extensions or `context` for
+background. Neither receives test credit.
+
+The generated `sola.csv` and JSON `sola` rows expand the remaining groups.
+An `identity` row requires the stated numerical check. A `related` row
+requires the operation's primary test and makes no claim that it checks
+the equation itself. The verifier requires the exact backend test ID and
+an observed successful call in a passing test phase. Multiple links can
+share one test. Read `scope` for the property and its limits.
+
+To find the JPL implementations checked against equation 189, run
+
+```sh
+jq '.sola[] | select((.first|tonumber) <= 189 and (.last|tonumber) >= 189 and .convention == "JPL") | [.module,.operation,.status]' build/core-coverage/coverage.json
+```
 
 ### Behavioral verification
 
