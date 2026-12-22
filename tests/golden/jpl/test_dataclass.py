@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -5,7 +7,7 @@ import numpy as np
 from quatops.jpl import dataclass
 
 
-def test_dataclass_reference_values():
+def test_dataclass_reference_values() -> None:
     q = dataclass.from_hamilton((1, 2, 3, 4))
     r = dataclass.from_hamilton((5, 6, 7, 8))
 

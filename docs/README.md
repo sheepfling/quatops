@@ -1,7 +1,13 @@
 # Documentation
 
+For new code, start with the [Hamilton examples](../README.md#quick-start).
+For existing data, check the [convention and storage table](API.md#convention-storage-and-rotation)
+before choosing a module.
+
 ## For users
 
+- [Alpha operation catalog](operations.md) groups scalar and vectorized
+  functions by task and identifies the supported scope.
 - [Project README](../README.md): installation, short examples, and backend
   selection.
 - [API contract](API.md): conventions, representations, layouts, operations,

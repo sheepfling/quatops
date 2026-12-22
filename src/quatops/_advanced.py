@@ -12,14 +12,11 @@ import random
 from collections.abc import Iterable, Sequence
 from typing import Callable
 
-from . import scalar as _h
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
 from ._euler_types import EulerResult
 from ._typing import FloatLike, FloatT
 
-Quaternion = _h.Quaternion
-Vector = _h.Vector
-Matrix3 = tuple[tuple[float, float, float], ...]
+_Matrix3 = tuple[tuple[float, float, float], ...]
 
 
 def _frame(frame: str) -> str:
@@ -47,7 +44,7 @@ def _sequence(sequence: str) -> tuple[str, bool]:
     return axes, intrinsic
 
 
-def _euler_angles(angles: Iterable[FloatT], sequence: str) -> tuple[Vector, str]:
+def _euler_angles(angles: Iterable[FloatT], sequence: str) -> tuple[_Vector, str]:
     xyz = _h._vector(angles)
     axes, intrinsic = _sequence(sequence)
     if intrinsic:
@@ -57,7 +54,7 @@ def _euler_angles(angles: Iterable[FloatT], sequence: str) -> tuple[Vector, str]
 
 def _static_euler_from_matrix(
     matrix: Sequence[Sequence[float]], axes: str
-) -> tuple[Vector, bool]:
+) -> tuple[_Vector, bool]:
     """Extract static-axis Tait-Bryan angles and report gimbal lock."""
     i = "xyz".index(axes[0])
     parity = 0 if axes in ("xyz", "yzx", "zxy") else 1
@@ -80,7 +77,7 @@ def _static_euler_from_matrix(
     return (first, second, third), singular
 
 
-def _euler_from_matrix(matrix: Sequence[Sequence[float]], sequence: str) -> Vector:
+def _euler_from_matrix(matrix: Sequence[Sequence[float]], sequence: str) -> _Vector:
     """Extract Tait-Bryan angles, setting the final angle to zero at lock."""
     axes, intrinsic = _sequence(sequence)
     if not intrinsic:
@@ -113,7 +110,7 @@ def _euler_from_components(
     sequence: str,
     gimbal_tolerance: FloatLike = 1e-12,
     with_status: bool = False,
-) -> Vector | EulerResult:
+) -> _Vector | EulerResult:
     """Extract Euler angles from already validated Hamilton coefficients."""
     tolerance = _h._real_scalar(gimbal_tolerance, "gimbal_tolerance")
     if tolerance < 0.0 or tolerance >= math.pi / 2.0:
@@ -168,14 +165,14 @@ def _euler_from_components(
 def _euler_from_quaternion(
     q: Iterable[FloatT], sequence: str, gimbal_tolerance: FloatLike = 1e-12,
     *, with_status: bool = False,
-) -> Vector | EulerResult:
+) -> _Vector | EulerResult:
     return _euler_from_components(*_h._quaternion(q), sequence, gimbal_tolerance,
                                   with_status)
 
 
 def from_euler(
     angles: Iterable[FloatT], sequence: str = "xyz", *, degrees: bool = False
-) -> Quaternion:
+) -> _Quaternion:
     """Construct a rotation from angles and an Euler axis sequence.
 
     Lowercase sequences are extrinsic (fixed-axis); uppercase sequences are
@@ -210,7 +207,7 @@ def _euler_from_validated_angles(
     *,
     algebra_epsilon: int,
     scalar_last: bool,
-) -> Quaternion:
+) -> _Quaternion:
     """Build canonical quaternion coefficients in the requested storage order."""
     if proper:
         u = 0.5 * a1 + 0.5 * a3
@@ -252,7 +249,7 @@ def _euler_from_validated_angles(
 def to_euler(
     q: Iterable[FloatT], sequence: str = "xyz",
     gimbal_tolerance: FloatLike = 1e-12, *, degrees: bool = False,
-) -> Vector:
+) -> _Vector:
     """Extract principal angles in a Tait-Bryan or proper Euler sequence.
 
     Lowercase sequences are extrinsic; uppercase sequences are intrinsic. At
@@ -263,7 +260,7 @@ def to_euler(
     """
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
-    angles: Vector = _euler_from_quaternion(
+    angles: _Vector = _euler_from_quaternion(
         q, sequence, gimbal_tolerance
     )  # type: ignore[assignment]
     if degrees:
@@ -294,19 +291,19 @@ def scalar_part(q: Iterable[FloatT]) -> float:
     return _h._quaternion(q)[0]
 
 
-def vector_part(q: Iterable[FloatT]) -> Vector:
+def vector_part(q: Iterable[FloatT]) -> _Vector:
     """Return the three imaginary coefficients of a Hamilton ``wxyz`` value."""
     return _h._quaternion(q)[1:]
 
 
-def commutator(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
+def commutator(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> _Quaternion:
     """Return the algebra commutator ``lhs*rhs - rhs*lhs``."""
     return _h.subtract(_h.multiply(lhs, rhs), _h.multiply(rhs, lhs))
 
 
 def quaternion_derivative(
     q: Iterable[FloatT], omega: Iterable[FloatT], frame: str = "body"
-) -> Quaternion:
+) -> _Quaternion:
     """Return ``dq/dt`` for angular velocity in radians per second.
 
     For body-frame rates this is ``0.5*q*(0, omega)``; for world-frame rates
@@ -325,7 +322,7 @@ def integrate_angular_velocity_samples(
     times: Iterable[FloatT],
     frame: str = "body",
     method: str = "midpoint",
-) -> Quaternion:
+) -> _Quaternion:
     """Integrate sampled rates using exact constant-rate increments per step.
 
     ``method='left'`` holds each interval's first rate. ``method='midpoint'``
@@ -344,7 +341,7 @@ def integrate_angular_velocity_samples(
     result = _h.normalize(q)
     for index, (left, right) in enumerate(zip(samples, samples[1:])):
         if method == "left":
-            rate: Vector = left
+            rate: _Vector = left
         else:
             rate = tuple((a + b) * 0.5 for a, b in zip(left, right))  # type: ignore[assignment]
         result = _h.integrate_angular_velocity(
@@ -353,7 +350,7 @@ def integrate_angular_velocity_samples(
     return _h.normalize(result)
 
 
-def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -> Quaternion:
+def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -> _Quaternion:
     """Apply a local rotation-vector increment to an attitude.
 
     Body increments compose on the right; world increments compose on the
@@ -369,7 +366,7 @@ def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -
 
 
 def boxminus(q: Iterable[FloatT], reference: Iterable[FloatT],
-             frame: str = "body") -> Vector:
+             frame: str = "body") -> _Vector:
     """Return the local radians vector taking ``reference`` to ``q``."""
     side = _frame(frame)
     target, base = _h.normalize(q), _h.normalize(reference)
@@ -379,7 +376,7 @@ def boxminus(q: Iterable[FloatT], reference: Iterable[FloatT],
 
 
 def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
-          shortest: bool = True) -> Quaternion:
+          shortest: bool = True) -> _Quaternion:
     """Normalized linear interpolation of unit rotations; extrapolation works."""
     amount = _h._real_scalar(t, "t")
     if not isinstance(shortest, bool):
@@ -392,7 +389,7 @@ def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
 
 
 def squad(q0: Iterable[FloatT], q1: Iterable[FloatT], a: Iterable[FloatT],
-          b: Iterable[FloatT], t: FloatLike) -> Quaternion:
+          b: Iterable[FloatT], t: FloatLike) -> _Quaternion:
     """Evaluate SQUAD using endpoint quaternions and their control quaternions."""
     amount = _h._real_scalar(t, "t")
     first = _h.slerp(q0, q1, amount)
@@ -400,13 +397,13 @@ def squad(q0: Iterable[FloatT], q1: Iterable[FloatT], a: Iterable[FloatT],
     return _h.slerp(first, second, 2.0 * amount * (1.0 - amount))
 
 
-def align_sign(q: Iterable[FloatT], reference: Iterable[FloatT]) -> Quaternion:
+def align_sign(q: Iterable[FloatT], reference: Iterable[FloatT]) -> _Quaternion:
     """Choose the sign of ``q`` closest to ``reference`` without normalization."""
     value, base = _h._quaternion(q), _h._quaternion(reference)
     return tuple(-item for item in value) if _h.dot(value, base) < 0.0 else value  # type: ignore[return-value]
 
 
-def make_sign_continuous(quaternions: Iterable[Iterable[FloatT]]) -> tuple[Quaternion, ...]:
+def make_sign_continuous(quaternions: Iterable[Iterable[FloatT]]) -> tuple[_Quaternion, ...]:
     """Flip signs along a sequence so consecutive coefficient dots are nonnegative.
 
     The first input sign and all quaternion magnitudes are preserved.
@@ -420,7 +417,7 @@ def make_sign_continuous(quaternions: Iterable[Iterable[FloatT]]) -> tuple[Quate
     return tuple(out)
 
 
-def to_mrp(q: Iterable[FloatT]) -> Vector:
+def to_mrp(q: Iterable[FloatT]) -> _Vector:
     """Convert an attitude to principal modified Rodrigues parameters."""
     w, x, y, z = _h.canonicalize(_h.normalize(q))
     denominator = 1.0 + w
@@ -429,7 +426,7 @@ def to_mrp(q: Iterable[FloatT]) -> Vector:
     return x / denominator, y / denominator, z / denominator
 
 
-def from_mrp(sigma: Iterable[FloatT]) -> Quaternion:
+def from_mrp(sigma: Iterable[FloatT]) -> _Quaternion:
     """Convert principal modified Rodrigues parameters to a unit attitude."""
     x, y, z = _h._vector(sigma)
     scale = max(abs(x), abs(y), abs(z))
@@ -454,7 +451,7 @@ def from_mrp(sigma: Iterable[FloatT]) -> Quaternion:
     )))
 
 
-def swing_twist(q: Iterable[FloatT], axis: Iterable[FloatT]) -> tuple[Quaternion, Quaternion]:
+def swing_twist(q: Iterable[FloatT], axis: Iterable[FloatT]) -> tuple[_Quaternion, _Quaternion]:
     """Decompose the normalized input as ``q = swing * twist`` about an axis.
 
     If the projected twist is degenerate (a half-turn perpendicular to the
@@ -534,7 +531,7 @@ def rotation_mean(
     method: str = "markley",
     tolerance: FloatLike = 1e-12,
     max_iterations: int = 100,
-) -> Quaternion:
+) -> _Quaternion:
     """Average rotations by weighted Markley or intrinsic Karcher mean.
 
     ``method='markley'`` computes the dominant eigenvector of the weighted
@@ -574,7 +571,7 @@ def rotation_covariance(
     mean: Iterable[FloatT] | None = None,
     weights: Iterable[FloatT] | None = None,
     frame: str = "body",
-) -> Matrix3:
+) -> _Matrix3:
     """Return the weighted population covariance in a local rotation tangent."""
     side = _frame(frame)
     samples = tuple(_h.normalize(q) for q in quaternions)
@@ -595,12 +592,12 @@ def align_vectors(
     source: Iterable[Iterable[FloatT]],
     target: Iterable[Iterable[FloatT]],
     weights: Iterable[FloatT] | None = None,
-) -> Quaternion:
+) -> _Quaternion:
     """Solve the weighted Wahba problem mapping source vectors onto targets.
 
     At least two independent vector directions are needed; ambiguous data raise
     ``ValueError`` rather than selecting an arbitrary attitude about a vector.
-    Vector lengths are retained, as in SciPy's Wahba solver, so they also act
+    _Vector lengths are retained, as in SciPy's Wahba solver, so they also act
     as observation strengths. Common rescaling of either vector set or all
     explicit weights does not change the result.
     """
@@ -642,7 +639,7 @@ def align_vectors(
     return _h.canonicalize(_h.normalize((eigenvector[3], *eigenvector[:3])))
 
 
-def random_quaternion(rng: object | None = None) -> Quaternion:
+def random_quaternion(rng: object | None = None) -> _Quaternion:
     """Draw a uniform unit quaternion on S3 using Shoemake's method.
 
     Supply an object with a ``random()`` method for deterministic draws. The
@@ -663,12 +660,12 @@ def random_quaternion(rng: object | None = None) -> Quaternion:
     return w, x, y, z
 
 
-def random_rotation(rng: object | None = None) -> Quaternion:
+def random_rotation(rng: object | None = None) -> _Quaternion:
     """Draw a uniform SO(3) attitude, represented by a unit quaternion."""
     return random_quaternion(rng)
 
 
-def power_quaternion(q: Iterable[FloatT], exponent: Iterable[FloatT]) -> Quaternion:
+def power_quaternion(q: Iterable[FloatT], exponent: Iterable[FloatT]) -> _Quaternion:
     """Raise ``q`` to a quaternion exponent as ``exp(exponent * log(q))``.
 
     The left product order is part of the definition. Zero exponent returns
@@ -682,14 +679,14 @@ def power_quaternion(q: Iterable[FloatT], exponent: Iterable[FloatT]) -> Quatern
     return _h.exp(_h.multiply(power, _h.log(base)))
 
 
-def expm1(q: Iterable[FloatT]) -> Quaternion:
+def expm1(q: Iterable[FloatT]) -> _Quaternion:
     """Return ``exp(q)-1`` with a convergent series near zero."""
     value = _h._quaternion(q)
     if max(map(abs, value)) >= 0.5:
         result = _h.exp(value)
         return result[0] - 1.0, result[1], result[2], result[3]
     total = [0.0, 0.0, 0.0, 0.0]
-    term: Quaternion = (1.0, 0.0, 0.0, 0.0)
+    term: _Quaternion = (1.0, 0.0, 0.0, 0.0)
     for index in range(1, 48):
         term = _h.scale(_h.multiply(term, value), 1.0 / index)
         for component in range(4):
@@ -699,13 +696,13 @@ def expm1(q: Iterable[FloatT]) -> Quaternion:
     return _h._checked(tuple(total))  # type: ignore[return-value]
 
 
-def log1p(q: Iterable[FloatT]) -> Quaternion:
+def log1p(q: Iterable[FloatT]) -> _Quaternion:
     """Return ``log(1+q)`` using a convergent series near zero."""
     value = _h._quaternion(q)
     if max(map(abs, value)) >= 0.25:
         return _h.log((1.0 + value[0], value[1], value[2], value[3]))
     total = [0.0, 0.0, 0.0, 0.0]
-    term: Quaternion = value
+    term: _Quaternion = value
     for index in range(1, 96):
         factor = (1.0 if index & 1 else -1.0) / index
         for component in range(4):
@@ -716,52 +713,56 @@ def log1p(q: Iterable[FloatT]) -> Quaternion:
     return _h._checked(tuple(total))  # type: ignore[return-value]
 
 
-def log2(q: Iterable[FloatT]) -> Quaternion:
+def log2(q: Iterable[FloatT]) -> _Quaternion:
     """Return the principal quaternion logarithm to base two."""
     return _h.scale(_h.log(q), 1.0 / math.log(2.0))
 
 
-def log10(q: Iterable[FloatT]) -> Quaternion:
+def log10(q: Iterable[FloatT]) -> _Quaternion:
     """Return the principal quaternion logarithm to base ten."""
     return _h.scale(_h.log(q), 1.0 / math.log(10.0))
 
 
-def _complex_slice(q: Iterable[FloatT], function: Callable[[complex], complex]) -> Quaternion:
+def _complex_slice(q: Iterable[FloatT], function: Callable[[complex], complex]) -> _Quaternion:
     w, x, y, z = _h._quaternion(q)
     radius = math.hypot(x, y, z)
-    value = function(complex(w, radius))
+    try:
+        value = function(complex(w, radius))
+    except ValueError as exc:
+        # cmath reports the poles of atan and atanh as domain errors.
+        raise OverflowError("singular quaternion inverse function") from exc
     if radius == 0.0:
         return _h._checked((value.real, value.imag, 0.0, 0.0))  # type: ignore[return-value]
     factor = value.imag / radius
     return _h._checked((value.real, factor * x, factor * y, factor * z))  # type: ignore[return-value]
 
 
-def asin(q: Iterable[FloatT]) -> Quaternion:
+def asin(q: Iterable[FloatT]) -> _Quaternion:
     """Return principal quaternion arcsine using the selected complex slice."""
     return _complex_slice(q, cmath.asin)
 
 
-def acos(q: Iterable[FloatT]) -> Quaternion:
+def acos(q: Iterable[FloatT]) -> _Quaternion:
     """Return principal quaternion arccosine using the selected complex slice."""
     return _complex_slice(q, cmath.acos)
 
 
-def atan(q: Iterable[FloatT]) -> Quaternion:
+def atan(q: Iterable[FloatT]) -> _Quaternion:
     """Return principal quaternion arctangent using the selected complex slice."""
     return _complex_slice(q, cmath.atan)
 
 
-def asinh(q: Iterable[FloatT]) -> Quaternion:
+def asinh(q: Iterable[FloatT]) -> _Quaternion:
     """Return principal quaternion inverse hyperbolic sine."""
     return _complex_slice(q, cmath.asinh)
 
 
-def acosh(q: Iterable[FloatT]) -> Quaternion:
+def acosh(q: Iterable[FloatT]) -> _Quaternion:
     """Return principal quaternion inverse hyperbolic cosine."""
     return _complex_slice(q, cmath.acosh)
 
 
-def atanh(q: Iterable[FloatT]) -> Quaternion:
+def atanh(q: Iterable[FloatT]) -> _Quaternion:
     """Return principal quaternion inverse hyperbolic tangent."""
     return _complex_slice(q, cmath.atanh)
 
@@ -779,7 +780,7 @@ def to_homogeneous_matrix(
 
 def from_homogeneous_matrix(
     matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8
-) -> Quaternion:
+) -> _Quaternion:
     """Validate a rigid 4x4 matrix and return its rotation quaternion."""
     tolerance = _h._real_scalar(atol, "atol")
     if tolerance < 0.0 or tolerance >= 1.0:
@@ -796,7 +797,7 @@ def from_homogeneous_matrix(
     return _h.from_rotation_matrix(tuple(row[:3] for row in rows[:3]), tolerance)
 
 
-def so3_adjoint(q: Iterable[FloatT]) -> Matrix3:
+def so3_adjoint(q: Iterable[FloatT]) -> _Matrix3:
     """Return the SO(3) adjoint matrix, equal to the active rotation matrix."""
     return _h.to_rotation_matrix(q)  # type: ignore[return-value]
 
@@ -815,3 +816,10 @@ def _public_names() -> tuple[str, ...]:
 
 
 __all__ = list(_public_names())
+
+# scalar re-exports the functions above. Defer this import until those
+# functions exist so either module can be imported first.
+from . import scalar as _h
+
+_Quaternion = _h.Quaternion
+_Vector = _h.Vector

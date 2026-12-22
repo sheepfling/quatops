@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -5,7 +7,7 @@ import numpy as np
 from quatops.jpl import scalar
 
 
-def test_scalar_reference_values():
+def test_scalar_reference_values() -> None:
     q = scalar.from_hamilton((1, 2, 3, 4))
     r = scalar.from_hamilton((5, 6, 7, 8))
 

@@ -1,8 +1,13 @@
 """Float32 scalar inputs promote to the documented Python-float result types."""
 
+from __future__ import annotations
+
 import cmath
 import math
+from collections.abc import Callable
 from decimal import Decimal
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -14,11 +19,17 @@ from tests.oracle_support import BACKENDS, reference_coefficients, reference_qua
 SCALAR_BACKENDS = tuple(backend for backend in BACKENDS if not backend[3])
 
 
-def _wxyz(module, value) -> np.ndarray:
+def _wxyz(module: ModuleType, value: Any) -> np.ndarray:
     return np.asarray(module.to_wxyz(value), dtype=np.float64)
 
 
-def _assert_float_result(module, actual, expected, is_jpl: bool, name: str) -> None:
+def _assert_float_result(
+    module: ModuleType,
+    actual: Any,
+    expected: Any,
+    is_jpl: bool,
+    name: str,
+) -> None:
     np.testing.assert_allclose(
         _wxyz(module, actual),
         reference_coefficients(expected, is_jpl),
@@ -35,8 +46,12 @@ def _assert_float_result(module, actual, expected, is_jpl: bool, name: str) -> N
     ids=[backend[0] for backend in SCALAR_BACKENDS],
 )
 def test_scalar_float32_algebra_matches_numpy_quaternion(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     left32 = np.asarray((0.83, 0.12, -0.24, 0.31), dtype=np.float32)
     right32 = np.asarray((0.91, -0.18, 0.27, 0.14), dtype=np.float32)
     small32 = np.asarray((0.025, -0.012, 0.018, 0.009), dtype=np.float32)
@@ -109,7 +124,10 @@ def test_scalar_float32_algebra_matches_numpy_quaternion(
     assert module.scalar_part(left) == float(left32[0])
 
 
-def _complex_slice(values: np.ndarray, function) -> np.ndarray:
+def _complex_slice(
+    values: np.ndarray,
+    function: Callable[[complex], complex],
+) -> np.ndarray:
     w, x, y, z = values.astype(np.float64)
     radius = math.hypot(x, y, z)
     result = function(complex(w, radius))
@@ -123,8 +141,12 @@ def _complex_slice(values: np.ndarray, function) -> np.ndarray:
     ids=[backend[0] for backend in SCALAR_BACKENDS],
 )
 def test_scalar_float32_analytic_functions_match_complex_slices(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     values = np.asarray((0.23, -0.17, 0.08, 0.29), dtype=np.float32)
     q = module.from_wxyz(values)
     reference = reference_quaternions(values.astype(np.float64), is_jpl)
@@ -161,8 +183,12 @@ def test_scalar_float32_analytic_functions_match_complex_slices(
     ids=[backend[0] for backend in SCALAR_BACKENDS],
 )
 def test_scalar_float32_rotation_inputs_and_float_parameters_match_scipy(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     vector32 = np.asarray((0.17, -0.08, 0.22), dtype=np.float32)
     omega32 = np.asarray((-0.11, 0.19, 0.07), dtype=np.float32)
     vector = tuple(vector32)
@@ -222,8 +248,12 @@ def test_scalar_float32_rotation_inputs_and_float_parameters_match_scipy(
     ids=[backend[0] for backend in SCALAR_BACKENDS],
 )
 def test_non_real_supports_float_values_use_compatibility_fallback(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     values = tuple(Decimal(value) for value in ("0.8", "0.1", "-0.2", "0.3"))
     q = module.from_wxyz(values)
     scaled = module.scale(q, Decimal("0.5"))

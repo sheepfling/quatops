@@ -1,5 +1,10 @@
 """SciPy and direct tangent-space references for alignment and statistics."""
 
+from __future__ import annotations
+
+from types import ModuleType
+from typing import Any
+
 import numpy as np
 import pytest
 from scipy.optimize import root
@@ -26,7 +31,11 @@ def _rotations_from_public(values: np.ndarray, is_jpl: bool) -> Rotation:
     return Rotation.from_quat(wxyz[..., (1, 2, 3, 0)])
 
 
-def _sample_cloud(rng: np.random.Generator, batch_count: int, sample_count: int):
+def _sample_cloud(
+    rng: np.random.Generator,
+    batch_count: int,
+    sample_count: int,
+) -> tuple[Rotation, list[Rotation]]:
     centers = random_rotations(batch_count, rng)
     tangent = rng.normal(scale=0.19, size=(batch_count, sample_count, 3))
     rotations = [Rotation.from_rotvec(tangent[index]) * centers[index]
@@ -38,7 +47,12 @@ def _sample_coefficients(rotations: list[Rotation], is_jpl: bool) -> np.ndarray:
     return np.stack([_public_coefficients(values, is_jpl) for values in rotations])
 
 
-def _make_batches(module, values: np.ndarray, is_numpy: bool, component_first: bool):
+def _make_batches(
+    module: ModuleType,
+    values: np.ndarray,
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray | list[list[Any]]:
     if is_numpy:
         return from_wxyz(module, values, True, component_first)
     return [[module.from_wxyz(tuple(row)) for row in batch] for batch in values]
@@ -50,8 +64,12 @@ def _make_batches(module, values: np.ndarray, is_numpy: bool, component_first: b
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x57A7 + len(backend_name))
     batch_count, sample_count = 6, 9
     _, sample_rotations = _sample_cloud(rng, batch_count, sample_count)
@@ -101,7 +119,10 @@ def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
 
     reference_intrinsic = []
     for rotations, initial in zip(sample_rotations, reference_means):
-        def residual(candidate_vector, rotations=rotations):
+        def residual(
+            candidate_vector: np.ndarray,
+            rotations: Rotation = rotations,
+        ) -> np.ndarray:
             candidate = Rotation.from_rotvec(candidate_vector)
             errors = (candidate.inv() * rotations).as_rotvec()
             return np.average(errors, axis=0, weights=normalized_weights)
@@ -120,7 +141,10 @@ def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
                                err_msg=f"{backend_name}.rotation_mean default weights")
     reference_default_intrinsic = []
     for rotations, initial in zip(sample_rotations, unweighted_means):
-        def unweighted_residual(candidate_vector, rotations=rotations):
+        def unweighted_residual(
+            candidate_vector: np.ndarray,
+            rotations: Rotation = rotations,
+        ) -> np.ndarray:
             candidate = Rotation.from_rotvec(candidate_vector)
             return np.mean((candidate.inv() * rotations).as_rotvec(), axis=0)
 
@@ -161,28 +185,28 @@ def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
             module.rotation_covariance(sample_argument), component_first
         )
     else:
-        body_covariance, world_covariance, default_covariance = [], [], []
-        unweighted_covariance = []
+        body_covariance_rows, world_covariance_rows, default_covariance_rows = [], [], []
+        unweighted_covariance_rows = []
         for batch, mean in zip(sample_argument, means_argument):
-            body_covariance.append(module.rotation_covariance(batch, mean, weights, frame="body"))
-            world_covariance.append(module.rotation_covariance(batch, mean, weights, frame="world"))
-            default_covariance.append(module.rotation_covariance(batch, weights=weights))
-            unweighted_covariance.append(module.rotation_covariance(batch))
-        body_covariance = np.asarray(body_covariance)
-        world_covariance = np.asarray(world_covariance)
-        default_covariance = np.asarray(default_covariance)
-        unweighted_covariance = np.asarray(unweighted_covariance)
+            body_covariance_rows.append(module.rotation_covariance(batch, mean, weights, frame="body"))
+            world_covariance_rows.append(module.rotation_covariance(batch, mean, weights, frame="world"))
+            default_covariance_rows.append(module.rotation_covariance(batch, weights=weights))
+            unweighted_covariance_rows.append(module.rotation_covariance(batch))
+        body_covariance = np.asarray(body_covariance_rows)
+        world_covariance = np.asarray(world_covariance_rows)
+        default_covariance = np.asarray(default_covariance_rows)
+        unweighted_covariance = np.asarray(unweighted_covariance_rows)
 
-    expected_body, expected_world = [], []
+    expected_body_rows, expected_world_rows = [], []
     for rotations, mean in zip(sample_rotations, reference_means):
         body_errors = (mean.inv() * rotations).as_rotvec()
         world_errors = (rotations * mean.inv()).as_rotvec()
-        expected_body.append(np.einsum("n,ni,nj->ij", normalized_weights,
+        expected_body_rows.append(np.einsum("n,ni,nj->ij", normalized_weights,
                                        body_errors, body_errors))
-        expected_world.append(np.einsum("n,ni,nj->ij", normalized_weights,
+        expected_world_rows.append(np.einsum("n,ni,nj->ij", normalized_weights,
                                         world_errors, world_errors))
-    expected_body = np.asarray(expected_body)
-    expected_world = np.asarray(expected_world)
+    expected_body = np.asarray(expected_body_rows)
+    expected_world = np.asarray(expected_world_rows)
     np.testing.assert_allclose(body_covariance, expected_body, rtol=1e-12, atol=1e-14,
                                err_msg=f"{backend_name}.rotation_covariance body")
     np.testing.assert_allclose(world_covariance, expected_world, rtol=1e-12, atol=1e-14,
@@ -208,8 +232,12 @@ def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_weighted_wahba_alignment_matches_scipy_for_batched_inputs(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xA119 + len(backend_name))
     batch_count, vector_count = 8, 10
     truths = random_rotations(batch_count, rng)
@@ -277,8 +305,12 @@ def test_weighted_wahba_alignment_matches_scipy_for_batched_inputs(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_swing_twist_factors_match_independent_scipy_factorization(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x5A17 + len(backend_name))
     count = 40
     rotations = random_rotations(count, rng)

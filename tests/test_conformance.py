@@ -1,6 +1,10 @@
 """One set of independent mathematical examples for every representation."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Iterable
+from types import ModuleType
 from typing import Callable
 
 import numpy as np
@@ -11,7 +15,7 @@ from quatops.numpy.hamilton import wxyz as qnumpy
 
 # Each adapter constructs the representation explicitly. Scalar-last input is
 # supplied as a plain sequence so named scalar-first fields are never mislabeled.
-BACKENDS: list[tuple[str, type, Callable]] = [
+BACKENDS: list[tuple[str, ModuleType, Callable]] = [
     ('scalar', scalar, lambda *a: tuple(*a)),
     ('namedtuple', namedtuple, lambda values: namedtuple.Quaternion(*values)),
     ('dataclass', dataclass, lambda values: dataclass.Quaternion(*values)),
@@ -19,13 +23,17 @@ BACKENDS: list[tuple[str, type, Callable]] = [
 BACKENDS.append(('numpy', qnumpy, lambda values: np.asarray(values, dtype=float)))
 
 class SharedConformanceTests:
-    def assert_components_close(self, actual, expected):
+    def assert_components_close(
+        self,
+        actual: Iterable[float],
+        expected: Iterable[float],
+    ) -> None:
         actual, expected = tuple(actual), tuple(expected)
         assert len(actual) == len(expected)
         for a, b in zip(actual, expected):
             np.testing.assert_allclose(a, b, rtol=1e-14, atol=1e-14)
 
-    def test_shared_core_operations(self):
+    def test_shared_core_operations(self) -> None:
         q_values, r_values = (1, 2, 3, 4), (5, 6, 7, 8)
         magnitude = math.sqrt(30)
         for name, backend, make in BACKENDS:
@@ -47,7 +55,7 @@ class SharedConformanceTests:
             np.testing.assert_allclose(float(backend.norm(quarter_turn)), 2.0, rtol=1e-9, atol=0)
             self.assert_components_close(backend.multiply(q, make((1, 0, 0, 0))), q_values)
 
-    def test_shared_keyword_arguments(self):
+    def test_shared_keyword_arguments(self) -> None:
         for name, backend, make in BACKENDS:
             q = make((2, 0, 0, 0))
             identity = make((1, 0, 0, 0))
@@ -60,7 +68,7 @@ class SharedConformanceTests:
             self.assert_components_close(backend.inverse(q=q), (.5, 0, 0, 0))
             self.assert_components_close(backend.rotate(q=q, v=(1, 2, 3)), (1, 2, 3))
 
-    def test_shared_input_and_numerical_errors(self):
+    def test_shared_input_and_numerical_errors(self) -> None:
         for name, backend, make in BACKENDS:
             zero = make((0, 0, 0, 0))
             assert float(backend.norm(zero)) == 0.0

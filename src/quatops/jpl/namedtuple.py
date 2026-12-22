@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from math import hypot, isfinite
 from typing import NamedTuple
 
-from .._advanced import EulerResult
+from .._euler_types import EulerResult
 from .._typing import FloatLike, FloatT
 from . import scalar as _s
 
@@ -35,7 +35,8 @@ class Quaternion(NamedTuple):
     def __ne__(self, other: object) -> bool:
         return not self.__eq__(other)
 
-    __hash__ = tuple.__hash__
+    def __hash__(self) -> int:
+        return tuple.__hash__(self)
 
 
 class AxisAngle(NamedTuple):
@@ -518,3 +519,100 @@ def from_homogeneous_matrix(
 
 
 so3_adjoint = _s.so3_adjoint
+
+
+__all__ = [
+    "AxisAngle",
+    "EulerResult",
+    "Quaternion",
+    "RotVec",
+    "acos",
+    "acosh",
+    "add",
+    "align_sign",
+    "align_vectors",
+    "asin",
+    "asinh",
+    "atan",
+    "atanh",
+    "boxminus",
+    "boxplus",
+    "canonicalize",
+    "commutator",
+    "conjugate",
+    "cos",
+    "cosh",
+    "divide",
+    "dot",
+    "exp",
+    "expm1",
+    "from_axis_angle",
+    "from_euler",
+    "from_hamilton",
+    "from_homogeneous_matrix",
+    "from_mrp",
+    "from_rotation_matrix",
+    "from_rotation_vector",
+    "from_rotvec",
+    "from_two_vectors",
+    "from_wxyz",
+    "from_xyzw",
+    "integrate_angular_velocity",
+    "integrate_angular_velocity_samples",
+    "inverse",
+    "left_divide",
+    "log",
+    "log1p",
+    "log2",
+    "log10",
+    "make_sign_continuous",
+    "multiply",
+    "negate",
+    "nlerp",
+    "norm",
+    "norm_squared",
+    "normalize",
+    "pow_real",
+    "power",
+    "power_quaternion",
+    "quaternion_derivative",
+    "random_quaternion",
+    "random_rotation",
+    "right_divide",
+    "rotate",
+    "rotation_covariance",
+    "rotation_distance",
+    "rotation_mean",
+    "rotations_equivalent",
+    "scalar_part",
+    "scale",
+    "sin",
+    "sinh",
+    "skew_matrix",
+    "slerp",
+    "so3_adjoint",
+    "so3_left_jacobian",
+    "so3_left_jacobian_inverse",
+    "so3_right_jacobian",
+    "so3_right_jacobian_inverse",
+    "sqrt",
+    "squad",
+    "subtract",
+    "swing_twist",
+    "tan",
+    "tanh",
+    "to_axis_angle",
+    "to_euler",
+    "to_euler_with_status",
+    "to_hamilton",
+    "to_homogeneous_matrix",
+    "to_left_matrix",
+    "to_mrp",
+    "to_right_matrix",
+    "to_rotation_matrix",
+    "to_rotation_vector",
+    "to_rotvec",
+    "to_wxyz",
+    "to_xyzw",
+    "vector_part",
+]

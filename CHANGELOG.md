@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+The alpha covers 87 shared operations and two JPL conversions. See the
+[operation guide](docs/operations.md) for supported scalar and NumPy layouts,
+[API limits](docs/API.md#conventions-and-errors) for numerical assumptions,
+and [verification guide](docs/contributing/VERIFICATION.md) for local checks.
+Extreme component ratios and cancellation can still lose precision.
+Game integrations and experimental converters remain outside the alpha.
+
+- Declares supported names and intentional re-exports in `__all__`.
+  Quaternion operations and their public import paths are unchanged.
+- Adds numerical tests for quaternion identities from Solà §§1–4.
+- Adds `python3 -m scripts.ci numba` for isolated Python 3.12 and 3.15
+  checks of accelerated and fallback behavior.
+
+- Adds `python3 -m scripts.ci` for checkout setup and local checks.
+  Coverage results are available in the terminal, JSON and CSV.
+- Catalogs scalar and NumPy operations and verifies primary references
+  and behavioral requirements for all 89 cataloged names in local and hosted CI.
+- Records dispatch by NumPy layout and batch size, checks fallback after
+  kernel failures and adds an isolated benchmark for comparing revisions.
+- Validates sampled integration frames, methods and shared timestamp order
+  even when NumPy broadcasting produces an empty batch.
+- Aligns compiled JPL real-axis inverse functions with scalar results.
+  Exact poles of `atan` and `atanh` now consistently raise `OverflowError`
+  instead of exposing a complex math domain error on scalar paths.
+- Fixes Hamilton dataclass `norm` returning infinity when the norm exceeds
+  the float range. It now raises the documented `OverflowError`.
+- Fixes JPL imports in fresh interpreters.
+
 ## 0.1.0a0
 
 Initial alpha release of QuatOps.

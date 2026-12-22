@@ -1,8 +1,14 @@
 """Benchmark the optional batched 4x4 quaternion multiplication matrices."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from types import ModuleType
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from pytest_benchmark.fixture import BenchmarkFixture
 
 from quatops import _numpy
 from quatops.numpy.hamilton import xyzw as hamilton
@@ -20,7 +26,10 @@ CASES = (
 )
 
 
-def _scalar_matrices(operation, quaternions):
+def _scalar_matrices(
+    operation: Callable[[np.ndarray], np.ndarray],
+    quaternions: np.ndarray,
+) -> np.ndarray:
     return np.asarray([operation(value) for value in quaternions])
 
 
@@ -29,8 +38,13 @@ def _scalar_matrices(operation, quaternions):
     ("convention", "backend", "quaternions"), CASES, ids=("Hamilton", "JPL")
 )
 def test_quaternion_multiplication_matrix_numba(
-    benchmark, monkeypatch, operation, convention, backend, quaternions
-):
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    convention: str,
+    backend: ModuleType,
+    quaternions: np.ndarray,
+) -> None:
     matrix_operation = getattr(backend, operation)
     with monkeypatch.context() as patch:
         patch.setattr(_numpy, "_numba_rotation_kernel", lambda _name: None)
@@ -46,8 +60,13 @@ def test_quaternion_multiplication_matrix_numba(
     ("convention", "backend", "quaternions"), CASES, ids=("Hamilton", "JPL")
 )
 def test_quaternion_multiplication_matrix_numpy_fallback(
-    benchmark, monkeypatch, operation, convention, backend, quaternions
-):
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    convention: str,
+    backend: ModuleType,
+    quaternions: np.ndarray,
+) -> None:
     monkeypatch.setattr(_numpy, "_numba_rotation_kernel", lambda _name: None)
     matrix_operation = getattr(backend, operation)
     expected = _scalar_matrices(matrix_operation, quaternions)

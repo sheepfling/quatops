@@ -1,21 +1,35 @@
-# Shared API contract
+# QuatOps API contract
+
+**Use Hamilton for new code** unless the system you are working with
+requires JPL. Choose `quatops.python.hamilton` for ordinary tuples or
+`quatops.numpy.hamilton.wxyz` for batches with shape `(..., 4)`. Both store
+the real component first. See the [quick start](../README.md#quick-start).
+
+For existing data, confirm the algebra and transform direction with the
+producer. A Hamilton source with scalar-last storage can use
+`quatops.numpy.hamilton.xyzw` directly. For a JPL source, select a JPL
+module or explicitly convert at the boundary.
+
+## Public API and visibility
+
+Import operations and types from the [public modules](#representations-and-construction).
+Each module lists its supported names in `__all__`, including intentional
+re-exports. For example, `quatops.python.hamilton.rotate` is public.
+Namespace packages can leave the choice of backend to the caller.
+
+A single leading underscore marks an internal module or helper.
+Dependencies use conventional imports such as `import numpy as np` and
+`from math import hypot`. An imported name can be accessible as a module
+attribute without being part of the supported API. Import dependencies
+directly from their public modules.
 
 ## Terminology
 
-The *scalar coefficient* is the real quaternion component, conventionally
-written `w`. `wxyz` puts it first; `xyzw` puts it last. These names describe
-coefficient order, not the container type. Here, *tuple backend* means the
-Python API that accepts and returns ordinary tuples. The top-level
-`quatops.scalar` module is the Hamilton tuple backend, with `wxyz` coefficient
-order; it is not a NumPy scalar API. NamedTuple, dataclass, and NumPy are
-distinct value representations.
-
-This document defines the current behavior of the explicit Hamilton and JPL
-modules. Choose a convention and representation at import time; there is no
-common runtime quaternion wrapper, convention flag, or automatic dispatch.
-The import name is `quatops`. `plainquat` appeared in early design drafts and
-is not a supported import. For an introduction, see the
-[README](../README.md).
+The *scalar coefficient* is the real quaternion component `w`. The labels
+`wxyz` and `xyzw` place it first and last respectively. The *tuple backend*
+accepts and returns ordinary Python tuples. NamedTuple, dataclass and
+NumPy are separate representations. The compatibility import
+`quatops.scalar` uses Hamilton tuples in `wxyz` order.
 
 ## Convention, storage, and rotation
 
@@ -52,14 +66,52 @@ magnitude and do not normalize. The JPL `to_hamilton` result is a plain wxyz
 tuple for scalar representations or a float64 array for NumPy; it is not a
 JPL `Quaternion` with misleading component labels.
 
-Hamilton/JPL labels alone do not determine storage or action. For example,
-JPL's SPICE toolkit itself uses a Hamilton product; its documentation explains
-the related engineering convention and sign mapping. [SPICE quaternion
-conventions](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/cspice/qxq_c.html).
-For SciPy's Hamilton scalar-last quaternion input, first express a JPL value
-in `xyzw` order and then convert it as `(-jx, -jy, -jz, jw)`. Merely
-reordering JPL components does not make them a physically equivalent SciPy
-quaternion.
+### Hamilton and JPL interoperability
+
+Record four choices at an interface. Which product is used? Where does the
+scalar go? Does the operation rotate a vector or change coordinates? Which
+frame supplies the input and which receives the output? In a right-handed
+basis, both QuatOps families use **active** rotations. The sign of the
+quaternion cross term does not change the physical coordinate axes.
+
+Write both operands in the same `wxyz` order. Let `H` and `J` denote the
+two products and let `C(w,v) = (w,−v)`. Two rules answer different questions.
+
+| What stays fixed? | Identity | How to use it |
+| --- | --- | --- |
+| Written coefficients | `J(p,q) = H(q,p)` | Compare the algebras. The basis product `ij` is `k` in Hamilton and `−k` in JPL. |
+| Physical rotations and direction | `J(C(p),C(q)) = C(H(p,q))` | Convert both inputs with `from_hamilton` and keep their order. The right operand still acts first. |
+
+The second rule follows from the first because conjugation reverses a
+Hamilton product. Reversing the arguments again after conversion changes
+the result for noncommuting rotations.
+
+**Quarter-turn check.** Let `s = √(1/2)`. A positive 90° active turn about
++Z sends +X to +Y. Hamilton `wxyz` stores `(s,0,0,s)` and JPL `xyzw`
+stores `(0,0,−s,s)`. Merely reordering the Hamilton input to `(0,0,s,s)`
+and reading it as JPL sends +X to −Y. For [SciPy’s scalar-last input](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.from_quat.html),
+convert a JPL `xyzw` value to `(−jx,−jy,−jz,jw)` for the same action.
+
+**Reference guide**
+
+- [Solà, §3.1, Table 2](https://arxiv.org/pdf/1711.02508v1#page=34)
+  compares two *passive* convention bundles. The local-to-global and
+  global-to-local directions in that table are choices. Reversing the
+  direction as well as changing algebra explains the cancellation in
+  [equation 156](https://arxiv.org/pdf/1711.02508v1#page=38).
+- [Sommer et al., §I-A, equation 2](https://arxiv.org/pdf/1801.07478#page=2)
+  defines the flipped product and explains the original matrix-order problem.
+- [Trawny and Roumeliotis, TR 2005-002, Rev. 57, §§1.1–1.2](https://mediawiki.isr.tecnico.ulisboa.pt/images/d/db/Indirect_Kalman_Filter_for_3D_Attitude_Estimation.pdf#page=4)
+  put the scalar last. Equation 9 gives the negative skew block for left
+  multiplication. Check the frame labels before using their filter equations.
+- [NAIF, CSPICE `qxq_c`](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/cspice/qxq_c.html)
+  uses scalar-first Hamilton multiplication. Its engineering-to-SPICE
+  mapping for a fixed matrix matches `to_hamilton` on JPL `xyzw` values.
+  The organization name alone cannot identify a product.
+
+[Convention tests](../tests/test_convention_products.py) check both rules
+and the quarter-turn example against QuatOps. These are formula checks.
+They do not run SPICE or a third-party filter.
 
 ## Representations and construction
 
@@ -78,8 +130,8 @@ module.
 | NumPy `xyzw` | `quatops.numpy.hamilton.xyzw` | `quatops.numpy.jpl.xyzw` |
 
 `quatops.python` and `quatops.numpy` are namespaces without default operations.
-Import a leaf module such as `quatops.python.jpl` or
-`quatops.numpy.jpl.xyzw`; neither namespace chooses a convention for you.
+Select a leaf module such as `quatops.python.hamilton` or
+`quatops.numpy.hamilton.wxyz` explicitly at import time.
 `quatops.types.HamiltonQuaternion` and `quatops.types.JPLQuaternion` alias the
 respective frozen dataclass classes; `quatops.types` has no bare default
 `Quaternion`.
@@ -186,6 +238,9 @@ labels cannot imply the wrong field order. Reordering does not convert Hamilton
 to JPL; use the explicit conversion functions above for that.
 
 ## Shared operations
+
+The [complete operation catalog](operations.md) includes the additional
+functions detailed in the sections below this table.
 
 `lhs` and `rhs` are values in the selected convention and `v` is a
 three-component vector. The two multiplication symbols have the different
@@ -299,10 +354,16 @@ definition; it raises `ValueError` when `cosh(q)` is zero.
 
 `asin`, `acos`, `atan`, `asinh`, `acosh`, and `atanh` apply the principal
 complex function to the slice `w + r*i`, then map its imaginary part back onto
-the input vector direction. This is independent of the Hamilton/JPL product
-sign. For a real input outside the real function's domain, the selected slice
-uses +X as its imaginary direction. The usual complex branch cuts apply;
-singularities whose result is not finite raise `OverflowError`.
+the input vector direction when the vector part is nonzero. On the exact
+real axis, the imaginary part of the principal complex value multiplies
+the stored +X basis in Hamilton and the stored −X basis in JPL, independent
+of coefficient order. For example, in `wxyz` order the X component of
+`asin((2, 0, 0, 0))` is positive in Hamilton and negative in JPL.
+The negative-real logarithm keeps its separate +X rule in both conventions.
+
+The poles of `atan` at zero scalar part and unit vector magnitude, and
+of `atanh` at real ±1, raise `OverflowError`. The shifted logarithm
+`log1p` at real −1 raises `ValueError`, just as `log` does at zero.
 
 `expm1(q)` computes `exp(q) - 1` with a power series near zero, preserving
 small results that direct subtraction would round away. `log1p(q)` similarly
@@ -365,7 +426,10 @@ modules, and on axis zero in `components_first` modules. Sampled quaternion
 sequences have shape `(..., samples, 4)` or `(4, ..., samples)` respectively;
 angular-rate samples use `(..., samples, 3)` or `(3, ..., samples)`. The
 timestamp sample axis is the final axis in either layout. Batch axes broadcast
-as in the other NumPy APIs.
+as in the other NumPy APIs. For interpolation, one scalar `t` applies to
+the entire batch. Constant-rate integration likewise takes one scalar `dt`.
+Sampled integration checks the frame, method and supplied timestamp order
+even when the resulting batch is empty.
 
 ### Attitude conversions, alignment, statistics, and random sampling
 
@@ -498,7 +562,8 @@ four quaternion components: `(..., samples, 4)` in trailing layout and
 their two matrix axes last when the coefficient axis is last and first when
 the coefficient axis is at axis 0.
 
-`random_quaternion(size=None, rng=None)` draws uniform unit quaternions on
+Scalar `random_quaternion(rng=None)` and NumPy
+`random_quaternion(size=None, rng=None)` draw uniform unit quaternions on
 the 3-sphere using Shoemake's construction; `random_rotation` is an alias for
 uniform SO(3) sampling with the same quaternion result. The returned sign is
 not canonicalized. Scalar APIs accept an object whose `random()` method draws
@@ -552,7 +617,7 @@ time-varying numerical integrator. `dt` may be negative. NumPy broadcasts
 quaternion and angular-velocity leading dimensions.
 
 The exponential and logarithm follow the algebraic formulas in Joan Solà's
-[*Quaternion kinematics for the error-state Kalman filter*](https://www.iri.upc.edu/people/jsola/JoanSola/objectes/notes/kinematics.pdf).
+[*Quaternion kinematics for the error-state Kalman filter*](https://arxiv.org/pdf/1711.02508v1#page=10).
 The general quaternion sine and cosine are included as power-series-derived
 extensions; the paper uses scalar sine and cosine in the exponential but does
 not separately develop those general functions.

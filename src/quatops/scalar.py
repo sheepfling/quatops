@@ -11,6 +11,7 @@ from math import fsum, hypot, isfinite
 from numbers import Integral, Real
 from sys import float_info
 
+from ._euler_types import EulerResult
 from ._typing import FloatLike, FloatT
 
 Quaternion = tuple[float, float, float, float]
@@ -825,7 +826,6 @@ def to_rotation_vector(q: Iterable[FloatT]) -> RotVec:
 
 
 from ._advanced import (
-    EulerResult,
     acos,
     acosh,
     align_sign,

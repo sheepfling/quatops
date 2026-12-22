@@ -1,6 +1,9 @@
 """Frozen upstream Euler fixtures for game-library convention checks."""
 
+from __future__ import annotations
+
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -21,7 +24,7 @@ EVIDENCE = EngineEulerEvidence.model_validate_json(
 FIXTURES = EVIDENCE.cases
 
 
-def _engine_sequence_and_angles(case: EngineEulerCase):
+def _engine_sequence_and_angles(case: EngineEulerCase) -> tuple[str, tuple[float, ...]]:
     by_axis = dict(zip("xyz", case.input_degrees_xyz))
     angles = tuple(by_axis[axis.lower()] for axis in case.engine_order)
     sequence = case.engine_order if case.intrinsic else case.engine_order.lower()
@@ -35,8 +38,13 @@ def _engine_sequence_and_angles(case: EngineEulerCase):
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_quatops_euler_matches_frozen_engine_golden(
-    case: EngineEulerCase, backend_name, module, is_jpl, is_numpy, component_first
-):
+    case: EngineEulerCase,
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     sequence, angles = _engine_sequence_and_angles(case)
     angle_input = orient_vectors(np.asarray(angles, dtype=float), component_first)
     actual = module.from_euler(angle_input, sequence, degrees=True)

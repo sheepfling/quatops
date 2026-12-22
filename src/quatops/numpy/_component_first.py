@@ -292,3 +292,6 @@ def bind_component_first(backend: ModuleType, module_name: str) -> dict[str, Any
             implementation, operation_signature, name, component_arguments
         )
     return exports
+
+
+__all__ = ["bind_component_first"]

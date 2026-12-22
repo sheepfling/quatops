@@ -1,6 +1,9 @@
 """Canonical sign and explicitly bounded subnormal conversion regressions."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Iterable
 from dataclasses import FrozenInstanceError
 
 import numpy as np
@@ -13,13 +16,13 @@ BACKENDS = (scalar, namedtuple, dataclass, qnumpy)
 
 
 class CanonicalZeroTests:
-    def assert_positive_zeros(self, result):
+    def assert_positive_zeros(self, result: Iterable[float]) -> None:
         for value in result:
             number = float(value)
             if number == 0.0:
                 assert math.copysign(1.0, number) == 1.0, tuple(result)
 
-    def test_zero_sign_after_final_conversion_arithmetic(self):
+    def test_zero_sign_after_final_conversion_arithmetic(self) -> None:
         tiny = math.nextafter(0.0, 1.0)
         cases = (
             # Axis division underflows a negative component to -0.0.
@@ -48,7 +51,7 @@ class CanonicalZeroTests:
                     with pytest.raises((AttributeError, FrozenInstanceError)):
                         setattr(output, "x" if operation != "to_axis_angle" else "ax", 2)
 
-    def test_numpy_read_only_batch_zero_sign_and_state(self):
+    def test_numpy_read_only_batch_zero_sign_and_state(self) -> None:
         tiny = math.nextafter(0.0, 1.0)
         q = np.array([[1.0, -tiny, 1e308, -0.0], [1e308, -5e-17, 1e307, -0.0]])
         before = q.tobytes()
@@ -63,7 +66,7 @@ class CanonicalZeroTests:
         finally:
             np.seterr(**old)
 
-    def test_smallest_subnormal_rotation_vector_rounding_limit(self):
+    def test_smallest_subnormal_rotation_vector_rounding_limit(self) -> None:
         # For r=(5u,5u,0), the exact quaternion components are just below
         # 2.5u, so their correctly rounded value is 2u. Current implementations
         # produce 3u after intermediate rounding. Allow either result so this

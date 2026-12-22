@@ -1,5 +1,7 @@
 """Compile the optional batch kernels on each supported Python version."""
 
+from __future__ import annotations
+
 from importlib.util import find_spec
 from itertools import permutations
 
@@ -8,7 +10,6 @@ import pytest
 from numpy.testing import assert_allclose
 from scipy.spatial.transform import Rotation
 
-from experiments.numba_coverage import _api_catalog, _api_catalog_complete
 from quatops import _numpy
 from quatops.hamilton import scalar as hamilton_scalar
 from quatops.jpl import scalar as jpl_scalar
@@ -21,21 +22,8 @@ NUMBA_AVAILABLE = find_spec("numba") is not None
 COUNT = 128
 
 
-def test_numba_api_catalog_covers_every_public_numpy_and_engine_export():
-    catalog = _api_catalog()
-    categorized = [
-        name
-        for routes in catalog.values()
-        for names in routes.values()
-        for name in names
-    ]
-
-    assert _api_catalog_complete()
-    assert len(categorized) == len(set(categorized))
-
-
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_large_batch_kernels_for_both_conventions_and_layouts():
+def test_numba_compiles_large_batch_kernels_for_both_conventions_and_layouts() -> None:
     hamilton_lhs = hamilton_scalar.normalize((0.91, 0.11, 0.31, -0.20))
     hamilton_rhs = hamilton_scalar.normalize((0.97, -0.14, 0.08, 0.17))
     jpl_lhs = jpl_scalar.from_hamilton(hamilton_lhs)
@@ -108,18 +96,18 @@ def test_numba_compiles_large_batch_kernels_for_both_conventions_and_layouts():
             jpl_scalar.rotate(jpl_lhs, vector),
         ),
     )
-    for backend, quaternion, input_vector, expected in rotate_cases:
+    for backend, quaternion, input_vector, expected_vector in rotate_cases:
         actual = backend.rotate(
             np.tile(quaternion, (COUNT, 1)), np.tile(input_vector, (COUNT, 1))
         )
-        assert_allclose(actual, np.tile(expected, (COUNT, 1)))
+        assert_allclose(actual, np.tile(expected_vector, (COUNT, 1)))
 
     assert len(_numpy._NUMBA_MULTIPLY) == 4
     assert _numpy._NUMBA_ROTATE is not None
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_batched_rotation_matrix_kernels_for_all_layouts():
+def test_numba_compiles_batched_rotation_matrix_kernels_for_all_layouts() -> None:
     half_turns = np.array(
         (
             np.eye(3),
@@ -183,7 +171,7 @@ def test_numba_compiles_batched_rotation_matrix_kernels_for_all_layouts():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_batched_euler_conversions_match_scipy_for_all_sequences():
+def test_batched_euler_conversions_match_scipy_for_all_sequences() -> None:
     rng = np.random.default_rng(8)
     angles = rng.uniform(-0.8, 0.8, size=(COUNT, 3))
     cases = (
@@ -241,7 +229,7 @@ def test_batched_euler_conversions_match_scipy_for_all_sequences():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_euler_paths_preserve_axes_degrees_and_lock_status():
+def test_numba_euler_paths_preserve_axes_degrees_and_lock_status() -> None:
     count = 8192
     angles = np.zeros((3, count), dtype=np.float64)
     angles[0] = np.linspace(-25.0, 25.0, count)
@@ -272,8 +260,12 @@ def test_numba_euler_paths_preserve_axes_degrees_and_lock_status():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_batched_rotation_vector_kernels_for_all_layouts():
-    def reorder(values, source_scalar_last, target_scalar_last):
+def test_numba_compiles_batched_rotation_vector_kernels_for_all_layouts() -> None:
+    def reorder(
+        values: np.ndarray,
+        source_scalar_last: bool,
+        target_scalar_last: bool,
+    ) -> np.ndarray:
         if source_scalar_last == target_scalar_last:
             return values
         if source_scalar_last:
@@ -354,8 +346,12 @@ def test_numba_compiles_batched_rotation_vector_kernels_for_all_layouts():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_batched_trajectory_integration_for_all_layouts():
-    def reorder(values, source_scalar_last, target_scalar_last):
+def test_numba_compiles_batched_trajectory_integration_for_all_layouts() -> None:
+    def reorder(
+        values: np.ndarray,
+        source_scalar_last: bool,
+        target_scalar_last: bool,
+    ) -> np.ndarray:
         if source_scalar_last == target_scalar_last:
             return values
         if source_scalar_last:
@@ -409,8 +405,12 @@ def test_numba_compiles_batched_trajectory_integration_for_all_layouts():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_batched_nlerp_and_mrp_for_all_layouts():
-    def reorder(values, source_scalar_last, target_scalar_last):
+def test_numba_compiles_batched_nlerp_and_mrp_for_all_layouts() -> None:
+    def reorder(
+        values: np.ndarray,
+        source_scalar_last: bool,
+        target_scalar_last: bool,
+    ) -> np.ndarray:
         if source_scalar_last == target_scalar_last:
             return values
         if source_scalar_last:
@@ -488,7 +488,7 @@ def test_numba_compiles_batched_nlerp_and_mrp_for_all_layouts():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_compiled_primitives_cover_batched_advanced_operations():
+def test_compiled_primitives_cover_batched_advanced_operations() -> None:
     rng = np.random.default_rng(12)
     count = COUNT
     vectors = rng.normal(scale=0.4, size=(count, 3))
@@ -565,7 +565,7 @@ def test_compiled_primitives_cover_batched_advanced_operations():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_canonicalize_commutator_and_two_vector_batches():
+def test_numba_compiles_canonicalize_commutator_and_two_vector_batches() -> None:
     rng = np.random.default_rng(94)
     count = COUNT
     hamilton_values = rng.normal(size=(count, 4))
@@ -622,7 +622,7 @@ def test_numba_compiles_canonicalize_commutator_and_two_vector_batches():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_remaining_coefficient_and_sampling_helpers():
+def test_numba_compiles_remaining_coefficient_and_sampling_helpers() -> None:
     rng = np.random.default_rng(2612)
     count = COUNT
     hamilton_values = rng.normal(size=(count, 4))
@@ -709,8 +709,12 @@ def test_numba_compiles_remaining_coefficient_and_sampling_helpers():
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_compiles_batched_norm_inverse_and_dot_for_all_layouts():
-    def reorder(values, source_scalar_last, target_scalar_last):
+def test_numba_compiles_batched_norm_inverse_and_dot_for_all_layouts() -> None:
+    def reorder(
+        values: np.ndarray,
+        source_scalar_last: bool,
+        target_scalar_last: bool,
+    ) -> np.ndarray:
         if source_scalar_last == target_scalar_last:
             return values
         if source_scalar_last:
@@ -771,18 +775,3 @@ def test_numba_compiles_batched_norm_inverse_and_dot_for_all_layouts():
             backend.normalize(zero_batch)
         with pytest.raises(ValueError, match="zero quaternion"):
             backend.inverse(zero_batch)
-
-
-@pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
-def test_numba_coverage_report_confirms_compiled_signatures():
-    from experiments.numba_coverage import collect_numba_coverage
-
-    report = collect_numba_coverage()
-    uncompiled = [
-        f"{kernel['name']} ({kernel['state']})"
-        for kernel in report["kernels"]
-        if kernel["state"] != "compiled"
-    ]
-    assert report["complete"], f"Numba dispatchers are not compiled: {uncompiled}"
-    assert report["summary"]["compiled"] == report["summary"]["total"]
-    assert report["summary"]["total"] == len(report["kernels"])

@@ -32,3 +32,6 @@ def euler_metadata(sequence: str) -> tuple[bool, int, int, int, int, int, bool]:
         return _METADATA[sequence]
     except KeyError:
         raise ValueError("sequence must be Tait-Bryan or proper Euler") from None
+
+
+__all__ = ["euler_metadata"]

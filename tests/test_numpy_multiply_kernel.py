@@ -1,5 +1,7 @@
 """Keep optional compiled multiplication correct across both conventions."""
 
+from __future__ import annotations
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -19,7 +21,7 @@ JPL_LHS = jpl_scalar.from_hamilton(HAM_LHS)
 JPL_RHS = jpl_scalar.from_hamilton(HAM_RHS)
 
 
-def test_hamilton_wxyz_large_batch_matches_scalar():
+def test_hamilton_wxyz_large_batch_matches_scalar() -> None:
     lhs = np.tile(HAM_LHS, (COUNT, 1))
     rhs = np.tile(HAM_RHS, (COUNT, 1))
 
@@ -30,7 +32,7 @@ def test_hamilton_wxyz_large_batch_matches_scalar():
     )
 
 
-def test_hamilton_xyzw_large_batch_matches_scalar():
+def test_hamilton_xyzw_large_batch_matches_scalar() -> None:
     lhs = np.tile(hamilton_scalar.to_xyzw(HAM_LHS), (COUNT, 1))
     rhs = np.tile(hamilton_scalar.to_xyzw(HAM_RHS), (COUNT, 1))
 
@@ -43,7 +45,7 @@ def test_hamilton_xyzw_large_batch_matches_scalar():
     assert_allclose(actual, expected)
 
 
-def test_jpl_wxyz_large_batch_matches_scalar():
+def test_jpl_wxyz_large_batch_matches_scalar() -> None:
     lhs = np.tile(jpl_scalar.to_wxyz(JPL_LHS), (COUNT, 1))
     rhs = np.tile(jpl_scalar.to_wxyz(JPL_RHS), (COUNT, 1))
 
@@ -55,7 +57,7 @@ def test_jpl_wxyz_large_batch_matches_scalar():
     assert_allclose(actual, expected)
 
 
-def test_jpl_xyzw_large_batch_matches_scalar():
+def test_jpl_xyzw_large_batch_matches_scalar() -> None:
     lhs = np.tile(jpl_scalar.to_xyzw(JPL_LHS), (COUNT, 1))
     rhs = np.tile(jpl_scalar.to_xyzw(JPL_RHS), (COUNT, 1))
 
@@ -68,7 +70,9 @@ def test_jpl_xyzw_large_batch_matches_scalar():
     assert_allclose(actual, expected)
 
 
-def test_large_batch_falls_back_to_numpy_without_numba(monkeypatch):
+def test_large_batch_falls_back_to_numpy_without_numba(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(_numpy, "_NUMBA_MULTIPLY_CHECKED", True)
     monkeypatch.setattr(_numpy, "_NUMBA_MULTIPLY", {})
     lhs = np.tile(hamilton_scalar.to_xyzw(HAM_LHS), (COUNT, 1))
@@ -84,7 +88,7 @@ def test_large_batch_falls_back_to_numpy_without_numba(monkeypatch):
 
 
 @pytest.mark.parametrize("bad_value", (np.nan, np.inf))
-def test_large_batch_nonfinite_input_remains_value_error(bad_value):
+def test_large_batch_nonfinite_input_remains_value_error(bad_value: float) -> None:
     lhs = np.tile(hamilton_scalar.to_xyzw(HAM_LHS), (COUNT, 1))
     rhs = np.tile(hamilton_scalar.to_xyzw(HAM_RHS), (COUNT, 1))
     lhs[0, 0] = bad_value
@@ -93,7 +97,7 @@ def test_large_batch_nonfinite_input_remains_value_error(bad_value):
         hamilton_xyzw.multiply(lhs, rhs)
 
 
-def test_large_batch_finite_overflow_remains_overflow_error():
+def test_large_batch_finite_overflow_remains_overflow_error() -> None:
     lhs = np.zeros((COUNT, 4))
     rhs = np.zeros((COUNT, 4))
     lhs[:, 3] = 1e308

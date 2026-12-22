@@ -15,13 +15,13 @@ from numbers import Integral
 
 from .. import _advanced
 from .. import scalar as _h
+from .._euler_types import EulerResult
 from .._typing import FloatLike, FloatT
 
 Quaternion = tuple[float, float, float, float]
 Vector = tuple[float, float, float]
 AxisAngle = tuple[float, float, float, float]
 RotVec = Vector
-EulerResult = _advanced.EulerResult
 
 # Shape checks and scalar floating-point helpers do not select a convention.
 _components = _h._components
@@ -647,7 +647,11 @@ def _complex_slice(q: Iterable[FloatT],
     """Lift a complex function along the JPL coefficient-vector direction."""
     x, y, z, w = _quaternion(q)
     radius = math.hypot(x, y, z)
-    value = function(complex(w, radius))
+    try:
+        value = function(complex(w, radius))
+    except ValueError as exc:
+        # cmath reports the poles of atan and atanh as domain errors.
+        raise OverflowError("singular quaternion inverse function") from exc
     if radius == 0.0:
         return _checked((-value.imag, 0.0, 0.0, value.real))  # type: ignore[return-value]
     factor = value.imag / radius
@@ -841,7 +845,7 @@ def to_euler(
 def to_euler_with_status(
     q: Iterable[FloatT], sequence: str = "xyz", *, degrees: bool = False,
     gimbal_tolerance: FloatLike = 1e-12,
-) -> _advanced.EulerResult:
+) -> EulerResult:
     """Extract Euler angles and the gimbal-lock flag from an active JPL rotation."""
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
@@ -849,10 +853,10 @@ def to_euler_with_status(
     result = _advanced._euler_from_components(w, -x, -y, -z, sequence,
                                                gimbal_tolerance,
                                                with_status=True)
-    assert isinstance(result, _advanced.EulerResult)
+    assert isinstance(result, EulerResult)
     if not degrees:
         return result
-    return _advanced.EulerResult(
+    return EulerResult(
         tuple(math.degrees(value) for value in result.angles), result.gimbal_lock
     )
 

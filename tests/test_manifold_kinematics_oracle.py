@@ -1,5 +1,10 @@
 """Independent SciPy and numpy-quaternion oracles for manifold operations."""
 
+from __future__ import annotations
+
+from types import ModuleType
+from typing import Any
+
 import numpy as np
 import pytest
 import quaternion
@@ -23,13 +28,23 @@ def _scipy_rotations(public_wxyz: np.ndarray, is_jpl: bool) -> Rotation:
     return Rotation.from_quat(hamilton_wxyz[..., (1, 2, 3, 0)])
 
 
-def _wxyz_values(module, q, is_numpy: bool, component_first: bool) -> np.ndarray:
+def _wxyz_values(
+    module: ModuleType,
+    q: Any,
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray:
     if is_numpy:
         return to_wxyz(module, q, True, component_first)
     return np.stack([to_wxyz(module, item, False, False) for item in q])
 
 
-def _make_quaternions(module, values: np.ndarray, is_numpy: bool, component_first: bool):
+def _make_quaternions(
+    module: ModuleType,
+    values: np.ndarray,
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray | list[Any]:
     if is_numpy:
         return from_wxyz(module, values, True, component_first)
     return [module.from_wxyz(tuple(row)) for row in values]
@@ -56,30 +71,36 @@ def _squad_reference(values: np.ndarray, amount: np.ndarray, is_jpl: bool) -> np
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_slerp_nlerp_and_squad_match_independent_interpolation_formulas(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x51E2 + len(backend_name))
     count = 48
     values = rng.normal(scale=0.65, size=(count, 4, 4))
     values /= np.linalg.norm(values, axis=-1, keepdims=True)
     amounts = rng.uniform(0.0, 1.0, size=count)
     q0_values, q1_values, a_values, b_values = np.moveaxis(values, 1, 0)
-    slerped, nlerped, squadded = [], [], []
+    slerped_rows, nlerped_rows, squadded_rows = [], [], []
     for index, amount in enumerate(amounts):
         args = [from_wxyz(module, row[index], is_numpy, component_first)
                 for row in (q0_values, q1_values, a_values, b_values)]
         if is_numpy:
-            slerped.append(to_wxyz(module, module.slerp(args[0], args[1], float(amount)),
+            slerped_rows.append(to_wxyz(module, module.slerp(args[0], args[1], float(amount)),
                                    True, component_first))
-            nlerped.append(to_wxyz(module, module.nlerp(args[0], args[1], float(amount)),
+            nlerped_rows.append(to_wxyz(module, module.nlerp(args[0], args[1], float(amount)),
                                    True, component_first))
-            squadded.append(to_wxyz(module, module.squad(*args, float(amount)),
+            squadded_rows.append(to_wxyz(module, module.squad(*args, float(amount)),
                                     True, component_first))
         else:
-            slerped.append(module.to_wxyz(module.slerp(args[0], args[1], float(amount))))
-            nlerped.append(module.to_wxyz(module.nlerp(args[0], args[1], float(amount))))
-            squadded.append(module.to_wxyz(module.squad(*args, float(amount))))
-    slerped, nlerped, squadded = map(np.asarray, (slerped, nlerped, squadded))
+            slerped_rows.append(module.to_wxyz(module.slerp(args[0], args[1], float(amount))))
+            nlerped_rows.append(module.to_wxyz(module.nlerp(args[0], args[1], float(amount))))
+            squadded_rows.append(module.to_wxyz(module.squad(*args, float(amount))))
+    slerped, nlerped, squadded = map(
+        np.asarray, (slerped_rows, nlerped_rows, squadded_rows)
+    )
 
     expected_slerp = np.stack([
         _slerp_pair(left, right, float(amount)).as_matrix()
@@ -114,8 +135,12 @@ def test_slerp_nlerp_and_squad_match_independent_interpolation_formulas(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_long_arc_interpolation_flags_and_extrapolation_match_coefficient_formulas(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     """Check sign-preserving interpolation and extrapolation away from singular pairs."""
     rng = np.random.default_rng(0x10A6 + len(backend_name))
     count = 36
@@ -187,8 +212,12 @@ def test_long_arc_interpolation_flags_and_extrapolation_match_coefficient_formul
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_boxplus_and_boxminus_match_scipy_rotation_composition(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xB0A + len(backend_name))
     count = 40
     bases = random_rotations(count, rng)
@@ -231,8 +260,12 @@ def test_boxplus_and_boxminus_match_scipy_rotation_composition(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_quaternion_derivative_matches_numpy_quaternion_product(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xD3A + len(backend_name))
     count = 64
     values = rng.normal(size=(count, 4))
@@ -275,8 +308,12 @@ def test_quaternion_derivative_matches_numpy_quaternion_product(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_constant_and_sampled_angular_rate_integrators_match_scipy_products(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x1A73 + len(backend_name))
     count, sample_count = 20, 6
     initial = random_rotations(count, rng)

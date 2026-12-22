@@ -16,7 +16,7 @@ from types import ModuleType
 from typing import Callable
 
 Vec3 = tuple[float, float, float]
-PlainQuat = tuple[float, float, float, float]
+
 
 def exact_rotate(q: Iterable[float], v: Iterable[float]) -> Vec3:
     w, x, y, z = (Fraction.from_float(float(t)) for t in q)

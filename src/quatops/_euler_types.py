@@ -8,3 +8,6 @@ class EulerResult(NamedTuple):
 
     angles: Any
     gimbal_lock: Any
+
+
+__all__ = ["EulerResult"]

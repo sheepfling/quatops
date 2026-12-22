@@ -165,3 +165,6 @@ class SignedAxisMap:
 
     def __repr__(self) -> str:
         return f"SignedAxisMap({self.destination_axes!r})"
+
+
+__all__ = ["SignedAxisMap"]

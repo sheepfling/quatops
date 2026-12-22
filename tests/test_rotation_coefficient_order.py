@@ -1,5 +1,7 @@
 """Regress a scalar/NumPy difference in diagonal rotation coefficients."""
 
+from __future__ import annotations
+
 from fractions import Fraction
 
 import numpy as np
@@ -9,7 +11,7 @@ from quatops.numpy.hamilton import wxyz as qnp
 
 
 class RotationCoefficientOrderTests:
-    def test_near_cancelling_diagonal_coefficients(self):
+    def test_near_cancelling_diagonal_coefficients(self) -> None:
         # These binary inputs have exact, nonzero tiny diagonal coefficients.
         # Adding the tiny square to one before subtracting one erases it.
         epsilon = 1e-8

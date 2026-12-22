@@ -12,7 +12,7 @@ from math import hypot, isfinite
 from typing import NamedTuple
 
 from . import scalar
-from ._advanced import EulerResult
+from ._euler_types import EulerResult
 from ._typing import FloatLike, FloatT
 
 
@@ -38,7 +38,8 @@ class Quaternion(NamedTuple):
     def __ne__(self, other: object) -> bool:
         return not self.__eq__(other)
 
-    __hash__ = tuple.__hash__
+    def __hash__(self) -> int:
+        return tuple.__hash__(self)
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:

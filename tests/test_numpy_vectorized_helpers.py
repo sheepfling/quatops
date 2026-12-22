@@ -1,5 +1,9 @@
 """Check vectorized scalar-mapped helpers across convention and layout APIs."""
 
+from __future__ import annotations
+
+from types import ModuleType
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -19,7 +23,7 @@ BACKENDS = (
 )
 
 
-def _scalar_order(values, scalar, layout):
+def _scalar_order(values: np.ndarray, scalar: ModuleType, layout: str) -> np.ndarray:
     if scalar is hamilton_scalar and layout == "xyzw":
         return values[..., (3, 0, 1, 2)]
     if scalar is jpl_scalar and layout == "wxyz":
@@ -27,7 +31,7 @@ def _scalar_order(values, scalar, layout):
     return values
 
 
-def _array_order(values, scalar, layout):
+def _array_order(values: np.ndarray, scalar: ModuleType, layout: str) -> np.ndarray:
     if scalar is hamilton_scalar and layout == "xyzw":
         return values[..., (1, 2, 3, 0)]
     if scalar is jpl_scalar and layout == "wxyz":
@@ -36,7 +40,11 @@ def _array_order(values, scalar, layout):
 
 
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
-def test_vectorized_helpers_match_scalar_with_broadcasting(backend, scalar, layout):
+def test_vectorized_helpers_match_scalar_with_broadcasting(
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(912)
     q_array = rng.normal(size=(3, 1, 4))
     reference_array = rng.normal(size=(1, 5, 4))
@@ -88,8 +96,10 @@ def test_vectorized_helpers_match_scalar_with_broadcasting(backend, scalar, layo
 
 @pytest.mark.parametrize("backend,_,_layout", BACKENDS)
 def test_vectorized_component_helpers_return_independent_float64_arrays(
-    backend, _, _layout
-):
+    backend: ModuleType,
+    _: ModuleType,
+    _layout: str,
+) -> None:
     values = np.arange(12, dtype=np.int16).reshape((3, 4))
     scalar = backend.scalar_part(values)
     vector = backend.vector_part(values)
@@ -103,7 +113,11 @@ def test_vectorized_component_helpers_return_independent_float64_arrays(
 
 
 @pytest.mark.parametrize("backend,_,_layout", BACKENDS)
-def test_vectorized_helpers_preserve_broadcast_errors(backend, _, _layout):
+def test_vectorized_helpers_preserve_broadcast_errors(
+    backend: ModuleType,
+    _: ModuleType,
+    _layout: str,
+) -> None:
     with pytest.raises(ValueError, match="broadcastable"):
         backend.commutator(np.zeros((2, 4)), np.zeros((3, 4)))
     with pytest.raises(ValueError, match="broadcastable"):

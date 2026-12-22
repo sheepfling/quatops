@@ -6,12 +6,16 @@ once per test. With Numba installed, preflight compiles the batch kernels before
 timing. Results are steady-state measurements, not pass/fail thresholds.
 """
 
+from __future__ import annotations
+
 import operator
+from collections.abc import Iterable
 
 import numpy as np
 import pytest
 import quaternion
 from numpy.testing import assert_allclose
+from pytest_benchmark.fixture import BenchmarkFixture
 from scipy.spatial.transform import Rotation
 
 from quatops.hamilton import scalar as hamilton_scalar
@@ -60,27 +64,27 @@ QUAT_JPL_BATCH_RHS = quaternion.as_quat_array(
 )
 
 
-def _scipy_hamilton(q):
+def _scipy_hamilton(q: Iterable[float]) -> Rotation:
     return Rotation.from_quat(hamilton_scalar.to_xyzw(q))
 
 
-def _scipy_jpl(q):
+def _scipy_jpl(q: Iterable[float]) -> Rotation:
     hamilton_q = jpl_scalar.to_hamilton(q)
     return Rotation.from_quat(hamilton_scalar.to_xyzw(hamilton_q))
 
 
-def _quaternion_rotate_batch(q):
+def _quaternion_rotate_batch(q: np.ndarray) -> np.ndarray:
     """Use the package's matrix based API for the repeated vector workload."""
     return quaternion.rotate_vectors(q, VECTOR)
 
 
-def _quaternion_rotate_batch_products(q):
+def _quaternion_rotate_batch_products(q: np.ndarray) -> np.ndarray:
     """Apply pairwise pure-vector products for the batch's repeated vector."""
     vectors = quaternion.from_vector_part(VECTORS)
     return quaternion.as_vector_part(q * vectors * q.conjugate())
 
 
-def _quaternion_multiply_checked(lhs, rhs):
+def _quaternion_multiply_checked(lhs: np.ndarray, rhs: np.ndarray) -> np.ndarray:
     """Match QuatOps finite-input and finite-output error behavior."""
     result = operator.mul(lhs, rhs)
     if not np.all(np.isfinite(quaternion.as_float_array(result))):
@@ -92,7 +96,7 @@ def _quaternion_multiply_checked(lhs, rhs):
     return result
 
 
-def test_hamilton_scalar_multiply_quatops(benchmark):
+def test_hamilton_scalar_multiply_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar multiply"
     result = hamilton_scalar.multiply(HAM_LHS, HAM_RHS)
     assert_allclose(
@@ -102,12 +106,12 @@ def test_hamilton_scalar_multiply_quatops(benchmark):
     benchmark(hamilton_scalar.multiply, HAM_LHS, HAM_RHS)
 
 
-def test_hamilton_scalar_multiply_scipy(benchmark):
+def test_hamilton_scalar_multiply_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar multiply"
     benchmark(lambda: SCIPY_HAM_LHS * SCIPY_HAM_RHS)
 
 
-def test_jpl_scalar_multiply_quatops(benchmark):
+def test_jpl_scalar_multiply_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar multiply"
     result = jpl_scalar.multiply(JPL_LHS, JPL_RHS)
     assert_allclose(
@@ -117,12 +121,12 @@ def test_jpl_scalar_multiply_quatops(benchmark):
     benchmark(jpl_scalar.multiply, JPL_LHS, JPL_RHS)
 
 
-def test_jpl_scalar_multiply_scipy(benchmark):
+def test_jpl_scalar_multiply_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar multiply"
     benchmark(lambda: SCIPY_JPL_LHS * SCIPY_JPL_RHS)
 
 
-def test_hamilton_scalar_rotate_quatops(benchmark):
+def test_hamilton_scalar_rotate_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar rotate"
     assert_allclose(
         hamilton_scalar.rotate(HAM_LHS, VECTOR),
@@ -131,23 +135,23 @@ def test_hamilton_scalar_rotate_quatops(benchmark):
     benchmark(hamilton_scalar.rotate, HAM_LHS, VECTOR)
 
 
-def test_hamilton_scalar_rotate_scipy(benchmark):
+def test_hamilton_scalar_rotate_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar rotate"
     benchmark(SCIPY_HAM_LHS.apply, VECTOR)
 
 
-def test_jpl_scalar_rotate_quatops(benchmark):
+def test_jpl_scalar_rotate_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar rotate"
     assert_allclose(jpl_scalar.rotate(JPL_LHS, VECTOR), SCIPY_JPL_LHS.apply(VECTOR))
     benchmark(jpl_scalar.rotate, JPL_LHS, VECTOR)
 
 
-def test_jpl_scalar_rotate_scipy(benchmark):
+def test_jpl_scalar_rotate_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "scalar rotate"
     benchmark(SCIPY_JPL_LHS.apply, VECTOR)
 
 
-def test_hamilton_numpy_multiply_10k_quatops(benchmark):
+def test_hamilton_numpy_multiply_10k_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy multiply (10k)"
     result = hamilton_numpy.multiply(HAM_BATCH_LHS, HAM_BATCH_RHS)
     assert_allclose(
@@ -161,12 +165,14 @@ def test_hamilton_numpy_multiply_10k_quatops(benchmark):
     benchmark(hamilton_numpy.multiply, HAM_BATCH_LHS, HAM_BATCH_RHS)
 
 
-def test_hamilton_numpy_multiply_10k_scipy(benchmark):
+def test_hamilton_numpy_multiply_10k_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy multiply (10k)"
     benchmark(lambda: SCIPY_HAM_BATCH_LHS * SCIPY_HAM_BATCH_RHS)
 
 
-def test_hamilton_numpy_multiply_10k_numpy_quaternion(benchmark):
+def test_hamilton_numpy_multiply_10k_numpy_quaternion(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy multiply (10k)"
     assert_allclose(
         quaternion.as_float_array(QUAT_HAM_BATCH_LHS * QUAT_HAM_BATCH_RHS),
@@ -175,7 +181,9 @@ def test_hamilton_numpy_multiply_10k_numpy_quaternion(benchmark):
     benchmark(operator.mul, QUAT_HAM_BATCH_LHS, QUAT_HAM_BATCH_RHS)
 
 
-def test_hamilton_numpy_multiply_10k_quatops_checked(benchmark):
+def test_hamilton_numpy_multiply_10k_quatops_checked(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy multiply (10k, checked)"
     result = hamilton_numpy.multiply(HAM_BATCH_LHS, HAM_BATCH_RHS)
     assert_allclose(
@@ -185,7 +193,9 @@ def test_hamilton_numpy_multiply_10k_quatops_checked(benchmark):
     benchmark(hamilton_numpy.multiply, HAM_BATCH_LHS, HAM_BATCH_RHS)
 
 
-def test_hamilton_numpy_multiply_10k_numpy_quaternion_checked(benchmark):
+def test_hamilton_numpy_multiply_10k_numpy_quaternion_checked(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy multiply (10k, checked)"
     expected = hamilton_numpy.to_wxyz(
         hamilton_numpy.multiply(HAM_BATCH_LHS, HAM_BATCH_RHS)
@@ -203,7 +213,7 @@ def test_hamilton_numpy_multiply_10k_numpy_quaternion_checked(benchmark):
     )
 
 
-def test_jpl_numpy_multiply_10k_quatops(benchmark):
+def test_jpl_numpy_multiply_10k_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy multiply (10k)"
     result = jpl_numpy.multiply(JPL_BATCH_LHS, JPL_BATCH_RHS)
     assert_allclose(
@@ -217,12 +227,12 @@ def test_jpl_numpy_multiply_10k_quatops(benchmark):
     benchmark(jpl_numpy.multiply, JPL_BATCH_LHS, JPL_BATCH_RHS)
 
 
-def test_jpl_numpy_multiply_10k_scipy(benchmark):
+def test_jpl_numpy_multiply_10k_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy multiply (10k)"
     benchmark(lambda: SCIPY_JPL_BATCH_LHS * SCIPY_JPL_BATCH_RHS)
 
 
-def test_jpl_numpy_multiply_10k_numpy_quaternion(benchmark):
+def test_jpl_numpy_multiply_10k_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy multiply (10k)"
     jpl_result = jpl_numpy.multiply(JPL_BATCH_LHS, JPL_BATCH_RHS)
     assert_allclose(
@@ -232,7 +242,7 @@ def test_jpl_numpy_multiply_10k_numpy_quaternion(benchmark):
     benchmark(operator.mul, QUAT_JPL_BATCH_LHS, QUAT_JPL_BATCH_RHS)
 
 
-def test_jpl_numpy_multiply_10k_quatops_checked(benchmark):
+def test_jpl_numpy_multiply_10k_quatops_checked(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy multiply (10k, checked)"
     result = jpl_numpy.multiply(JPL_BATCH_LHS, JPL_BATCH_RHS)
     assert_allclose(
@@ -242,7 +252,9 @@ def test_jpl_numpy_multiply_10k_quatops_checked(benchmark):
     benchmark(jpl_numpy.multiply, JPL_BATCH_LHS, JPL_BATCH_RHS)
 
 
-def test_jpl_numpy_multiply_10k_numpy_quaternion_checked(benchmark):
+def test_jpl_numpy_multiply_10k_numpy_quaternion_checked(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy multiply (10k, checked)"
     expected = jpl_numpy.to_hamilton(jpl_numpy.multiply(JPL_BATCH_LHS, JPL_BATCH_RHS))
     assert_allclose(
@@ -258,7 +270,7 @@ def test_jpl_numpy_multiply_10k_numpy_quaternion_checked(benchmark):
     )
 
 
-def test_hamilton_numpy_rotate_10k_quatops(benchmark):
+def test_hamilton_numpy_rotate_10k_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy rotate (10k)"
     assert_allclose(
         hamilton_numpy.rotate(HAM_BATCH_LHS, VECTORS),
@@ -271,12 +283,14 @@ def test_hamilton_numpy_rotate_10k_quatops(benchmark):
     benchmark(hamilton_numpy.rotate, HAM_BATCH_LHS, VECTORS)
 
 
-def test_hamilton_numpy_rotate_10k_scipy(benchmark):
+def test_hamilton_numpy_rotate_10k_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy rotate (10k)"
     benchmark(SCIPY_HAM_BATCH_LHS.apply, VECTORS)
 
 
-def test_hamilton_numpy_rotate_10k_numpy_quaternion(benchmark):
+def test_hamilton_numpy_rotate_10k_numpy_quaternion(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy rotate (10k)"
     assert_allclose(
         _quaternion_rotate_batch(QUAT_HAM_BATCH_LHS),
@@ -285,7 +299,9 @@ def test_hamilton_numpy_rotate_10k_numpy_quaternion(benchmark):
     benchmark(_quaternion_rotate_batch, QUAT_HAM_BATCH_LHS)
 
 
-def test_hamilton_numpy_rotate_10k_numpy_quaternion_products(benchmark):
+def test_hamilton_numpy_rotate_10k_numpy_quaternion_products(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy rotate (10k)"
     assert_allclose(
         _quaternion_rotate_batch_products(QUAT_HAM_BATCH_LHS),
@@ -294,7 +310,7 @@ def test_hamilton_numpy_rotate_10k_numpy_quaternion_products(benchmark):
     benchmark(_quaternion_rotate_batch_products, QUAT_HAM_BATCH_LHS)
 
 
-def test_jpl_numpy_rotate_10k_quatops(benchmark):
+def test_jpl_numpy_rotate_10k_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy rotate (10k)"
     assert_allclose(
         jpl_numpy.rotate(JPL_BATCH_LHS, VECTORS),
@@ -307,12 +323,12 @@ def test_jpl_numpy_rotate_10k_quatops(benchmark):
     benchmark(jpl_numpy.rotate, JPL_BATCH_LHS, VECTORS)
 
 
-def test_jpl_numpy_rotate_10k_scipy(benchmark):
+def test_jpl_numpy_rotate_10k_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy rotate (10k)"
     benchmark(SCIPY_JPL_BATCH_LHS.apply, VECTORS)
 
 
-def test_jpl_numpy_rotate_10k_numpy_quaternion(benchmark):
+def test_jpl_numpy_rotate_10k_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy rotate (10k)"
     assert_allclose(
         _quaternion_rotate_batch(QUAT_JPL_BATCH_LHS),
@@ -321,7 +337,9 @@ def test_jpl_numpy_rotate_10k_numpy_quaternion(benchmark):
     benchmark(_quaternion_rotate_batch, QUAT_JPL_BATCH_LHS)
 
 
-def test_jpl_numpy_rotate_10k_numpy_quaternion_products(benchmark):
+def test_jpl_numpy_rotate_10k_numpy_quaternion_products(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy rotate (10k)"
     assert_allclose(
         _quaternion_rotate_batch_products(QUAT_JPL_BATCH_LHS),

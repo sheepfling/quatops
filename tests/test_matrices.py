@@ -1,6 +1,10 @@
 """Matrix representations for both quaternion algebras and NumPy layouts."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Iterable
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -29,7 +33,13 @@ NUMPY_BACKENDS = (
 
 
 class MatrixTests:
-    def check_backend(self, name, backend, q, r):
+    def check_backend(
+        self,
+        name: str,
+        backend: ModuleType,
+        q: Iterable[float],
+        r: Iterable[float],
+    ) -> None:
         left = np.asarray(backend.to_left_matrix(q))
         right = np.asarray(backend.to_right_matrix(r))
         product = np.asarray(tuple(backend.multiply(q, r)))
@@ -54,11 +64,11 @@ class MatrixTests:
                                    backend.rotate(q, (1., 2., 3.)), rtol=1e-14, atol=1e-14,
                                    err_msg=f"active rotation: {name}")
 
-    def test_scalar_matrix_identities(self):
+    def test_scalar_matrix_identities(self) -> None:
         for name, backend, q, r in SCALAR_BACKENDS:
             self.check_backend(name, backend, q, r)
 
-    def test_typed_values_and_explicit_module_wrappers(self):
+    def test_typed_values_and_explicit_module_wrappers(self) -> None:
         cases = (
             ("Hamilton dataclass", hamilton_dataclass,
              hamilton_dataclass.Quaternion(1., 2., -3., 4.),
@@ -76,7 +86,7 @@ class MatrixTests:
         for name, backend, q, r in cases:
             self.check_backend(name, backend, q, r)
 
-    def test_numpy_matrix_identities_in_each_layout(self):
+    def test_numpy_matrix_identities_in_each_layout(self) -> None:
         for name, backend, scalar_last, _epsilon in NUMPY_BACKENDS:
             q = (2., -3., 4., 1.) if "JPL" in name else (1., 2., -3., 4.)
             r = (-1., .5, 3., 2.) if "JPL" in name else (2., -1., .5, 3.)
@@ -84,7 +94,7 @@ class MatrixTests:
                 q, r = q[1:] + q[:1], r[1:] + r[:1]
             self.check_backend(name, backend, np.array(q), np.array(r))
 
-    def test_jpl_and_hamilton_active_quarter_turn(self):
+    def test_jpl_and_hamilton_active_quarter_turn(self) -> None:
         s = math.sqrt(.5)
         expected = np.array(((0., -1., 0.), (1., 0., 0.), (0., 0., 1.)))
         for name, backend, scalar_last, epsilon in NUMPY_BACKENDS:
@@ -98,7 +108,7 @@ class MatrixTests:
             np.testing.assert_allclose(backend.rotate(q, (1., 0., 0.)), (0., 1., 0.),
                                        atol=2e-15)
 
-    def test_numpy_batch_shapes_and_layout_invariance(self):
+    def test_numpy_batch_shapes_and_layout_invariance(self) -> None:
         values = np.array(((1., 0., 0., 0.), (math.sqrt(.5), 0., 0., math.sqrt(.5))))
         reference = h_numpy_wxyz.to_rotation_matrix(values)
         for name, backend, scalar_last, _epsilon in NUMPY_BACKENDS:
@@ -114,7 +124,7 @@ class MatrixTests:
             np.testing.assert_allclose(rotation, reference, atol=2e-15)
             assert backend.to_rotation_matrix(np.empty((0, 4))).shape == (0, 3, 3)
 
-    def test_rotation_matrix_rejects_zero(self):
+    def test_rotation_matrix_rejects_zero(self) -> None:
         for name, backend, scalar_last, _epsilon in NUMPY_BACKENDS:
             with pytest.raises(ValueError):
                 backend.to_rotation_matrix(np.zeros(4))

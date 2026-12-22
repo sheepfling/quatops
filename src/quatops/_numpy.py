@@ -328,7 +328,7 @@ def _algebraic(q: Any, scalar_last: bool, operation: str) -> np.ndarray:
         if kernel is not None:
             rows = np.ascontiguousarray(a.reshape((-1, 4)))
             try:
-                result, status = kernel(rows, operation_codes[operation], scalar_last)
+                result, status = kernel(rows, operation_codes[operation], scalar_last, False)
             except Exception as exc:  # noqa: BLE001
                 _NUMBA_ROTATION_KERNELS.pop("algebraic", None)
                 _warn_numba_failure(f"quaternion {operation}", exc)
@@ -410,7 +410,7 @@ def _analytic_samples(
     q: Any,
     operation: str,
     scalar_last: bool,
-    function_scalar_last: bool,
+    jpl: bool,
 ) -> np.ndarray:
     """Use one fused Numba pass for large quaternion analytic batches."""
     values = _components(q, 4, "quaternion")
@@ -420,7 +420,7 @@ def _analytic_samples(
             rows = np.ascontiguousarray(values.reshape((-1, 4)))
             try:
                 result, status = kernel(
-                    rows, _ANALYTIC_NUMBA_CODES[operation], scalar_last
+                    rows, _ANALYTIC_NUMBA_CODES[operation], scalar_last, jpl
                 )
             except Exception as exc:  # noqa: BLE001
                 _NUMBA_ROTATION_KERNELS.pop("algebraic", None)
@@ -436,7 +436,7 @@ def _analytic_samples(
         component_arguments={0: (4, "quaternion")},
         result_shape=(4,),
         array_scalar_last=scalar_last,
-        function_scalar_last=function_scalar_last,
+        function_scalar_last=jpl,
     )
 
 
@@ -2057,16 +2057,22 @@ def _integrate_angular_velocity_samples(
     if rates.shape[-2] == 0:
         raise ValueError("at least one angular-rate sample is required")
     batch_shape = np.broadcast_shapes(attitude.shape[:-1], rates.shape[:-2], stamps.shape[:-1])
-    attitude = np.broadcast_to(attitude, batch_shape + (4,))
-    rates = np.broadcast_to(rates, batch_shape + rates.shape[-2:])
-    stamps = np.broadcast_to(stamps, batch_shape + (stamps.shape[-1],))
     count = prod(batch_shape)
-    work = count * max(rates.shape[-2] - 1, 0)
-    if count and work >= 128:
+    work = count * (rates.shape[-2] - 1)
+    if not count or work >= 128:
         if frame not in ("body", "world"):
             raise ValueError("frame must be 'body' or 'world'")
         if method not in ("left", "midpoint"):
             raise ValueError("method must be 'left' or 'midpoint'")
+    if not count:
+        # Broadcasting would discard a shared grid before the per-row checks.
+        if np.any(stamps[..., 1:] <= stamps[..., :-1]):
+            raise ValueError("times must be strictly increasing")
+        return np.empty(batch_shape + (4,), dtype=np.float64)
+    attitude = np.broadcast_to(attitude, batch_shape + (4,))
+    rates = np.broadcast_to(rates, batch_shape + rates.shape[-2:])
+    stamps = np.broadcast_to(stamps, batch_shape + (stamps.shape[-1],))
+    if work >= 128:
         kernel = _numba_rotation_kernel("integrate_angular_velocity")
         if kernel is not None:
             attitude_rows = np.ascontiguousarray(attitude.reshape((-1, 4)))

@@ -1,6 +1,9 @@
 """Shared representation conversion and independent SciPy reference tests."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Iterable
 from dataclasses import FrozenInstanceError
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -14,7 +17,9 @@ from quatops.numpy.hamilton import wxyz as qnumpy
 try:
     from scipy.spatial.transform import Rotation
 except ImportError:
-    Rotation = None
+    HAS_SCIPY = False
+else:
+    HAS_SCIPY = True
 
 
 SCALAR_BACKENDS = (scalar, namedtuple, dataclass)
@@ -22,13 +27,20 @@ ALL_BACKENDS = SCALAR_BACKENDS + (qnumpy,)
 
 
 class ConversionConformanceTests:
-    def assert_components_close(self, actual, expected, *, rel_tol=1e-13, abs_tol=1e-14):
+    def assert_components_close(
+        self,
+        actual: Iterable[float],
+        expected: Iterable[float],
+        *,
+        rel_tol: float = 1e-13,
+        abs_tol: float = 1e-14,
+    ) -> None:
         a, b = tuple(actual), tuple(expected)
         assert len(a) == len(b)
         for x, y in zip(a, b):
             np.testing.assert_allclose(float(x), float(y), rtol=rel_tol, atol=abs_tol)
 
-    def test_known_identity_quarter_turn_and_explicit_axis_normalization(self):
+    def test_known_identity_quarter_turn_and_explicit_axis_normalization(self) -> None:
         h = math.sqrt(0.5)
         for backend in ALL_BACKENDS:
             for q in ((1, 0, 0, 0), (-1, 0, 0, 0)):
@@ -43,7 +55,7 @@ class ConversionConformanceTests:
                 self.assert_components_close(backend.to_rotvec(q), (0, 0, math.pi/2))
             self.assert_components_close(backend.from_rotvec((0, 0, math.pi/2)), (h, 0, 0, h))
 
-    def test_canonical_half_turn_and_sign_equivalence(self):
+    def test_canonical_half_turn_and_sign_equivalence(self) -> None:
         for backend in ALL_BACKENDS:
             # Exactly w == 0: the first nonzero axis component is positive.
             for q in ((0, -1, 0, 0), (-0., 1, -0., 0), (0, -2, 0, 0)):
@@ -57,7 +69,7 @@ class ConversionConformanceTests:
             self.assert_components_close(backend.to_rotvec((2, -3, 4, -5)),
                                        backend.to_rotvec((-2, 3, -4, 5)))
 
-    def test_float_pi_tie_and_no_near_pi_snap(self):
+    def test_float_pi_tie_and_no_near_pi_snap(self) -> None:
         for backend in ALL_BACKENDS:
             for aa in ((-1, 0, 0, math.pi), (1, 0, 0, -math.pi)):
                 q = tuple(backend.from_axis_angle(aa))
@@ -85,13 +97,13 @@ class ConversionConformanceTests:
             # component to choose sign even if it later underflows.
             assert tuple(backend.to_axis_angle((-0., -tiny, 1e308, 0))) == (0, -1, 0, math.pi)
 
-    def test_nonunit_large_axis(self):
+    def test_nonunit_large_axis(self) -> None:
         for backend in ALL_BACKENDS:
             h = math.sqrt(.5)
             q = backend.from_axis_angle((1.7e308, 1.7e308, 0, math.pi/2))
             self.assert_components_close(q, (h, .5, .5, 0))
 
-    def test_large_finite_angle_uses_direct_trigonometric_reduction(self):
+    def test_large_finite_angle_uses_direct_trigonometric_reduction(self) -> None:
         for angle in (1e20, 1e308):
             w, x = math.cos(angle / 2), math.sin(angle / 2)
             if w < 0 or (w == 0 and x < 0):
@@ -100,7 +112,7 @@ class ConversionConformanceTests:
                 self.assert_components_close(backend.from_axis_angle((1, 0, 0, angle)), (w, x, 0, 0))
                 self.assert_components_close(backend.from_rotvec((angle, 0, 0)), (w, x, 0, 0))
 
-    def test_small_angles_without_identity_threshold(self):
+    def test_small_angles_without_identity_threshold(self) -> None:
         for backend in ALL_BACKENDS:
             aa = tuple(backend.to_axis_angle((1, 1e-300, 0, 0)))
             rv = tuple(backend.to_rotvec((1, 1e-300, 0, 0)))
@@ -111,7 +123,7 @@ class ConversionConformanceTests:
             q = tuple(backend.from_rotvec((1e-300, 0, 0)))
             np.testing.assert_allclose(q[1], 0.5e-300, rtol=1e-14, atol=0)
 
-    def test_subnormal_angle_rounding_and_identity_canonicalization(self):
+    def test_subnormal_angle_rounding_and_identity_canonicalization(self) -> None:
         tiny = math.nextafter(0.0, 1.0)
         for backend in ALL_BACKENDS:
             assert tuple(backend.to_axis_angle((2, tiny, 0, 0))) == (1, 0, 0, tiny)
@@ -122,7 +134,9 @@ class ConversionConformanceTests:
             self.assert_components_close(backend.to_axis_angle((tiny, 0, 0, tiny)),
                                        (0, 0, 1, math.pi/2))
 
-    def test_pathological_small_angles_against_rational_and_decimal_oracles(self):
+    def test_pathological_small_angles_against_rational_and_decimal_oracles(
+        self,
+    ) -> None:
         # The correction to 2*v/w is vastly below the smallest subnormal here;
         # compute the ratio exactly rather than rounding v/w to zero first.
         tiny = math.nextafter(0.0, 1.0)
@@ -146,7 +160,7 @@ class ConversionConformanceTests:
             np.testing.assert_allclose(tuple(aa)[3], decimal_angle, rtol=1e-15, atol=0)
             np.testing.assert_allclose(next(iter(rv)), decimal_angle, rtol=1e-15, atol=0)
 
-    def test_mixed_subnormal_axis_angle_and_rotvec_rounding(self):
+    def test_mixed_subnormal_axis_angle_and_rotvec_rounding(self) -> None:
         tiny = math.nextafter(0.0, 1.0)
         for backend in ALL_BACKENDS:
             # For w=4 the angle is ~sqrt(2)/2 ulp; for w=5 it is
@@ -161,23 +175,25 @@ class ConversionConformanceTests:
             assert tuple(backend.to_axis_angle(q))[3] == tiny
             assert tuple(backend.to_rotvec(q)) == (tiny, tiny, 0.)
 
-    def test_invalid_lengths_nonfinite_and_zero_inputs(self):
+    def test_invalid_lengths_nonfinite_and_zero_inputs(self) -> None:
         for backend in ALL_BACKENDS:
             for method in (backend.to_axis_angle, backend.to_rotvec):
                 for bad in ((0, 0, 0, 0), (1, 0, 0), (1, 0, float('nan'), 0),
                             (1, float('inf'), 0, 0), (1, 0, '3', 0)):
                     with pytest.raises(ValueError):
                         method(bad)
-            for bad in ((0, 0, 0, 0), (0, 0, 0, 1), (1, 0, 0),
+            for bad_axis in ((0, 0, 0, 0), (0, 0, 0, 1), (1, 0, 0),
                         (1, 0, 0, float('nan')), (1, float('inf'), 0, 1)):
                 with pytest.raises(ValueError):
-                    backend.from_axis_angle(bad)
-            for bad in ((1, 2), (1, 2, 3, 4), (1, float('nan'), 0),
+                    backend.from_axis_angle(bad_axis)
+            for bad_vector in ((1, 2), (1, 2, 3, 4), (1, float('nan'), 0),
                         (1, 0, float('inf')), (1, 0, '3')):
                 with pytest.raises(ValueError):
-                    backend.from_rotvec(bad)
+                    backend.from_rotvec(bad_vector)
 
-    def test_named_representation_types_are_immutable_and_constructor_unvalidated(self):
+    def test_named_representation_types_are_immutable_and_constructor_unvalidated(
+        self,
+    ) -> None:
         for backend in (namedtuple, dataclass):
             aa = backend.AxisAngle(0, 0, 2, math.pi/2)
             rv = backend.RotVec(0, 0, math.pi/2)
@@ -195,7 +211,7 @@ class ConversionConformanceTests:
             with pytest.raises(ValueError):
                 backend.from_axis_angle(backend.AxisAngle(0, 0, 0, 0))
 
-    def test_sign_equivalent_roundtrip_of_random_fixed_inputs(self):
+    def test_sign_equivalent_roundtrip_of_random_fixed_inputs(self) -> None:
         for backend in ALL_BACKENDS:
             for original in ((1, 2, 3, 4), (-2, 5, -3, 1), (1e-300, 0, 1e-300, 0),
                              (1e300, -1e300, 1e300, -1e300)):
@@ -207,7 +223,7 @@ class ConversionConformanceTests:
 
 
 class NumPyConversionTests:
-    def test_shapes_empty_noncontiguous_readonly_and_no_mutation(self):
+    def test_shapes_empty_noncontiguous_readonly_and_no_mutation(self) -> None:
         raw = np.array([[1, 9, 0, 9, 0, 9, 0, 9], [2, 9, 0, 9, 0, 9, 2, 9]], dtype=float)
         quaternions = raw[:, ::2]
         assert not quaternions.flags.c_contiguous
@@ -230,15 +246,15 @@ class NumPyConversionTests:
         np.testing.assert_array_equal(raw, saved)
         np.testing.assert_array_equal(axes_raw, axes_saved)
         np.testing.assert_array_equal(rotvec_raw, rotvec_saved)
-        for fn, inp, expected in (
+        for convert, inp, expected in (
             (qnumpy.to_axis_angle, np.empty((0, 2, 4)), (0, 2, 4)),
             (qnumpy.to_rotvec, np.empty((0, 2, 4)), (0, 2, 3)),
             (qnumpy.from_axis_angle, np.empty((0, 2, 4)), (0, 2, 4)),
             (qnumpy.from_rotvec, np.empty((0, 2, 3)), (0, 2, 4)),
         ):
-            assert fn(inp).shape == expected
+            assert convert(inp).shape == expected
 
-    def test_zero_stride_and_negative_stride_views_preserve_bytes(self):
+    def test_zero_stride_and_negative_stride_views_preserve_bytes(self) -> None:
         bases = (
             (qnumpy.to_axis_angle, np.array([[1., 2, 3, 4], [5, 6, 7, 8]])),
             (qnumpy.to_rotvec, np.array([[1., 2, 3, 4], [5, 6, 7, 8]])),
@@ -275,7 +291,7 @@ class NumPyConversionTests:
         finally:
             np.seterr(**old)
 
-    def test_rounded_pi_norm_can_differ_by_one_ulp_between_backends(self):
+    def test_rounded_pi_norm_can_differ_by_one_ulp_between_backends(self) -> None:
         r = (3.1415675208820746, 0.012566337104064343, 0)
         assert abs(math.hypot(*r) - math.pi) <= math.ulp(math.pi)
         q_scalar = scalar.from_rotvec(r)
@@ -286,7 +302,7 @@ class NumPyConversionTests:
         dot = sum(float(x)*float(y) for x, y in zip(q_scalar, q_array))
         np.testing.assert_allclose(abs(dot), 1., rtol=1e-14, atol=1e-14)
 
-    def test_batch_shape_dtype_validation_and_seterr(self):
+    def test_batch_shape_dtype_validation_and_seterr(self) -> None:
         old = np.seterr(all='raise')
         try:
             before = np.geterr().copy()
@@ -314,9 +330,9 @@ class NumPyConversionTests:
             np.seterr(**old)
 
 
-@pytest.mark.skipif(Rotation is None, reason='SciPy is not installed')
+@pytest.mark.skipif(not HAS_SCIPY, reason='SciPy is not installed')
 class SciPyConversionReferenceTests:
-    def test_seeded_quaternion_rotation_equivalence(self):
+    def test_seeded_quaternion_rotation_equivalence(self) -> None:
         rng = np.random.default_rng(713)
         for q, vector in zip(rng.normal(size=(40, 4)), rng.normal(size=(40, 3))):
             q = q * rng.uniform(.05, 10)
@@ -331,7 +347,7 @@ class SciPyConversionReferenceTests:
                     np.testing.assert_allclose(Rotation.from_quat(xyzw).apply(vector),
                                                reference.apply(vector), rtol=1e-12, atol=1e-13)
 
-    def test_axis_input_normalization_and_angles_against_scipy(self):
+    def test_axis_input_normalization_and_angles_against_scipy(self) -> None:
         rng = np.random.default_rng(714)
         for axis, angle in zip(rng.normal(size=(40, 3)), rng.uniform(-3, 3, size=40)):
             axis *= rng.uniform(.1, 20)

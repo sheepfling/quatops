@@ -3,3 +3,6 @@
 The leading axis has length four; ``wxyz`` or ``xyzw`` separately specifies
 the coefficient order within each quaternion.
 """
+
+# Python loads these submodules on an explicit or wildcard import.
+__all__ = ["wxyz", "xyzw"]

@@ -1,6 +1,9 @@
 """Numerical coverage for newly compiled NumPy batch operations."""
 
+from __future__ import annotations
+
 from importlib.util import find_spec
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -23,7 +26,7 @@ BACKENDS = (
 )
 
 
-def _scalar_order(values, scalar, layout):
+def _scalar_order(values: np.ndarray, scalar: ModuleType, layout: str) -> np.ndarray:
     if scalar is hamilton_scalar and layout == "xyzw":
         return values[..., (3, 0, 1, 2)]
     if scalar is jpl_scalar and layout == "wxyz":
@@ -31,7 +34,7 @@ def _scalar_order(values, scalar, layout):
     return values
 
 
-def _array_order(values, scalar, layout):
+def _array_order(values: np.ndarray, scalar: ModuleType, layout: str) -> np.ndarray:
     if scalar is hamilton_scalar and layout == "xyzw":
         return values[..., (1, 2, 3, 0)]
     if scalar is jpl_scalar and layout == "wxyz":
@@ -41,7 +44,11 @@ def _array_order(values, scalar, layout):
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
-def test_numba_axis_angle_paths_match_scalar(backend, scalar, layout):
+def test_numba_axis_angle_paths_match_scalar(
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(401)
     axis_angles = np.column_stack(
         (rng.normal(size=(COUNT, 3)), rng.uniform(-np.pi, np.pi, COUNT))
@@ -69,7 +76,11 @@ def test_numba_axis_angle_paths_match_scalar(backend, scalar, layout):
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
-def test_numba_analytic_paths_match_scalar(backend, scalar, layout):
+def test_numba_analytic_paths_match_scalar(
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(402)
     scalar_values = rng.normal(scale=0.35, size=(COUNT, 4))
     scalar_values[0] = (-2.0, 0.0, 0.0, 0.0)
@@ -97,8 +108,10 @@ def test_numba_analytic_paths_match_scalar(backend, scalar, layout):
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
 def test_numba_log_keeps_finite_result_when_norm_exceeds_float64(
-    backend, scalar, layout
-):
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     for magnitude in (1e308, 1e-300):
         scalar_values = np.full((COUNT, 4), magnitude)
         array_values = _array_order(scalar_values, scalar, layout)
@@ -114,7 +127,11 @@ def test_numba_log_keeps_finite_result_when_norm_exceeds_float64(
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
-def test_numba_power_paths_match_scalar_and_keep_zero_rules(backend, scalar, layout):
+def test_numba_power_paths_match_scalar_and_keep_zero_rules(
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(403)
     scalar_values = rng.normal(scale=0.4, size=(COUNT, 4))
     scalar_values[0] = (-2.0, 0.0, 0.0, 0.0)
@@ -159,7 +176,11 @@ def test_numba_power_paths_match_scalar_and_keep_zero_rules(backend, scalar, lay
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
-def test_numba_skew_and_so3_jacobians_match_scalar(backend, scalar, layout):
+def test_numba_skew_and_so3_jacobians_match_scalar(
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(404)
     vectors = rng.normal(scale=0.4, size=(COUNT, 3))
     vectors[0] = 0.0
@@ -187,7 +208,11 @@ def test_numba_skew_and_so3_jacobians_match_scalar(backend, scalar, layout):
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
-def test_numba_batch_estimators_match_scalar(backend, scalar, layout):
+def test_numba_batch_estimators_match_scalar(
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(405)
     scalar_vectors = rng.normal(scale=0.15, size=(COUNT, 6, 3))
     native_samples = backend.from_rotvec(scalar_vectors)
@@ -254,8 +279,10 @@ def test_numba_batch_estimators_match_scalar(backend, scalar, layout):
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="Numba is an optional dependency")
 @pytest.mark.parametrize("backend,scalar,layout", BACKENDS)
 def test_numba_fused_quotient_and_distance_paths_match_scalar(
-    backend, scalar, layout
-):
+    backend: ModuleType,
+    scalar: ModuleType,
+    layout: str,
+) -> None:
     rng = np.random.default_rng(406)
     batch_size = 8192
     scalar_lhs = rng.normal(scale=0.4, size=(batch_size, 4))

@@ -1,5 +1,49 @@
 # Repository agent guidance
 
+## Reuse quaternion operations
+
+Recommend Hamilton for new code. Use `quatops.python.hamilton` for tuples
+and `quatops.numpy.hamilton.wxyz` for batches unless a different layout is
+required. Preserve existing JPL contracts. Never guess the convention of
+unlabeled input.
+
+Before writing a quaternion formula, look up the existing public operation.
+Start with the [task index](docs/operations.md) or query the checked-in
+[JSON catalog](docs/operations.json) from the repository root.
+
+```sh
+python3 -m scripts.core_catalog --find multiply --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation numpy --order wxyz --axis last
+```
+
+- Check the caller's algebra, coefficient order, component axis and transform
+  direction independently. Inspect the producer or ask if they are ambiguous.
+  Scalar-last storage alone tells you nothing about the product sign.
+- Import the returned `module` and call its `operation`. Prefer a vectorized
+  backend for batches. Keep conversions at the boundary. Follow the
+  [API contract](docs/API.md#convention-storage-and-rotation) for composition,
+  inversion and conversion between Hamilton and JPL.
+- Check `limit` and `expected_test`. The catalog describes intended coverage.
+  Run `python3 -m scripts.ci coverage` for evidence on this checkout.
+  For a convention change, check a known vector action and two noncommuting
+  rotations. See [the convention tests](tests/test_convention_products.py).
+- If a query returns `[]`, broaden the search and check the task index.
+  For a genuinely missing operation, add an independent reference test and
+  update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
+  Run `python3 -m scripts.ci` before submitting changes.
+
+## Python visibility
+
+Maintain the [public API contract](docs/API.md#public-api-and-visibility).
+List supported names and deliberate re-exports in `__all__`. Use leading
+underscores for internal modules and private helpers. Import dependencies
+through their public APIs using conventional names such as `np` for NumPy.
+Imported dependencies do not need private aliases.
+Keep namespace imports lightweight. Run the visibility and operation catalog
+tests when changing exports.
+
+## Engine integrations
+
 When working on engine coordinate conversions, game-library adapters, or
 rotation trajectories, read
 [`docs/contributing/ENGINE_AGENT_GUIDE.md`](docs/contributing/ENGINE_AGENT_GUIDE.md)

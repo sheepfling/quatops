@@ -1,0 +1,1257 @@
+{
+  "schema_version": 1,
+  "backends": {
+    "quatops.dataclass": {
+      "mode": "scalar",
+      "representation": "dataclass",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.hamilton.dataclass": {
+      "mode": "scalar",
+      "representation": "dataclass",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.hamilton.namedtuple": {
+      "mode": "scalar",
+      "representation": "namedtuple",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.hamilton.scalar": {
+      "mode": "scalar",
+      "representation": "tuple",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.jpl.dataclass": {
+      "mode": "scalar",
+      "representation": "dataclass",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.jpl.namedtuple": {
+      "mode": "scalar",
+      "representation": "namedtuple",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.jpl.scalar": {
+      "mode": "scalar",
+      "representation": "tuple",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.namedtuple": {
+      "mode": "scalar",
+      "representation": "namedtuple",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.numpy.hamilton.components_first.wxyz": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "first",
+      "path": "canonical"
+    },
+    "quatops.numpy.hamilton.components_first.xyzw": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "Hamilton",
+      "order": "xyzw",
+      "axis": "first",
+      "path": "canonical"
+    },
+    "quatops.numpy.hamilton.wxyz": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "last",
+      "path": "canonical"
+    },
+    "quatops.numpy.hamilton.xyzw": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "Hamilton",
+      "order": "xyzw",
+      "axis": "last",
+      "path": "canonical"
+    },
+    "quatops.numpy.jpl.components_first.wxyz": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "JPL",
+      "order": "wxyz",
+      "axis": "first",
+      "path": "canonical"
+    },
+    "quatops.numpy.jpl.components_first.xyzw": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "first",
+      "path": "canonical"
+    },
+    "quatops.numpy.jpl.wxyz": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "JPL",
+      "order": "wxyz",
+      "axis": "last",
+      "path": "canonical"
+    },
+    "quatops.numpy.jpl.xyzw": {
+      "mode": "vectorized",
+      "representation": "numpy",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "last",
+      "path": "canonical"
+    },
+    "quatops.python.hamilton": {
+      "mode": "scalar",
+      "representation": "tuple",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "canonical"
+    },
+    "quatops.python.jpl": {
+      "mode": "scalar",
+      "representation": "tuple",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "none",
+      "path": "canonical"
+    },
+    "quatops.scalar": {
+      "mode": "scalar",
+      "representation": "tuple",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "alias"
+    },
+    "quatops.types.hamilton_dataclass": {
+      "mode": "scalar",
+      "representation": "dataclass",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "canonical"
+    },
+    "quatops.types.hamilton_namedtuple": {
+      "mode": "scalar",
+      "representation": "namedtuple",
+      "convention": "Hamilton",
+      "order": "wxyz",
+      "axis": "none",
+      "path": "canonical"
+    },
+    "quatops.types.jpl_dataclass": {
+      "mode": "scalar",
+      "representation": "dataclass",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "none",
+      "path": "canonical"
+    },
+    "quatops.types.jpl_namedtuple": {
+      "mode": "scalar",
+      "representation": "namedtuple",
+      "convention": "JPL",
+      "order": "xyzw",
+      "axis": "none",
+      "path": "canonical"
+    }
+  },
+  "operations": {
+    "acos": {
+      "category": "Analytic functions",
+      "task": "Evaluate circular functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "acosh": {
+      "category": "Analytic functions",
+      "task": "Evaluate hyperbolic functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "add": {
+      "category": "Algebra",
+      "task": "Combine coefficients",
+      "rule": "Quaternion, with a real scale factor",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "align_sign": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Choose signs",
+      "rule": "Deterministic, reference-relative or successive signs",
+      "method": "Coefficients and SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_references",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "align_vectors": {
+      "category": "Alignment, estimation and sampling",
+      "task": "Align directions",
+      "rule": "Shortest rotation for one pair or weighted fit for multiple pairs",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_estimation_oracle.py::test_weighted_wahba_alignment_matches_scipy_for_batched_inputs",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "asin": {
+      "category": "Analytic functions",
+      "task": "Evaluate circular functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "asinh": {
+      "category": "Analytic functions",
+      "task": "Evaluate hyperbolic functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "atan": {
+      "category": "Analytic functions",
+      "task": "Evaluate circular functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "atanh": {
+      "category": "Analytic functions",
+      "task": "Evaluate hyperbolic functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "boxminus": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Apply or recover a local change",
+      "rule": "Updated attitude or tangent rotation vector",
+      "method": "SciPy composition",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_boxplus_and_boxminus_match_scipy_rotation_composition",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "boxplus": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Apply or recover a local change",
+      "rule": "Updated attitude or tangent rotation vector",
+      "method": "SciPy composition",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_boxplus_and_boxminus_match_scipy_rotation_composition",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "canonicalize": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Choose signs",
+      "rule": "Deterministic, reference-relative or successive signs",
+      "method": "Sign rule",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_canonicalize_uses_hamilton_tie_policy_and_preserves_magnitude",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "commutator": {
+      "category": "Algebra",
+      "task": "Multiply",
+      "rule": "Ordered product or difference of opposite products",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "conjugate": {
+      "category": "Algebra",
+      "task": "Reverse or invert",
+      "rule": "Only the inverse divides by squared norm",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "cos": {
+      "category": "Analytic functions",
+      "task": "Evaluate circular functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "cosh": {
+      "category": "Analytic functions",
+      "task": "Evaluate hyperbolic functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "divide": {
+      "category": "Algebra",
+      "task": "Divide on the right",
+      "rule": "Multiply by the inverse of the second operand",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "dot": {
+      "category": "Algebra",
+      "task": "Measure size and similarity",
+      "rule": "Real values in coefficient space",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "exp": {
+      "category": "Analytic functions",
+      "task": "Exponentiate or take logarithms",
+      "rule": "Quaternion exponential or principal logarithm",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "expm1": {
+      "category": "Analytic functions",
+      "task": "Preserve small increments",
+      "rule": "Exponential minus one or logarithm of one plus the input",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_axis_angle": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert axis and angle",
+      "rule": "Axis followed by angle in radians",
+      "method": "SciPy and geometry",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_axis_angle_and_two_vector_conversions_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_euler": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert Euler angles",
+      "rule": "Angle triple with optional gimbal-lock flag",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_euler_conversions_match_scipy_for_all_sequences",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_hamilton": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert convention (JPL only)",
+      "rule": "Hamilton side always uses scalar first",
+      "method": "Coefficient permutations and signs",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_coefficient_orders_and_hamilton_conversion_preserve_values",
+      "conventions": [
+        "JPL"
+      ]
+    },
+    "from_homogeneous_matrix": {
+      "category": "Storage and rotation conversions",
+      "task": "Embed or extract rotation",
+      "rule": "4×4 transform, translation discarded on extraction",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_homogeneous_transforms_and_adjoint_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_mrp": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert modified Rodrigues parameters",
+      "rule": "Principal three-vector on extraction",
+      "method": "SciPy and closed form",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_modified_rodrigues_parameters_match_closed_form_and_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_rotation_matrix": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert rotation matrices",
+      "rule": "Proper 3×3 rotation",
+      "method": "numpy-quaternion",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_rotation_vectors_and_actions_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_rotation_vector": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert rotation vectors",
+      "rule": "Axis scaled by radians, with long and short spellings",
+      "method": "numpy-quaternion",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_rotation_vectors_and_actions_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_rotvec": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert rotation vectors",
+      "rule": "Axis scaled by radians, with long and short spellings",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_rotation_vector_aliases_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_two_vectors": {
+      "category": "Alignment, estimation and sampling",
+      "task": "Align directions",
+      "rule": "Shortest rotation for one pair or weighted fit for multiple pairs",
+      "method": "SciPy and geometry",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_axis_angle_and_two_vector_conversions_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_wxyz": {
+      "category": "Storage and rotation conversions",
+      "task": "Change coefficient order",
+      "rule": "Preserve the convention",
+      "method": "Coefficient permutations and signs",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_coefficient_orders_and_hamilton_conversion_preserve_values",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "from_xyzw": {
+      "category": "Storage and rotation conversions",
+      "task": "Change coefficient order",
+      "rule": "Preserve the convention",
+      "method": "Coefficient permutations and signs",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_coefficient_orders_and_hamilton_conversion_preserve_values",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "integrate_angular_velocity": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Integrate rates",
+      "rule": "Final unit attitude for constant or sampled rates",
+      "method": "SciPy products",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_constant_and_sampled_angular_rate_integrators_match_scipy_products",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "integrate_angular_velocity_samples": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Integrate rates",
+      "rule": "Final unit attitude for constant or sampled rates",
+      "method": "SciPy products",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_constant_and_sampled_angular_rate_integrators_match_scipy_products",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "inverse": {
+      "category": "Algebra",
+      "task": "Reverse or invert",
+      "rule": "Only the inverse divides by squared norm",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "left_divide": {
+      "category": "Algebra",
+      "task": "Divide on the left",
+      "rule": "Invert the first operand and multiply by the second",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "log": {
+      "category": "Analytic functions",
+      "task": "Exponentiate or take logarithms",
+      "rule": "Quaternion exponential or principal logarithm",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "log10": {
+      "category": "Analytic functions",
+      "task": "Exponentiate or take logarithms",
+      "rule": "Quaternion exponential or principal logarithm",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "log1p": {
+      "category": "Analytic functions",
+      "task": "Preserve small increments",
+      "rule": "Exponential minus one or logarithm of one plus the input",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "log2": {
+      "category": "Analytic functions",
+      "task": "Exponentiate or take logarithms",
+      "rule": "Quaternion exponential or principal logarithm",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "make_sign_continuous": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Choose signs",
+      "rule": "Deterministic, reference-relative or successive signs",
+      "method": "Coefficients and SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_references",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "multiply": {
+      "category": "Algebra",
+      "task": "Multiply",
+      "rule": "Ordered product or difference of opposite products",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "negate": {
+      "category": "Algebra",
+      "task": "Combine coefficients",
+      "rule": "Quaternion, with a real scale factor",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "nlerp": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Interpolate",
+      "rule": "Spherical, normalized linear or controlled spherical blend",
+      "method": "Interpolation formulas",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_slerp_nlerp_and_squad_match_independent_interpolation_formulas",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "norm": {
+      "category": "Algebra",
+      "task": "Measure size and similarity",
+      "rule": "Real values in coefficient space",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "norm_squared": {
+      "category": "Algebra",
+      "task": "Measure size and similarity",
+      "rule": "Real values in coefficient space",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "normalize": {
+      "category": "Algebra",
+      "task": "Remove magnitude",
+      "rule": "Unit quaternion, preserving sign",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "pow_real": {
+      "category": "Analytic functions",
+      "task": "Apply real powers",
+      "rule": "Integer or real exponent, or principal square root",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "power": {
+      "category": "Analytic functions",
+      "task": "Apply real powers",
+      "rule": "Integer or real exponent, or principal square root",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "power_quaternion": {
+      "category": "Analytic functions",
+      "task": "Apply a quaternion exponent",
+      "rule": "Product order matters",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "quaternion_derivative": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Differentiate",
+      "rule": "Coefficient rate for body or world angular velocity",
+      "method": "numpy-quaternion",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_quaternion_derivative_matches_numpy_quaternion_product",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "random_quaternion": {
+      "category": "Alignment, estimation and sampling",
+      "task": "Draw attitudes",
+      "rule": "Uniform unit quaternions with unrestricted sign",
+      "method": "Seed parity, unit norm and moments",
+      "limit": "",
+      "expected_test": "tests/test_random_oracle.py::test_random_quaternions_are_seeded_unit_and_uniform_on_s3",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "random_rotation": {
+      "category": "Alignment, estimation and sampling",
+      "task": "Draw attitudes",
+      "rule": "Uniform unit quaternions with unrestricted sign",
+      "method": "Seed parity, unit norm and moments",
+      "limit": "",
+      "expected_test": "tests/test_random_oracle.py::test_random_quaternions_are_seeded_unit_and_uniform_on_s3",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "right_divide": {
+      "category": "Algebra",
+      "task": "Divide on the right",
+      "rule": "Multiply by the inverse of the second operand",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "rotate": {
+      "category": "Storage and rotation conversions",
+      "task": "Apply a rotation",
+      "rule": "Active rotation of a three-vector",
+      "method": "numpy-quaternion",
+      "limit": "Extreme float64 cancellation (#6)",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_rotation_vectors_and_actions_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "rotation_covariance": {
+      "category": "Alignment, estimation and sampling",
+      "task": "Summarize attitudes",
+      "rule": "Markley or intrinsic mean, or 3×3 tangent covariance",
+      "method": "SciPy and tangent statistics",
+      "limit": "",
+      "expected_test": "tests/test_estimation_oracle.py::test_markley_intrinsic_means_and_tangent_covariance_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "rotation_distance": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Compare attitudes",
+      "rule": "Shortest angle in radians or tolerance test",
+      "method": "Coefficients and SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_references",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "rotation_mean": {
+      "category": "Alignment, estimation and sampling",
+      "task": "Summarize attitudes",
+      "rule": "Markley or intrinsic mean, or 3×3 tangent covariance",
+      "method": "SciPy and tangent statistics",
+      "limit": "",
+      "expected_test": "tests/test_estimation_oracle.py::test_markley_intrinsic_means_and_tangent_covariance_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "rotations_equivalent": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Compare attitudes",
+      "rule": "Shortest angle in radians or tolerance test",
+      "method": "Coefficients and SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_references",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "scalar_part": {
+      "category": "Algebra",
+      "task": "Read coefficients",
+      "rule": "Real component or three-vector",
+      "method": "Coefficient extraction",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_real_axis_branch_and_component_extraction",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "scale": {
+      "category": "Algebra",
+      "task": "Combine coefficients",
+      "rule": "Quaternion, with a real scale factor",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "sin": {
+      "category": "Analytic functions",
+      "task": "Evaluate circular functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "sinh": {
+      "category": "Analytic functions",
+      "task": "Evaluate hyperbolic functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "skew_matrix": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Map vectors",
+      "rule": "3×3 cross-product or rotation matrix",
+      "method": "Closed forms",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_skew_and_so3_jacobians_match_explicit_closed_forms",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "slerp": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Interpolate",
+      "rule": "Spherical, normalized linear or controlled spherical blend",
+      "method": "Interpolation formulas",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_slerp_nlerp_and_squad_match_independent_interpolation_formulas",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "so3_adjoint": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Map vectors",
+      "rule": "3×3 cross-product or rotation matrix",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_homogeneous_transforms_and_adjoint_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "so3_left_jacobian": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Linearize rotation increments",
+      "rule": "3×3 differential maps",
+      "method": "Closed forms",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_skew_and_so3_jacobians_match_explicit_closed_forms",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "so3_left_jacobian_inverse": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Linearize rotation increments",
+      "rule": "3×3 differential maps",
+      "method": "Closed forms",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_skew_and_so3_jacobians_match_explicit_closed_forms",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "so3_right_jacobian": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Linearize rotation increments",
+      "rule": "3×3 differential maps",
+      "method": "Closed forms",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_skew_and_so3_jacobians_match_explicit_closed_forms",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "so3_right_jacobian_inverse": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Linearize rotation increments",
+      "rule": "3×3 differential maps",
+      "method": "Closed forms",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_skew_and_so3_jacobians_match_explicit_closed_forms",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "sqrt": {
+      "category": "Analytic functions",
+      "task": "Apply real powers",
+      "rule": "Integer or real exponent, or principal square root",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "squad": {
+      "category": "Attitude comparison, interpolation and rates",
+      "task": "Interpolate",
+      "rule": "Spherical, normalized linear or controlled spherical blend",
+      "method": "Interpolation formulas",
+      "limit": "",
+      "expected_test": "tests/test_manifold_kinematics_oracle.py::test_slerp_nlerp_and_squad_match_independent_interpolation_formulas",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "subtract": {
+      "category": "Algebra",
+      "task": "Combine coefficients",
+      "rule": "Quaternion, with a real scale factor",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "swing_twist": {
+      "category": "Storage and rotation conversions",
+      "task": "Factor about an axis",
+      "rule": "Ordered pair of unit quaternions",
+      "method": "SciPy factorization",
+      "limit": "",
+      "expected_test": "tests/test_estimation_oracle.py::test_swing_twist_factors_match_independent_scipy_factorization",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "tan": {
+      "category": "Analytic functions",
+      "task": "Evaluate circular functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "tanh": {
+      "category": "Analytic functions",
+      "task": "Evaluate hyperbolic functions",
+      "rule": "Quaternion value",
+      "method": "Complex slices",
+      "limit": "",
+      "expected_test": "tests/test_analytic_oracle.py::test_analytic_functions_match_independent_complex_slices",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_axis_angle": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert axis and angle",
+      "rule": "Axis followed by angle in radians",
+      "method": "SciPy and geometry",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_axis_angle_and_two_vector_conversions_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_euler": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert Euler angles",
+      "rule": "Angle triple with optional gimbal-lock flag",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_euler_conversions_match_scipy_for_all_sequences",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_euler_with_status": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert Euler angles",
+      "rule": "Angle triple with optional gimbal-lock flag",
+      "method": "SciPy and singularity flags",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_euler_gimbal_status_matches_scipy_rotations",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_hamilton": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert convention (JPL only)",
+      "rule": "Hamilton side always uses scalar first",
+      "method": "Coefficient permutations and signs",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_coefficient_orders_and_hamilton_conversion_preserve_values",
+      "conventions": [
+        "JPL"
+      ]
+    },
+    "to_homogeneous_matrix": {
+      "category": "Storage and rotation conversions",
+      "task": "Embed or extract rotation",
+      "rule": "4×4 transform, translation discarded on extraction",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_homogeneous_transforms_and_adjoint_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_left_matrix": {
+      "category": "Algebra",
+      "task": "Represent products",
+      "rule": "4×4 coefficient multiplication matrices",
+      "method": "numpy-quaternion basis products",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_left_and_right_product_matrices_match_numpy_quaternion_basis_products",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_mrp": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert modified Rodrigues parameters",
+      "rule": "Principal three-vector on extraction",
+      "method": "SciPy and closed form",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_modified_rodrigues_parameters_match_closed_form_and_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_right_matrix": {
+      "category": "Algebra",
+      "task": "Represent products",
+      "rule": "4×4 coefficient multiplication matrices",
+      "method": "numpy-quaternion basis products",
+      "limit": "",
+      "expected_test": "tests/test_matrix_oracle.py::test_left_and_right_product_matrices_match_numpy_quaternion_basis_products",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_rotation_matrix": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert rotation matrices",
+      "rule": "Proper 3×3 rotation",
+      "method": "numpy-quaternion",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_rotation_vectors_and_actions_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_rotation_vector": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert rotation vectors",
+      "rule": "Axis scaled by radians, with long and short spellings",
+      "method": "numpy-quaternion",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_rotation_vectors_and_actions_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_rotvec": {
+      "category": "Storage and rotation conversions",
+      "task": "Convert rotation vectors",
+      "rule": "Axis scaled by radians, with long and short spellings",
+      "method": "SciPy",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_rotation_vector_aliases_match_scipy",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_wxyz": {
+      "category": "Storage and rotation conversions",
+      "task": "Change coefficient order",
+      "rule": "Preserve the convention",
+      "method": "Coefficient permutations and signs",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_coefficient_orders_and_hamilton_conversion_preserve_values",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "to_xyzw": {
+      "category": "Storage and rotation conversions",
+      "task": "Change coefficient order",
+      "rule": "Preserve the convention",
+      "method": "Coefficient permutations and signs",
+      "limit": "",
+      "expected_test": "tests/test_rotation_conversion_oracle.py::test_coefficient_orders_and_hamilton_conversion_preserve_values",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    },
+    "vector_part": {
+      "category": "Algebra",
+      "task": "Read coefficients",
+      "rule": "Real component or three-vector",
+      "method": "numpy-quaternion and coefficient formulas",
+      "limit": "",
+      "expected_test": "tests/test_numpy_quaternion_oracle.py::test_random_generic_quaternion_operations_match_numpy_quaternion",
+      "conventions": [
+        "Hamilton",
+        "JPL"
+      ]
+    }
+  }
+}

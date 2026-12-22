@@ -1,0 +1,200 @@
+"""Check the alpha catalog against the actual import surfaces."""
+
+from __future__ import annotations
+
+import csv
+import importlib
+import inspect
+import io
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from scripts import ROOT
+from scripts.core_catalog import load_catalog, matrix, rows, write_csv
+from tests.oracle_support import BACKENDS
+
+
+@pytest.mark.parametrize("name,backend,is_jpl,is_numpy,first", BACKENDS)
+def test_catalog_matches_exports(
+    name: str, backend: ModuleType, is_jpl: bool, is_numpy: bool, first: bool
+) -> None:
+    module = importlib.import_module(name)
+    catalog = load_catalog()
+    convention = "JPL" if is_jpl else "Hamilton"
+    representation = next(
+        (kind for kind in ("numpy", "namedtuple", "dataclass") if kind in name), "tuple"
+    )
+    assert catalog["backends"][name] == {
+        "mode": "vectorized" if is_numpy else "scalar",
+        "convention": convention,
+        "representation": representation,
+        "order": name.split(".")[-1] if is_numpy else ("xyzw" if is_jpl else "wxyz"),
+        "axis": ("first" if first else "last") if is_numpy else "none",
+        "path": "canonical"
+        if name.startswith(("quatops.python.", "quatops.types.", "quatops.numpy."))
+        else "alias",
+    }
+    expected = {
+        key
+        for key, op in catalog["operations"].items()
+        if convention in op["conventions"]
+    }
+    for operation in expected:
+        function = getattr(module, operation)
+        assert inspect.isfunction(function)
+        assert function.__module__.startswith("quatops.")
+    if not is_numpy:
+        expected.update(("Quaternion", "AxisAngle", "RotVec", "EulerResult"))
+        if representation == "tuple":
+            expected.add("Vector")
+    assert set(module.__all__) == expected
+    if is_numpy:
+        convention = "jpl" if is_jpl else "hamilton"
+        order = name.split(".")[-1]
+        suffix = "_components_first" if first else ""
+        alias = importlib.import_module(f"quatops.{convention}.numpy_{order}{suffix}")
+        for key in expected:
+            assert getattr(alias, key) is getattr(module, key), key
+
+
+@pytest.mark.parametrize("name", [row[0] for row in BACKENDS])
+def test_backend_can_be_first_import(name: str) -> None:
+    script = f"""import sys
+from pathlib import Path
+from types import ModuleType
+import {name} as api
+assert "scripts.core_catalog" not in sys.modules
+q = api.from_rotvec((0, 0, 0))
+assert tuple(api.rotate(q, (1, 2, 3))) == (1, 2, 3)
+"""
+    if not name.startswith("quatops.numpy."):
+        script += "assert 'numpy' not in sys.modules\n"
+    subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_only_a_designated_check_counts_as_primary_evidence() -> None:
+    evidence = {("quatops.scalar", "rotate"): {"test_setup": "setup-id"}}
+    inventory = list(rows(load_catalog(), evidence))
+    assert all(row["expected_test"] for row in inventory)
+    assert all(row["status"] == "gap" for row in inventory)
+    rotate = next(row for row in inventory if row["other_calls"])
+    assert rotate["module"] == "quatops.scalar"
+    assert rotate["operation"] == "rotate"
+    assert rotate["limit"]
+    evidence[("quatops.scalar", "rotate")][rotate["expected_test"]] = "primary-id"
+    passed = [
+        row for row in rows(load_catalog(), evidence) if row["status"] == "passed"
+    ]
+    assert len(passed) == 1
+    assert passed[0]["primary"] == "primary-id"
+    assert passed[0]["other_calls"] == ["setup-id"]
+
+
+def test_all_documented_backends_have_oracle_entries() -> None:
+    api = (ROOT / "docs" / "API.md").read_text(encoding="utf-8")
+    table = api.split("### Alternative import paths")[1].split("### Python scalar")[0]
+    expected = set()
+    for line in table.splitlines():
+        if line.startswith("| `quatops."):
+            names = re.findall(r"`(quatops[.\w]+)`", line)
+            # NumPy compatibility aliases are checked by identity above.
+            expected.update(
+                names[:1] if names[0].startswith("quatops.numpy.") else names
+            )
+    actual = [backend[0] for backend in BACKENDS]
+    assert len(actual) == len(set(actual))
+    assert set(actual) == expected == set(load_catalog()["backends"])
+
+
+def test_catalog_matches_guide_and_oracle_sources() -> None:
+    catalog = load_catalog()
+    assert set(catalog) == {"schema_version", "operations", "backends"}
+    documented = {}
+    for line in (ROOT / "docs/operations.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            category = line[3:]
+        if line.startswith("| "):
+            _, task, names, rule, _ = line.split("|")
+            for name in re.findall(r"`(\w+)`", names):
+                assert name not in documented
+                documented[name] = {
+                    "category": category,
+                    "task": task.strip(),
+                    "rule": rule.strip(),
+                    "conventions": ["JPL"]
+                    if "JPL only" in task
+                    else ["Hamilton", "JPL"],
+                }
+    assert set(documented) == set(catalog["operations"])
+    for name, op in catalog["operations"].items():
+        assert set(op) == set(documented[name]) | {"expected_test", "method", "limit"}
+        assert documented[name].items() <= op.items(), name
+        assert isinstance(op["method"], str) and op["method"].strip()
+        assert isinstance(op["limit"], str)
+        path, test = op["expected_test"].split("::")
+        assert f"def {test}(" in (ROOT / path).read_text(encoding="utf-8"), name
+
+
+def test_duplicate_catalog_keys_fail(tmp_path: Path) -> None:
+    path = tmp_path / "invalid.json"
+    path.write_text('{"operations":{"rotate":{}, "rotate":{}}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate catalog key: rotate"):
+        load_catalog(path)
+
+
+def test_expected_csv_round_trip() -> None:
+    entries = list(matrix(load_catalog()))
+    stream = io.StringIO()
+    write_csv(stream, entries)
+    assert list(csv.DictReader(io.StringIO(stream.getvalue()))) == entries
+    assert all("status" not in entry for entry in entries)
+
+
+@pytest.mark.parametrize(
+    "query, module, operations",
+    [
+        (
+            "--find rotate --convention Hamilton --representation tuple",
+            "quatops.python.hamilton",
+            {"rotate"},
+        ),
+        (
+            "--find interpolate --convention JPL --representation numpy --order xyzw --axis last",
+            "quatops.numpy.jpl.xyzw",
+            {"nlerp", "slerp", "squad"},
+        ),
+        (
+            "--find MULTIPLY --convention hamilton --order xyzw --axis first",
+            "quatops.numpy.hamilton.components_first.xyzw",
+            {"multiply"},
+        ),
+        ("--find from_hamilton --convention Hamilton", "", set()),
+        (
+            "--find rotate --convention jpl --representation tuple --order wxyz",
+            "",
+            set(),
+        ),
+    ],
+)
+def test_find_canonical_operations(
+    query: str, module: str, operations: set[str]
+) -> None:
+    result = subprocess.check_output(
+        [sys.executable, "-S", "-m", "scripts.core_catalog", *query.split()],
+        cwd=ROOT,
+        text=True,
+    )
+    matches = json.loads(result)
+    assert {row["operation"] for row in matches} == operations
+    assert len(matches) == len(operations)
+    for row in matches:
+        assert row["module"] == module
+        assert row["path"] == "canonical"
+        assert row["expected_test"] and "limit" in row and "status" not in row
+        assert callable(getattr(importlib.import_module(module), row["operation"]))

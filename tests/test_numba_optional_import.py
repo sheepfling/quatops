@@ -1,8 +1,12 @@
 """Keep optional Numba import and compilation failures on the NumPy path."""
 
+from __future__ import annotations
+
 import builtins
 import sys
+from collections.abc import Callable
 from types import ModuleType
+from typing import Any, NoReturn
 
 import numpy as np
 import pytest
@@ -16,7 +20,12 @@ from quatops.numpy.hamilton import wxyz, xyzw
 COUNT = 128
 
 
-def _set_rotation_kernel_state(monkeypatch, *, checked, kernels):
+def _set_rotation_kernel_state(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    checked: bool,
+    kernels: dict[str, Callable[..., Any]],
+) -> None:
     """Patch the extracted dispatcher module and its legacy NumPy alias."""
     monkeypatch.setattr(_numpy_numba_kernels, "_NUMBA_ROTATION_CHECKED", checked)
     monkeypatch.setattr(_numpy_numba_kernels, "_NUMBA_ROTATION_KERNELS", kernels)
@@ -24,7 +33,7 @@ def _set_rotation_kernel_state(monkeypatch, *, checked, kernels):
 
 
 @pytest.fixture
-def reset_numba_state(monkeypatch):
+def reset_numba_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_numpy, "_NUMBA_MULTIPLY_CHECKED", False)
     monkeypatch.setattr(_numpy, "_NUMBA_MULTIPLY", {})
     monkeypatch.setattr(_numpy, "_NUMBA_CHECKED", False)
@@ -32,7 +41,7 @@ def reset_numba_state(monkeypatch):
     _set_rotation_kernel_state(monkeypatch, checked=False, kernels={})
 
 
-def _identity_inputs():
+def _identity_inputs() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     scalar_first = np.zeros((COUNT, 4))
     scalar_first[:, 0] = 1.0
     scalar_last = np.zeros((COUNT, 4))
@@ -41,7 +50,7 @@ def _identity_inputs():
     return scalar_first, scalar_last, vectors
 
 
-def _assert_numpy_operations():
+def _assert_numpy_operations() -> None:
     from quatops.jpl import numpy_wxyz, numpy_xyzw
     from quatops.jpl import scalar as jpl_scalar
 
@@ -216,11 +225,13 @@ def _assert_numpy_operations():
 
 
 def test_missing_numba_is_a_quiet_numpy_fallback(
-    monkeypatch, caplog, reset_numba_state
-):
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reset_numba_state: None,
+) -> None:
     original_import = builtins.__import__
 
-    def missing_numba(name, *args, **kwargs):
+    def missing_numba(name: str, *args: Any, **kwargs: Any) -> ModuleType:
         if name == "numba":
             error = ModuleNotFoundError("No module named 'numba'")
             error.name = "numba"
@@ -238,12 +249,14 @@ def test_missing_numba_is_a_quiet_numpy_fallback(
 
 
 def test_acceleration_import_failures_fall_back_once(
-    monkeypatch, caplog, reset_numba_state
-):
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reset_numba_state: None,
+) -> None:
     original_import = builtins.__import__
     attempts = []
 
-    def broken_import(name, *args, **kwargs):
+    def broken_import(name: str, *args: Any, **kwargs: Any) -> ModuleType:
         if name == "numba":
             attempts.append(name)
             raise OSError("simulated missing Numba runtime library")
@@ -264,24 +277,26 @@ def test_acceleration_import_failures_fall_back_once(
 
 
 def test_acceleration_registration_failures_fall_back_once(
-    monkeypatch, caplog, reset_numba_state
-):
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reset_numba_state: None,
+) -> None:
     numba = ModuleType("numba")
     attempts = {"guvectorize": 0, "njit": 0}
 
-    def fail_registration(name):
-        def decorator(*args, **kwargs):
+    def fail_registration(name: str) -> Callable[..., Any]:
+        def decorator(*args: Any, **kwargs: Any) -> Callable[..., Any]:
             attempts[name] += 1
 
-            def fail(_implementation):
+            def fail(_implementation: Callable[..., Any]) -> NoReturn:
                 raise RuntimeError("simulated incompatible Numba API")
 
             return fail
 
         return decorator
 
-    numba.guvectorize = fail_registration("guvectorize")
-    numba.njit = fail_registration("njit")
+    monkeypatch.setattr(numba, "guvectorize", fail_registration("guvectorize"), raising=False)
+    monkeypatch.setattr(numba, "njit", fail_registration("njit"), raising=False)
     monkeypatch.setitem(sys.modules, "numba", numba)
 
     _assert_numpy_operations()
@@ -298,8 +313,10 @@ def test_acceleration_registration_failures_fall_back_once(
 
 
 def test_acceleration_execution_failures_disable_the_dispatchers(
-    monkeypatch, caplog, reset_numba_state
-):
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reset_numba_state: None,
+) -> None:
     attempts = {
         "multiply": 0,
         "rotate": 0,
@@ -327,8 +344,8 @@ def test_acceleration_execution_failures_disable_the_dispatchers(
         "random_quaternion": 0,
     }
 
-    def fail(operation):
-        def dispatch(*args, **kwargs):
+    def fail(operation: str) -> Callable[..., Any]:
+        def dispatch(*args: Any, **kwargs: Any) -> NoReturn:
             attempts[operation] += 1
             raise RuntimeError("simulated JIT compilation failure")
 
@@ -403,12 +420,14 @@ def test_acceleration_execution_failures_disable_the_dispatchers(
 
 
 def test_euler_kernel_execution_failures_disable_dispatchers(
-    monkeypatch, caplog, reset_numba_state
-):
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reset_numba_state: None,
+) -> None:
     attempts = {"from_euler": 0, "to_euler": 0}
 
-    def fail(operation):
-        def dispatch(*args, **kwargs):
+    def fail(operation: str) -> Callable[..., Any]:
+        def dispatch(*args: Any, **kwargs: Any) -> NoReturn:
             attempts[operation] += 1
             raise RuntimeError("simulated Euler kernel compilation failure")
 

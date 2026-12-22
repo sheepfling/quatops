@@ -1,7 +1,12 @@
 """Cross-representation tests for the foundational quaternion API additions."""
 
+from __future__ import annotations
+
 import importlib
 import math
+from collections.abc import Iterable, Iterator
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -31,21 +36,21 @@ NUMPY_LAYOUTS = tuple(
 )
 
 
-def _last(module, component_first, value):
+def _last(module: ModuleType, component_first: bool, value: np.ndarray) -> np.ndarray:
     value = np.asarray(value)
     return np.moveaxis(value, 0, -1) if component_first else value
 
 
-def _first(module, component_first, value):
+def _first(module: ModuleType, component_first: bool, value: np.ndarray) -> np.ndarray:
     value = np.asarray(value)
     return np.moveaxis(value, -1, 0) if component_first else value
 
 
-def _scalar_q(api, rotvec):
+def _scalar_q(api: ModuleType, rotvec: Iterable[float]) -> Iterable[float]:
     return api.from_rotation_vector(rotvec)
 
 
-def test_scalar_and_typed_foundational_operations():
+def test_scalar_and_typed_foundational_operations() -> None:
     for path in SCALAR_APIS:
         api = importlib.import_module(path)
         q = api.from_rotation_vector((0.0, 0.0, math.pi / 2))
@@ -115,7 +120,7 @@ def test_scalar_and_typed_foundational_operations():
             api.dot((1e308, 0.0, 0.0, 0.0), (1e308, 0.0, 0.0, 0.0))
 
 
-def test_one_shot_iterators_work_across_scalar_surfaces():
+def test_one_shot_iterators_work_across_scalar_surfaces() -> None:
     raw = (1.0, 2.0, 3.0, 4.0)
     other = (2.0, -1.0, 0.5, 3.0)
     vector = (0.25, -0.5, 1.0)
@@ -125,7 +130,7 @@ def test_one_shot_iterators_work_across_scalar_surfaces():
         (0.0, 0.0, 1.0),
     )
 
-    def once(values):
+    def once(values: Iterable[Any]) -> Iterator[Any]:
         return iter(values)
 
     for path in SCALAR_APIS:
@@ -159,8 +164,10 @@ def test_one_shot_iterators_work_across_scalar_surfaces():
 
 @pytest.mark.parametrize(("convention", "order", "component_first"), NUMPY_LAYOUTS)
 def test_numpy_foundational_operations_broadcast_and_preserve_layout(
-    convention, order, component_first
-):
+    convention: str,
+    order: str,
+    component_first: bool,
+) -> None:
     suffix = ".components_first" if component_first else ""
     api = importlib.import_module(f"quatops.numpy.{convention}{suffix}.{order}")
     trailing = importlib.import_module(f"quatops.numpy.{convention}.{order}")
@@ -223,7 +230,7 @@ def test_numpy_foundational_operations_broadcast_and_preserve_layout(
     np.testing.assert_allclose(_last(api, component_first, result), expected, atol=1e-14)
 
 
-def test_numpy_rotation_matrix_batches_reject_invalid_matrices():
+def test_numpy_rotation_matrix_batches_reject_invalid_matrices() -> None:
     from quatops.numpy.hamilton import wxyz
 
     identity = np.eye(3)

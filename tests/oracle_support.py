@@ -1,6 +1,10 @@
 """Backend and layout helpers shared by independent-reference tests."""
 
+from __future__ import annotations
+
 from importlib import import_module
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import quaternion
@@ -67,7 +71,12 @@ def reference_coefficients(values: np.ndarray, is_jpl: bool) -> np.ndarray:
     return as_hamilton_coefficients(coefficients, is_jpl)
 
 
-def from_wxyz(module, values: np.ndarray, is_numpy: bool, component_first: bool):
+def from_wxyz(
+    module: ModuleType,
+    values: np.ndarray,
+    is_numpy: bool,
+    component_first: bool,
+) -> Any:
     coefficients = np.asarray(values, dtype=float)
     if not is_numpy:
         return module.from_wxyz(tuple(float(value) for value in coefficients))
@@ -76,7 +85,12 @@ def from_wxyz(module, values: np.ndarray, is_numpy: bool, component_first: bool)
     return module.from_wxyz(coefficients)
 
 
-def to_wxyz(module, value, is_numpy: bool, component_first: bool) -> np.ndarray:
+def to_wxyz(
+    module: ModuleType,
+    value: Any,
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray:
     coefficients = np.asarray(module.to_wxyz(value), dtype=float)
     if is_numpy and component_first:
         coefficients = np.moveaxis(coefficients, 0, -1)

@@ -5,9 +5,16 @@ tests/benchmarks/test_numpy_helper_candidates.py -m benchmark
 --benchmark-only --benchmark-group-by=group --benchmark-columns=median``.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from types import ModuleType
+from typing import Any
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from pytest_benchmark.fixture import BenchmarkFixture
 
 from quatops import _numpy
 from quatops.numpy.hamilton import xyzw as hamilton
@@ -44,18 +51,23 @@ _TARGET[:4] = (
 _BACKENDS = (("Hamilton", hamilton), ("JPL", jpl))
 
 
-def _without_numba(monkeypatch):
+def _without_numba(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_numpy, "_numba_rotation_kernel", lambda _name: None)
 
 
-def _fallback(monkeypatch, function):
+def _fallback(monkeypatch: pytest.MonkeyPatch, function: Callable[..., Any]) -> Any:
     with monkeypatch.context() as patch:
         _without_numba(patch)
         return function()
 
 
 @pytest.mark.parametrize(("convention", "backend"), _BACKENDS)
-def test_canonicalize_numba_matches_numpy(convention, backend, monkeypatch, benchmark):
+def test_canonicalize_numba_matches_numpy(
+    convention: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     values = _VALUES[convention]
     function = lambda: backend.canonicalize(values)
     expected = _fallback(monkeypatch, function)
@@ -67,8 +79,11 @@ def test_canonicalize_numba_matches_numpy(convention, backend, monkeypatch, benc
 
 @pytest.mark.parametrize(("convention", "backend"), _BACKENDS)
 def test_canonicalize_numpy_fallback_matches_numba(
-    convention, backend, monkeypatch, benchmark
-):
+    convention: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     values = _VALUES[convention]
     function = lambda: backend.canonicalize(values)
     expected = function()
@@ -80,7 +95,12 @@ def test_canonicalize_numpy_fallback_matches_numba(
 
 
 @pytest.mark.parametrize(("convention", "backend"), _BACKENDS)
-def test_commutator_numba_matches_numpy(convention, backend, monkeypatch, benchmark):
+def test_commutator_numba_matches_numpy(
+    convention: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     lhs, rhs = _VALUES[convention], _OTHER[convention]
     function = lambda: backend.commutator(lhs, rhs)
     expected = _fallback(monkeypatch, function)
@@ -92,8 +112,11 @@ def test_commutator_numba_matches_numpy(convention, backend, monkeypatch, benchm
 
 @pytest.mark.parametrize(("convention", "backend"), _BACKENDS)
 def test_commutator_numpy_fallback_matches_numba(
-    convention, backend, monkeypatch, benchmark
-):
+    convention: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     lhs, rhs = _VALUES[convention], _OTHER[convention]
     function = lambda: backend.commutator(lhs, rhs)
     expected = function()
@@ -106,8 +129,11 @@ def test_commutator_numpy_fallback_matches_numba(
 
 @pytest.mark.parametrize(("convention", "backend"), _BACKENDS)
 def test_from_two_vectors_numba_matches_numpy(
-    convention, backend, monkeypatch, benchmark
-):
+    convention: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     function = lambda: backend.from_two_vectors(_SOURCE, _TARGET)
     expected = _fallback(monkeypatch, function)
     actual = function()
@@ -118,8 +144,11 @@ def test_from_two_vectors_numba_matches_numpy(
 
 @pytest.mark.parametrize(("convention", "backend"), _BACKENDS)
 def test_from_two_vectors_numpy_fallback_matches_numba(
-    convention, backend, monkeypatch, benchmark
-):
+    convention: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     function = lambda: backend.from_two_vectors(_SOURCE, _TARGET)
     expected = function()
     _without_numba(monkeypatch)

@@ -1,6 +1,9 @@
 """Behavior and numerical conventions for the prioritized quaternion APIs."""
 
+from __future__ import annotations
+
 import math
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -22,7 +25,7 @@ ARRAYS = (hw, hx, jw, jx)
 
 
 @pytest.mark.parametrize("backend", SCALARS + ARRAYS)
-def test_powers_roots_and_zero_rules(backend):
+def test_powers_roots_and_zero_rules(backend: ModuleType) -> None:
     q = backend.from_wxyz((1.0, 0.2, -0.3, 0.4))
     squared = backend.power(q, 2)
     if backend in TYPED:
@@ -50,7 +53,7 @@ def test_powers_roots_and_zero_rules(backend):
 
 
 @pytest.mark.parametrize("backend", SCALARS + ARRAYS)
-def test_hyperbolic_functions_and_identities(backend):
+def test_hyperbolic_functions_and_identities(backend: ModuleType) -> None:
     q = backend.from_wxyz((0.3, 0.2, -0.4, 0.1))
     w, x, y, z = backend.to_wxyz(q)
     radius = math.hypot(x, y, z)
@@ -66,7 +69,9 @@ def test_hyperbolic_functions_and_identities(backend):
 
 
 @pytest.mark.parametrize("backend", SCALARS + ARRAYS)
-def test_slerp_uses_shortest_path_and_supports_extrapolation(backend):
+def test_slerp_uses_shortest_path_and_supports_extrapolation(
+    backend: ModuleType,
+) -> None:
     q0 = backend.from_rotation_vector((0, 0, 0))
     q1 = backend.from_rotation_vector((0, 0, math.pi / 2))
     half = backend.slerp(q0, q1, 0.5)
@@ -89,15 +94,17 @@ def test_slerp_uses_shortest_path_and_supports_extrapolation(backend):
 
 
 @pytest.mark.parametrize("backend", SCALARS + ARRAYS)
-def test_so3_jacobians_invert_each_other_and_are_stable_at_zero(backend):
-    for vector in ((0, 0, 0), (1e-10, -2e-10, 3e-10), (.2, -.4, .7)):
-        left = np.asarray(backend.so3_left_jacobian(vector))
-        right = np.asarray(backend.so3_right_jacobian(vector))
-        inverse = np.asarray(backend.so3_left_jacobian_inverse(vector))
-        inverse_right = np.asarray(backend.so3_right_jacobian_inverse(vector))
+def test_so3_jacobians_invert_each_other_and_are_stable_at_zero(
+    backend: ModuleType,
+) -> None:
+    for sample in ((0, 0, 0), (1e-10, -2e-10, 3e-10), (.2, -.4, .7)):
+        left = np.asarray(backend.so3_left_jacobian(sample))
+        right = np.asarray(backend.so3_right_jacobian(sample))
+        inverse = np.asarray(backend.so3_left_jacobian_inverse(sample))
+        inverse_right = np.asarray(backend.so3_right_jacobian_inverse(sample))
         np.testing.assert_allclose(left @ inverse, np.eye(3), atol=2e-14)
         np.testing.assert_allclose(right @ inverse_right, np.eye(3), atol=2e-14)
-        np.testing.assert_allclose(right, backend.so3_left_jacobian(tuple(-x for x in vector)), atol=2e-14)
+        np.testing.assert_allclose(right, backend.so3_left_jacobian(tuple(-x for x in sample)), atol=2e-14)
     vector = np.asarray((.2, -.4, .7))
     theta = np.linalg.norm(vector)
     x, y, z = vector
@@ -110,7 +117,7 @@ def test_so3_jacobians_invert_each_other_and_are_stable_at_zero(backend):
 
 
 @pytest.mark.parametrize("backend", SCALARS + ARRAYS)
-def test_angular_velocity_integration_respects_frame(backend):
+def test_angular_velocity_integration_respects_frame(backend: ModuleType) -> None:
     half = math.sqrt(.5)
     attitude = backend.from_wxyz((half, 0, 0, half))
     omega = (math.pi / 2, 0, 0)
@@ -128,14 +135,16 @@ def test_angular_velocity_integration_respects_frame(backend):
 
 
 @pytest.mark.parametrize("backend", SCALARS + ARRAYS)
-def test_skew_matrix_has_the_cross_product_orientation(backend):
+def test_skew_matrix_has_the_cross_product_orientation(backend: ModuleType) -> None:
     vector = (1.0, -2.0, 3.0)
     expected = np.array(((0.0, -3.0, -2.0), (3.0, 0.0, -1.0), (2.0, 1.0, 0.0)))
     np.testing.assert_array_equal(backend.skew_matrix(vector), expected)
 
 
 @pytest.mark.parametrize("backend", ARRAYS)
-def test_numpy_integer_power_checks_overflow_without_changing_numpy_policy(backend):
+def test_numpy_integer_power_checks_overflow_without_changing_numpy_policy(
+    backend: ModuleType,
+) -> None:
     previous = np.seterr(over="raise", invalid="raise")
     try:
         with pytest.raises(OverflowError):
@@ -146,7 +155,7 @@ def test_numpy_integer_power_checks_overflow_without_changing_numpy_policy(backe
         np.seterr(**previous)
 
 
-def test_numpy_batching_for_interpolation_jacobians_and_integration():
+def test_numpy_batching_for_interpolation_jacobians_and_integration() -> None:
     q0 = np.array(((1., 0, 0, 0), (1., 0, 0, 0)))
     q1 = np.array(((1., 0, 0, 0), (math.sqrt(.5), 0, 0, math.sqrt(.5))))
     vectors = np.array(((0., 0, 0), (0., 0, math.pi / 2)))
