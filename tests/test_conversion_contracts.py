@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from importlib import import_module
 from math import cos, pi, sin, sqrt
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -43,7 +46,7 @@ CANONICAL = (
 )
 
 
-def variants(op, numpy):
+def variants(op: str, numpy: bool) -> Iterator[str]:
     yield from ("nonfinite", "malformed")
     if numpy:
         yield from ("batch", "empty", "invalid_batch", "invalid_dtype")
@@ -84,7 +87,7 @@ PARAMETERS = [
 ]
 
 
-def stored(module, h):
+def stored(module: str, h: tuple[float, ...]) -> tuple[float, float, float, float]:
     """Encode a Hamilton wxyz fixture without using the conversion under test."""
     w, x, y, z = h
     if "jpl" in module:
@@ -93,7 +96,7 @@ def stored(module, h):
     return (x, y, z, w) if last else (w, x, y, z)
 
 
-def example(module, op, variant):
+def example(module: str, op: str, variant: str) -> tuple[tuple[Any, ...], Any]:
     """Return positional inputs and expected outputs for one sample."""
     if op in STORAGE:
         h = (
@@ -164,18 +167,25 @@ def example(module, op, variant):
     return ((sigma,), unit) if op == "from_mrp" else ((scaled,), sigma)
 
 
-def check_batch(api, op, args, expected, empty):
+def check_batch(
+    api: ModuleType,
+    op: str,
+    args: tuple[Any, ...],
+    expected: Any,
+    empty: bool,
+) -> bool | pytest.ExceptionInfo[Exception]:
     """Vary one batch dimension and broadcast the other with read-only inputs."""
     second, reference = example(api.__name__, op, "identity")
     shape = (2, 0 if empty else 5)
 
-    def batch(left, right):
+    def batch(left: Any, right: Any) -> np.ndarray:
         value = np.stack([left, right]).astype(float)
         expanded = np.broadcast_to(value[:, None], shape + value.shape[1:])
         if ".components_first." in api.__name__:
             return np.moveaxis(expanded, (0, 1), (-2, -1))
         return expanded
 
+    output: tuple[np.ndarray, ...] | np.ndarray
     inputs = [batch(a, b) for a, b in zip(args, second)]
     if op == "swing_twist":
         output = tuple(batch(a, b) for a, b in zip(expected, reference))
@@ -184,7 +194,15 @@ def check_batch(api, op, args, expected, empty):
     return assert_result(api, op, getattr(api, op)(*inputs), output, shape)
 
 
-def assert_result(api, op, result, expected, shape=(), lock=False, atol=2e-13):
+def assert_result(
+    api: ModuleType,
+    op: str,
+    result: Any,
+    expected: Any,
+    shape: tuple[int, ...] = (),
+    lock: bool = False,
+    atol: float = 2e-13,
+) -> bool:
     numpy = api.__name__ in NUMPY_MODULES
     if op == "to_euler_with_status":
         mask = np.asarray(result.gimbal_lock)
@@ -231,7 +249,11 @@ def assert_result(api, op, result, expected, shape=(), lock=False, atol=2e-13):
     return True
 
 
-def check(api, op, variant):
+def check(
+    api: ModuleType,
+    op: str,
+    variant: str,
+) -> bool | pytest.ExceptionInfo[Exception] | list[Any]:
     fn = getattr(api, op)
     args, expected = example(api.__name__, op, variant)
     x = np.array(args[0], dtype=float)
@@ -265,14 +287,14 @@ def check(api, op, variant):
             x.fill(0)
         return pytest.raises(ValueError, fn, x, *args[1:])
     if variant in ("bad_tolerance", "bad_gimbal", "mixed_case"):
-        options = {
+        invalid_options: dict[str, list[dict[str, Any]]] = {
             "bad_tolerance": [{"atol": t} for t in (-1.0, 1.0)],
             "bad_gimbal": [{"gimbal_tolerance": t} for t in (-1.0, pi / 2)],
             "mixed_case": [{"sequence": "xYz"}],
         }
         return [
             pytest.raises(ValueError, fn, *args, **kwargs)
-            for kwargs in options[variant]
+            for kwargs in invalid_options[variant]
         ]
     if variant == "tolerance":
         x[2, 2] += 2e-5

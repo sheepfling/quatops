@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from importlib import import_module
 from importlib.util import find_spec
+from typing import Any
 
 import numpy as np
 import pytest
@@ -12,16 +14,17 @@ from quatops import _numpy
 from tests.contract_layout import native
 
 
-def workload(module, op, n, variant):
+def workload(module: str, op: str, n: int, variant: str) -> Callable[[], Any]:
     """Build packed sample rows before installing any dispatcher observers."""
 
-    def rows(value, kind="q"):
+    def rows(value: Any, kind: str = "q") -> np.ndarray:
         return native(module, np.tile(value, (n,) + (1,) * np.ndim(value)), kind)
 
     q = rows([0.8, 0.4, 0.4, 0.2])
     p = rows([0.5, 0.5, -0.5, 0.5])
     v = rows([0.2, 0.3, -0.1], "v")
     fn = getattr(import_module(module), op)
+    args: tuple[Any, ...]
     if op.startswith("random_"):
         return lambda: fn(size=n, rng=np.random.default_rng(175))
     if op in ("from_wxyz", "from_hamilton", "from_xyzw"):
@@ -91,19 +94,23 @@ def workload(module, op, n, variant):
     return lambda: fn(*args)
 
 
-def observe(patch, mode):
+def observe(patch: pytest.MonkeyPatch, mode: str) -> tuple[list[str], list[str]]:
     """Track actual kernel calls and successful compiled returns."""
     called = []
     completed = []
 
-    def monitor(name, resolve, *args):
+    def monitor(
+        name: str,
+        resolve: Callable[..., Any],
+        *args: Any,
+    ) -> Callable[..., Any] | None:
         if mode == "absent":
             return None
         kernel = resolve(*args)
         if kernel is None:
             return None
 
-        def run(*values, **kwargs):
+        def run(*values: Any, **kwargs: Any) -> Any:
             called.append(name)
             if mode == "failure":
                 raise RuntimeError("injected execution failure")
@@ -129,7 +136,7 @@ def observe(patch, mode):
     return called, completed
 
 
-def dispatch_parameters():
+def dispatch_parameters() -> Iterator[object]:
     from scripts import REGISTRY
     from scripts.behavior_contracts import cases
     from scripts.core_catalog import load_catalog
@@ -139,7 +146,7 @@ def dispatch_parameters():
             yield pytest.param(case, id=case["module"] + "-" + case["requirement"])
 
 
-def compare(actual, expected):
+def compare(actual: Any, expected: Any) -> None:
     if isinstance(expected, tuple):
         assert type(actual) is type(expected)
         assert len(actual) == len(expected)
@@ -150,7 +157,7 @@ def compare(actual, expected):
     np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-13)
 
 
-def isolate_failure(patch):
+def isolate_failure(patch: pytest.MonkeyPatch) -> None:
     # Failures evict cached dispatchers. Keep those mutations local to this test.
     from quatops import _numpy_numba_kernels as kernels
 

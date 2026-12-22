@@ -1,5 +1,7 @@
 """Regression tests for extreme NumPy input magnitudes and error handling."""
 
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -9,7 +11,7 @@ from quatops.numpy.hamilton import wxyz as qnp
 
 
 class NumpyExtremeTests:
-    def test_scaled_norm_handles_subnormals_zero_and_overflow(self):
+    def test_scaled_norm_handles_subnormals_zero_and_overflow(self) -> None:
         tiny = np.nextafter(0.0, 1.0)
         with np.errstate(all="raise"):
             assert qnp.norm([tiny] * 4) == 2 * tiny
@@ -20,7 +22,7 @@ class NumpyExtremeTests:
             with pytest.raises(OverflowError):
                 qnp.norm([1e308] * 4)
 
-    def test_inverse_handles_extreme_scales(self):
+    def test_inverse_handles_extreme_scales(self) -> None:
         tiny = np.nextafter(0.0, 1.0)
         with np.errstate(all="raise"):
             for scale in (1e-308, 1e308):
@@ -31,7 +33,7 @@ class NumpyExtremeTests:
             with pytest.raises(OverflowError):
                 qnp.inverse([tiny, 0, 0, 0])
 
-    def test_rotation_handles_extreme_vector_and_quaternion_scale(self):
+    def test_rotation_handles_extreme_vector_and_quaternion_scale(self) -> None:
         tiny = np.nextafter(0.0, 1.0)
         with np.errstate(all="raise"):
             for scale in (tiny, 1e-300, 1e300):

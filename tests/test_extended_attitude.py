@@ -1,8 +1,13 @@
 """Cross-representation coverage for the extended quaternion and attitude APIs."""
 
+from __future__ import annotations
+
 import importlib
 import itertools
 import math
+from collections.abc import Iterable
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -39,11 +44,11 @@ EULER_SEQUENCES = (
 )
 
 
-def _tuple(value):
+def _tuple(value: Iterable[float]) -> tuple[float, ...]:
     return tuple(value)
 
 
-def _array(value):
+def _array(value: Any) -> np.ndarray:
     """Convert immutable NamedTuple/dataclass API results to numeric arrays."""
     if isinstance(value, np.ndarray):
         return value
@@ -52,24 +57,24 @@ def _array(value):
     return np.asarray(tuple(value), dtype=np.float64)
 
 
-def _module(path):
+def _module(path: str) -> ModuleType:
     return importlib.import_module(path)
 
 
-def _component_first(path):
+def _component_first(path: str) -> bool:
     return ".components_first." in path
 
 
-def _to_first(value):
+def _to_first(value: Any) -> np.ndarray:
     return np.moveaxis(np.asarray(value), -1, 0)
 
 
-def _to_last(value):
+def _to_last(value: Any) -> np.ndarray:
     return np.moveaxis(np.asarray(value), 0, -1)
 
 
 @pytest.mark.parametrize("path", SCALAR_APIS)
-def test_extended_algebra_functions_and_extraction(path):
+def test_extended_algebra_functions_and_extraction(path: str) -> None:
     api = _module(path)
     q = api.from_wxyz((0.35, 0.12, -0.08, 0.17))
     exponent = api.from_wxyz((0.07, -0.2, 0.11, 0.03))
@@ -116,7 +121,7 @@ def test_extended_algebra_functions_and_extraction(path):
 
 @pytest.mark.parametrize("path", SCALAR_APIS)
 @pytest.mark.parametrize("sequence", EULER_SEQUENCES)
-def test_euler_conversions_match_scipy(path, sequence):
+def test_euler_conversions_match_scipy(path: str, sequence: str) -> None:
     api = _module(path)
     angles = np.array((0.43, -0.61, 0.27))
     expected = Rotation.from_euler(sequence, angles)
@@ -139,7 +144,7 @@ def test_euler_conversions_match_scipy(path, sequence):
 
 
 @pytest.mark.parametrize("path", SCALAR_APIS)
-def test_rotation_manifold_operations_and_factorizations(path):
+def test_rotation_manifold_operations_and_factorizations(path: str) -> None:
     api = _module(path)
     is_jpl = ".jpl" in path
     q = api.from_rotation_vector((0.31, -0.22, 0.47))
@@ -202,7 +207,7 @@ def test_rotation_manifold_operations_and_factorizations(path):
 
 
 @pytest.mark.parametrize("path", SCALAR_APIS)
-def test_euler_mrp_homogeneous_and_adjoint_conversions(path):
+def test_euler_mrp_homogeneous_and_adjoint_conversions(path: str) -> None:
     api = _module(path)
     rotation = Rotation.from_rotvec((0.35, -0.21, 0.16))
     q = api.from_rotation_vector(rotation.as_rotvec())
@@ -229,7 +234,7 @@ def test_euler_mrp_homogeneous_and_adjoint_conversions(path):
 
 
 @pytest.mark.parametrize("path", SCALAR_APIS)
-def test_markley_intrinsic_covariance_and_wahba_reference(path):
+def test_markley_intrinsic_covariance_and_wahba_reference(path: str) -> None:
     api = _module(path)
     rng = np.random.default_rng(1117)
     center = Rotation.from_rotvec((0.3, -0.2, 0.1))
@@ -291,7 +296,7 @@ def test_markley_intrinsic_covariance_and_wahba_reference(path):
 
 
 @pytest.mark.parametrize("path", SCALAR_APIS)
-def test_random_attitudes_are_deterministic_and_uniform_on_s3(path):
+def test_random_attitudes_are_deterministic_and_uniform_on_s3(path: str) -> None:
     api = _module(path)
     first_rng, second_rng = np.random.default_rng(42), np.random.default_rng(42)
     first = api.random_quaternion(first_rng)
@@ -307,7 +312,7 @@ def test_random_attitudes_are_deterministic_and_uniform_on_s3(path):
 
 
 @pytest.mark.parametrize("path", NUMPY_APIS)
-def test_numpy_extended_batch_apis_across_all_layouts(path):
+def test_numpy_extended_batch_apis_across_all_layouts(path: str) -> None:
     api = _module(path)
     first = _component_first(path)
 
@@ -377,7 +382,7 @@ def test_numpy_extended_batch_apis_across_all_layouts(path):
 
 
 @pytest.mark.parametrize("path", NUMPY_APIS)
-def test_numpy_mixed_component_width_operations_broadcast(path):
+def test_numpy_mixed_component_width_operations_broadcast(path: str) -> None:
     api = _module(path)
     first = _component_first(path)
     trailing = _module(path.replace(".components_first", ""))
@@ -410,7 +415,9 @@ def test_numpy_mixed_component_width_operations_broadcast(path):
     f"quatops.numpy.{convention}.{order}"
     for convention in ("hamilton", "jpl") for order in ("wxyz", "xyzw")
 ))
-def test_component_first_advanced_outputs_match_trailing_layout(trailing_path):
+def test_component_first_advanced_outputs_match_trailing_layout(
+    trailing_path: str,
+) -> None:
     trailing = _module(trailing_path)
     leading = _module(trailing_path.replace(
         ".wxyz", ".components_first.wxyz").replace(".xyzw", ".components_first.xyzw"
@@ -419,7 +426,7 @@ def test_component_first_advanced_outputs_match_trailing_layout(trailing_path):
     rates_last = np.broadcast_to(np.array((0.1, -0.05, 0.2)), (2, 3, 3)).copy()
     times = np.array((0.0, 0.1, 0.2))
 
-    pairs = (
+    pairs: tuple[tuple[str, tuple[np.ndarray, ...], dict[str, str]], ...] = (
         ("to_euler", (q_last,), {"sequence": "zyx"}),
         ("to_mrp", (q_last,), {}),
         ("to_homogeneous_matrix", (q_last,), {}),

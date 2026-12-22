@@ -1,8 +1,11 @@
 """Component-first NumPy adapters preserve the trailing-axis kernel behavior."""
 
+from __future__ import annotations
+
 import importlib
 import inspect
 import math
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -15,20 +18,24 @@ BACKENDS = (
 )
 
 
-def _to_component_first(array):
+def _to_component_first(array: np.ndarray) -> np.ndarray:
     return np.moveaxis(array, -1, 0)
 
 
-def _to_component_last(array):
+def _to_component_last(array: np.ndarray) -> np.ndarray:
     return np.moveaxis(array, 0, -1)
 
 
-def _module(convention, order, leading):
+def _module(convention: str, order: str, leading: bool) -> ModuleType:
     suffix = ".components_first" if leading else ""
     return importlib.import_module(f"quatops.numpy.{convention}{suffix}.{order}")
 
 
-def _physical_coefficients(values, convention, order):
+def _physical_coefficients(
+    values: np.ndarray,
+    convention: str,
+    order: str,
+) -> np.ndarray:
     array = np.asarray(values, dtype=np.float64).copy()
     if convention == "jpl":
         array[..., 1:] *= -1.0
@@ -38,7 +45,10 @@ def _physical_coefficients(values, convention, order):
 
 
 @pytest.mark.parametrize(("convention", "order"), BACKENDS)
-def test_component_first_unary_operations_match_trailing_modules(convention, order):
+def test_component_first_unary_operations_match_trailing_modules(
+    convention: str,
+    order: str,
+) -> None:
     trailing = _module(convention, order, False)
     leading = _module(convention, order, True)
     hamilton = np.array((((1.0, 0.2, -0.3, 0.4),),
@@ -76,7 +86,10 @@ def test_component_first_unary_operations_match_trailing_modules(convention, ord
 
 
 @pytest.mark.parametrize(("convention", "order"), BACKENDS)
-def test_component_first_broadcasting_and_vector_outputs(convention, order):
+def test_component_first_broadcasting_and_vector_outputs(
+    convention: str,
+    order: str,
+) -> None:
     trailing = _module(convention, order, False)
     leading = _module(convention, order, True)
     left_last = _physical_coefficients(
@@ -108,7 +121,10 @@ def test_component_first_broadcasting_and_vector_outputs(convention, order):
 
 
 @pytest.mark.parametrize(("convention", "order"), BACKENDS)
-def test_component_first_constructors_jacobians_and_integration(convention, order):
+def test_component_first_constructors_jacobians_and_integration(
+    convention: str,
+    order: str,
+) -> None:
     trailing = _module(convention, order, False)
     leading = _module(convention, order, True)
     rotation_vectors_last = np.array((((0., 0., 0.),), ((0., 0., math.pi / 2),)))
@@ -148,7 +164,10 @@ def test_component_first_constructors_jacobians_and_integration(convention, orde
 
 
 @pytest.mark.parametrize(("convention", "order"), BACKENDS)
-def test_component_first_interpolation_matrices_and_vector_kernels(convention, order):
+def test_component_first_interpolation_matrices_and_vector_kernels(
+    convention: str,
+    order: str,
+) -> None:
     trailing = _module(convention, order, False)
     leading = _module(convention, order, True)
     q0_last = _physical_coefficients(
@@ -204,7 +223,7 @@ def test_component_first_interpolation_matrices_and_vector_kernels(convention, o
 
 
 @pytest.mark.parametrize("order", ("wxyz", "xyzw"))
-def test_component_first_jpl_hamilton_conversion(order):
+def test_component_first_jpl_hamilton_conversion(order: str) -> None:
     jpl = _module("jpl", order, False)
     leading_jpl = _module("jpl", order, True)
     q_hamilton_last = np.array((((1., .2, -.3, .4),), ((.7, -.1, .5, .2),)))
@@ -219,7 +238,10 @@ def test_component_first_jpl_hamilton_conversion(order):
 
 
 @pytest.mark.parametrize(("convention", "order"), BACKENDS)
-def test_component_first_empty_batches_validation_and_signatures(convention, order):
+def test_component_first_empty_batches_validation_and_signatures(
+    convention: str,
+    order: str,
+) -> None:
     trailing = _module(convention, order, False)
     leading = _module(convention, order, True)
     empty_q = np.empty((4, 0, 2))
@@ -254,7 +276,7 @@ def test_component_first_empty_batches_validation_and_signatures(convention, ord
         leading.normalize(np.zeros(4))
 
 
-def test_component_first_aliases_are_direct_exports():
+def test_component_first_aliases_are_direct_exports() -> None:
     for convention, order in BACKENDS:
         alias = importlib.import_module(f"quatops.{convention}.numpy_{order}_components_first")
         backend = _module(convention, order, True)
@@ -264,7 +286,10 @@ def test_component_first_aliases_are_direct_exports():
 
 
 @pytest.mark.parametrize(("convention", "order"), BACKENDS)
-def test_square_component_first_input_uses_axis_zero(convention, order):
+def test_square_component_first_input_uses_axis_zero(
+    convention: str,
+    order: str,
+) -> None:
     trailing = _module(convention, order, False)
     leading = _module(convention, order, True)
     # The same 4x4 storage is a batch of four component-first quaternions in

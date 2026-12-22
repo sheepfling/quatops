@@ -7,10 +7,16 @@ benefit over the former per-row mapping paths; simple NumPy formulas provide a
 baseline for the core coefficient operations.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
 import numpy as np
 import pytest
 import quaternion
 from numpy.testing import assert_allclose
+from pytest_benchmark.fixture import BenchmarkFixture
 
 from quatops import _numpy
 from quatops.hamilton import scalar as hamilton_scalar
@@ -48,7 +54,7 @@ TIMES = np.broadcast_to(
 )
 
 
-def _scalar_interpolation(function):
+def _scalar_interpolation(function: Callable[..., Any]) -> np.ndarray:
     values = np.asarray(
         [
             function(tuple(first), tuple(second), INTERPOLATION_AMOUNT)
@@ -58,20 +64,20 @@ def _scalar_interpolation(function):
     return xyzw.from_wxyz(values)
 
 
-def _scalar_mrp_construction():
+def _scalar_mrp_construction() -> np.ndarray:
     values = np.asarray(
         [hamilton_scalar.from_mrp(tuple(sigma)) for sigma in MRPS]
     )
     return xyzw.from_wxyz(values)
 
 
-def _scalar_mrp_extraction():
+def _scalar_mrp_extraction() -> np.ndarray:
     return np.asarray(
         [hamilton_scalar.to_mrp(tuple(value)) for value in QUATERNIONS_WXYZ]
     )
 
 
-def _scalar_integration():
+def _scalar_integration() -> np.ndarray:
     values = np.asarray(
         [
             hamilton_scalar.integrate_angular_velocity_samples(
@@ -85,20 +91,20 @@ def _scalar_integration():
     return xyzw.from_wxyz(values)
 
 
-def _numpy_normalize():
+def _numpy_normalize() -> np.ndarray:
     return QUATERNIONS / np.linalg.norm(QUATERNIONS, axis=-1, keepdims=True)
 
 
-def _numpy_inverse():
+def _numpy_inverse() -> np.ndarray:
     conjugate = QUATERNIONS * np.array((-1.0, -1.0, -1.0, 1.0))
     return conjugate / np.sum(QUATERNIONS * QUATERNIONS, axis=-1, keepdims=True)
 
 
-def _numpy_dot():
+def _numpy_dot() -> np.ndarray:
     return np.einsum("...i,...i->...", QUATERNIONS, OTHER_QUATERNIONS)
 
 
-def _numpy_quaternion_norm_checked():
+def _numpy_quaternion_norm_checked() -> np.ndarray:
     coefficients = quaternion.as_float_array(QUATERNIONS_NUMPY_QUATERNION)
     if not np.all(np.isfinite(coefficients)):
         raise ValueError("quaternion inputs must be finite")
@@ -108,13 +114,13 @@ def _numpy_quaternion_norm_checked():
     return result
 
 
-def _numpy_quaternion_normalize():
+def _numpy_quaternion_normalize() -> np.ndarray:
     return quaternion.as_float_array(
         QUATERNIONS_NUMPY_QUATERNION / np.abs(QUATERNIONS_NUMPY_QUATERNION)
     )[:, (1, 2, 3, 0)]
 
 
-def _numpy_quaternion_normalize_checked():
+def _numpy_quaternion_normalize_checked() -> np.ndarray:
     input_coefficients = quaternion.as_float_array(QUATERNIONS_NUMPY_QUATERNION)
     if not np.all(np.isfinite(input_coefficients)):
         raise ValueError("quaternion inputs must be finite")
@@ -127,13 +133,13 @@ def _numpy_quaternion_normalize_checked():
     return output_coefficients[:, (1, 2, 3, 0)]
 
 
-def _numpy_quaternion_inverse():
+def _numpy_quaternion_inverse() -> np.ndarray:
     return quaternion.as_float_array(1.0 / QUATERNIONS_NUMPY_QUATERNION)[
         :, (1, 2, 3, 0)
     ]
 
 
-def _numpy_quaternion_inverse_checked():
+def _numpy_quaternion_inverse_checked() -> np.ndarray:
     input_coefficients = quaternion.as_float_array(QUATERNIONS_NUMPY_QUATERNION)
     if not np.all(np.isfinite(input_coefficients)):
         raise ValueError("quaternion inputs must be finite")
@@ -144,14 +150,14 @@ def _numpy_quaternion_inverse_checked():
     return output_coefficients[:, (1, 2, 3, 0)]
 
 
-def _numpy_quaternion_dot():
+def _numpy_quaternion_dot() -> np.ndarray:
     products = np.conjugate(QUATERNIONS_NUMPY_QUATERNION) * (
         OTHER_QUATERNIONS_NUMPY_QUATERNION
     )
     return quaternion.as_float_array(products)[:, 0]
 
 
-def _numpy_quaternion_dot_checked():
+def _numpy_quaternion_dot_checked() -> np.ndarray:
     left = quaternion.as_float_array(QUATERNIONS_NUMPY_QUATERNION)
     right = quaternion.as_float_array(OTHER_QUATERNIONS_NUMPY_QUATERNION)
     if not np.all(np.isfinite(left)) or not np.all(np.isfinite(right)):
@@ -165,7 +171,7 @@ def _numpy_quaternion_dot_checked():
     return coefficients[:, 0]
 
 
-def test_numpy_nlerp_compiled_vs_scalar(benchmark):
+def test_numpy_nlerp_compiled_vs_scalar(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy NLERP (10k)"
     expected = _scalar_interpolation(hamilton_scalar.nlerp)
     actual = xyzw.nlerp(
@@ -175,12 +181,12 @@ def test_numpy_nlerp_compiled_vs_scalar(benchmark):
     benchmark(xyzw.nlerp, QUATERNIONS, OTHER_QUATERNIONS, INTERPOLATION_AMOUNT)
 
 
-def test_numpy_nlerp_scalar_loop(benchmark):
+def test_numpy_nlerp_scalar_loop(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy NLERP (10k)"
     benchmark(_scalar_interpolation, hamilton_scalar.nlerp)
 
 
-def test_numpy_slerp_compiled_vs_numpy_fallback(benchmark):
+def test_numpy_slerp_compiled_vs_numpy_fallback(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy SLERP (10k)"
     expected = _numpy._slerp(
         QUATERNIONS, OTHER_QUATERNIONS, INTERPOLATION_AMOUNT, True, True
@@ -192,7 +198,7 @@ def test_numpy_slerp_compiled_vs_numpy_fallback(benchmark):
     benchmark(xyzw.slerp, QUATERNIONS, OTHER_QUATERNIONS, INTERPOLATION_AMOUNT)
 
 
-def test_numpy_slerp_numpy_fallback(benchmark):
+def test_numpy_slerp_numpy_fallback(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy SLERP (10k)"
     benchmark(
         _numpy._slerp,
@@ -204,50 +210,50 @@ def test_numpy_slerp_numpy_fallback(benchmark):
     )
 
 
-def test_numpy_from_mrp_compiled_vs_scalar(benchmark):
+def test_numpy_from_mrp_compiled_vs_scalar(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from MRP (10k)"
     expected = _scalar_mrp_construction()
     assert_allclose(xyzw.from_mrp(MRPS), expected, rtol=2e-14, atol=2e-14)
     benchmark(xyzw.from_mrp, MRPS)
 
 
-def test_numpy_from_mrp_scalar_loop(benchmark):
+def test_numpy_from_mrp_scalar_loop(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from MRP (10k)"
     benchmark(_scalar_mrp_construction)
 
 
-def test_numpy_to_mrp_compiled_vs_scalar(benchmark):
+def test_numpy_to_mrp_compiled_vs_scalar(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to MRP (10k)"
     expected = _scalar_mrp_extraction()
     assert_allclose(xyzw.to_mrp(QUATERNIONS), expected, rtol=2e-14, atol=2e-14)
     benchmark(xyzw.to_mrp, QUATERNIONS)
 
 
-def test_numpy_to_mrp_scalar_loop(benchmark):
+def test_numpy_to_mrp_scalar_loop(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to MRP (10k)"
     benchmark(_scalar_mrp_extraction)
 
 
-def test_numpy_norm_compiled(benchmark):
+def test_numpy_norm_compiled(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy norm (10k)"
     expected = np.linalg.norm(QUATERNIONS, axis=-1)
     assert_allclose(xyzw.norm(QUATERNIONS), expected, rtol=2e-14, atol=2e-14)
     benchmark(xyzw.norm, QUATERNIONS)
 
 
-def test_numpy_norm_numpy(benchmark):
+def test_numpy_norm_numpy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy norm (10k)"
     benchmark(np.linalg.norm, QUATERNIONS, axis=-1)
 
 
-def test_numpy_norm_numpy_quaternion(benchmark):
+def test_numpy_norm_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy norm (10k)"
     expected = np.linalg.norm(QUATERNIONS, axis=-1)
     assert_allclose(np.abs(QUATERNIONS_NUMPY_QUATERNION), expected)
     benchmark(np.abs, QUATERNIONS_NUMPY_QUATERNION)
 
 
-def test_numpy_norm_numpy_quaternion_checked(benchmark):
+def test_numpy_norm_numpy_quaternion_checked(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy norm (10k)"
     assert_allclose(
         _numpy_quaternion_norm_checked(), np.linalg.norm(QUATERNIONS, axis=-1)
@@ -255,79 +261,79 @@ def test_numpy_norm_numpy_quaternion_checked(benchmark):
     benchmark(_numpy_quaternion_norm_checked)
 
 
-def test_numpy_normalize_compiled(benchmark):
+def test_numpy_normalize_compiled(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy normalize (10k)"
     expected = _numpy_normalize()
     assert_allclose(xyzw.normalize(QUATERNIONS), expected, rtol=2e-14, atol=2e-14)
     benchmark(xyzw.normalize, QUATERNIONS)
 
 
-def test_numpy_normalize_numpy(benchmark):
+def test_numpy_normalize_numpy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy normalize (10k)"
     benchmark(_numpy_normalize)
 
 
-def test_numpy_normalize_numpy_quaternion(benchmark):
+def test_numpy_normalize_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy normalize (10k)"
     assert_allclose(_numpy_quaternion_normalize(), _numpy_normalize())
     benchmark(_numpy_quaternion_normalize)
 
 
-def test_numpy_normalize_numpy_quaternion_checked(benchmark):
+def test_numpy_normalize_numpy_quaternion_checked(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy normalize (10k)"
     assert_allclose(_numpy_quaternion_normalize_checked(), _numpy_normalize())
     benchmark(_numpy_quaternion_normalize_checked)
 
 
-def test_numpy_inverse_compiled(benchmark):
+def test_numpy_inverse_compiled(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy inverse (10k)"
     expected = _numpy_inverse()
     assert_allclose(xyzw.inverse(QUATERNIONS), expected, rtol=2e-14, atol=2e-14)
     benchmark(xyzw.inverse, QUATERNIONS)
 
 
-def test_numpy_inverse_numpy(benchmark):
+def test_numpy_inverse_numpy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy inverse (10k)"
     benchmark(_numpy_inverse)
 
 
-def test_numpy_inverse_numpy_quaternion(benchmark):
+def test_numpy_inverse_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy inverse (10k)"
     assert_allclose(_numpy_quaternion_inverse(), _numpy_inverse())
     benchmark(_numpy_quaternion_inverse)
 
 
-def test_numpy_inverse_numpy_quaternion_checked(benchmark):
+def test_numpy_inverse_numpy_quaternion_checked(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy inverse (10k)"
     assert_allclose(_numpy_quaternion_inverse_checked(), _numpy_inverse())
     benchmark(_numpy_quaternion_inverse_checked)
 
 
-def test_numpy_dot_compiled(benchmark):
+def test_numpy_dot_compiled(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy dot (10k)"
     expected = _numpy_dot()
     assert_allclose(xyzw.dot(QUATERNIONS, OTHER_QUATERNIONS), expected)
     benchmark(xyzw.dot, QUATERNIONS, OTHER_QUATERNIONS)
 
 
-def test_numpy_dot_numpy(benchmark):
+def test_numpy_dot_numpy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy dot (10k)"
     benchmark(_numpy_dot)
 
 
-def test_numpy_dot_numpy_quaternion(benchmark):
+def test_numpy_dot_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy dot (10k)"
     assert_allclose(_numpy_quaternion_dot(), _numpy_dot())
     benchmark(_numpy_quaternion_dot)
 
 
-def test_numpy_dot_numpy_quaternion_checked(benchmark):
+def test_numpy_dot_numpy_quaternion_checked(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy dot (10k)"
     assert_allclose(_numpy_quaternion_dot_checked(), _numpy_dot())
     benchmark(_numpy_quaternion_dot_checked)
 
 
-def test_numpy_integration_compiled_vs_scalar(benchmark):
+def test_numpy_integration_compiled_vs_scalar(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy sampled integration (256x64)"
     expected = _scalar_integration()
     actual = xyzw.integrate_angular_velocity_samples(
@@ -342,6 +348,6 @@ def test_numpy_integration_compiled_vs_scalar(benchmark):
     )
 
 
-def test_numpy_integration_scalar_loop(benchmark):
+def test_numpy_integration_scalar_loop(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy sampled integration (256x64)"
     benchmark(_scalar_integration)

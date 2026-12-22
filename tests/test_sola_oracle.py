@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -19,11 +21,11 @@ R = np.array([0.3, -0.7, 0.5])
 S = np.array([-0.1, 0.4, 0.8])
 
 
-def coeff(rotation):
+def coeff(rotation: Rotation) -> np.ndarray:
     return np.roll(rotation.as_quat(), 1, axis=-1)
 
 
-def check_quaternion(name, actual, expected, batch):
+def check_quaternion(name: str, actual: Any, expected: Any, batch: bool) -> None:
     np.testing.assert_allclose(
         actual if batch else tuple(actual),
         native(name, expected, "q"),
@@ -75,7 +77,12 @@ def test_sola_composition(
             )
 
         # Section 4.3.5 measures both input and output increments on the right.
-        def residual(d, operand, left=left, right=right):
+        def residual(
+            d: np.ndarray,
+            operand: int,
+            left: Rotation = left,
+            right: Rotation = right,
+        ) -> np.ndarray:
             delta = Rotation.from_rotvec(d)
             x, y = (left * delta, right) if operand == 0 else (left, right * delta)
             out = api.multiply(native(name, coeff(x), "q"), native(name, coeff(y), "q"))
@@ -123,7 +130,7 @@ def test_sola_local_differentials(
     r = np.stack([R, S]) if batch else R
     base = Rotation.from_rotvec(r)
 
-    def difference(f):
+    def difference(f: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
         return np.stack([(f(d) - f(-d)) / (2 * h) for d in h * np.eye(3)], axis=-1)
 
     # Both test rotations are strictly inside the principal logarithm branch.
@@ -148,7 +155,7 @@ def test_sola_frame_rates(
     world = base.apply(body)
     h = 1e-5
 
-    def position(t):
+    def position(t: float) -> np.ndarray:
         return coeff(base * Rotation.from_rotvec(body * t))
 
     expected = (position(h) - position(-h)) / (2 * h)
@@ -189,7 +196,7 @@ def test_sola_fixed_axis(
     )
 
 
-def product(p, q):
+def product(p: np.ndarray, q: np.ndarray) -> np.ndarray:
     """Hamilton product of two scalar-first reference arrays, (12–16)."""
     a, b = p[1:], q[1:]
     return np.r_[p[0] * q[0] - a @ b, p[0] * b + q[0] * a + np.cross(a, b)]
@@ -267,7 +274,7 @@ def test_sola_polar(
     theta = np.linalg.norm(R)
     axis = R / theta
 
-    def polar(angle):
+    def polar(angle: float) -> np.ndarray:
         return np.r_[np.cos(angle), axis * np.sin(angle)]
 
     pure = native(name, np.r_[0.0, R], "q")

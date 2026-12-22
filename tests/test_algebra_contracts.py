@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from importlib import import_module
 from math import hypot
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -46,7 +49,7 @@ CANONICAL = (
 )
 
 
-def variants(op, numpy):
+def variants(op: str, numpy: bool) -> Iterator[str]:
     yield from ("coefficients", "zero", "malformed", "nonfinite")
     if op in BINARY:
         yield "invalid_rhs"
@@ -80,16 +83,21 @@ PARAMETERS = [
 ]
 
 
-def scalar_last(module):
+def scalar_last(module: str) -> bool:
     return module.endswith(".xyzw") or ("jpl" in module and module not in NUMPY_MODULES)
 
 
-def pack(module, values):
+def pack(module: str, values: np.ndarray) -> np.ndarray:
     """Permute wxyz coefficients without changing their convention."""
     return np.roll(values, -1, axis=-1) if scalar_last(module) else values
 
 
-def reference(module, op, a, b):
+def reference(
+    module: str,
+    op: str,
+    a: np.ndarray,
+    b: np.ndarray | float,
+) -> float | np.ndarray:
     """Evaluate one wxyz sample using the product's real and vector blocks."""
     w, x, y, z = a
     sign = -1 if "jpl" in module else 1
@@ -114,10 +122,12 @@ def reference(module, op, a, b):
         )
         return np.roll(matrix, (-1, -1), axis=(0, 1)) if scalar_last(module) else matrix
 
-    def product(lhs, rhs):
+    def product(lhs: np.ndarray, rhs: np.ndarray) -> np.ndarray:
         vector = lhs[0] * rhs[1:] + rhs[0] * lhs[1:] + sign * np.cross(lhs[1:], rhs[1:])
         return np.r_[lhs[0] * rhs[0] - lhs[1:] @ rhs[1:], vector]
 
+    # Batch cases supply a scalar for scale and as a placeholder for unary operations.
+    b = np.asarray(b)
     formulas = {
         "add": lambda: a + b,
         "subtract": lambda: a - b,
@@ -134,13 +144,13 @@ def reference(module, op, a, b):
     return pack(module, formulas["right_divide" if op == "divide" else op]())
 
 
-def arguments(op, a, b):
+def arguments(op: str, a: object, b: object) -> tuple[object] | tuple[object, object]:
     if op in BINARY or op == "scale":
         return a, b
     return (a,)
 
 
-def assert_result(api, op, actual, expected):
+def assert_result(api: ModuleType, op: str, actual: Any, expected: Any) -> bool:
     if api.__name__ in NUMPY_MODULES:
         assert actual.dtype == np.float64
     elif op in REDUCTIONS:
@@ -160,12 +170,18 @@ def assert_result(api, op, actual, expected):
     return True
 
 
-def check_batch(api, op, variant, a, b):
+def check_batch(
+    api: ModuleType,
+    op: str,
+    variant: str,
+    a: np.ndarray,
+    b: np.ndarray,
+) -> bool | pytest.ExceptionInfo[Exception]:
     module = api.__name__
     first = ".components_first." in module
     fn = getattr(api, op)
 
-    def orient(values):
+    def orient(values: np.ndarray) -> np.ndarray:
         data = pack(module, values)
         if first:
             data = np.moveaxis(data, -1, 0)
@@ -206,11 +222,15 @@ def check_batch(api, op, variant, a, b):
         return assert_result(api, op, fn(*args), expected)
 
 
-def check(api, op, variant):
+def check(
+    api: ModuleType,
+    op: str,
+    variant: str,
+) -> bool | pytest.ExceptionInfo[Exception] | list[Any]:
     module = api.__name__
     fn = getattr(api, op)
     a = np.array([-2.0, 1.0, 2.0, -1.0])
-    b = np.array([3.0, 2.0, -1.0, 1.0])
+    operand = np.array([3.0, 2.0, -1.0, 1.0])
     if variant in (
         "batch",
         "empty",
@@ -219,7 +239,8 @@ def check(api, op, variant):
         "mixed_zero",
         "incompatible_shapes",
     ):
-        return check_batch(api, op, variant, a, b)
+        return check_batch(api, op, variant, a, operand)
+    b: np.ndarray | float = operand
     if op == "scale":
         b = 0.0 if variant == "zero_factor" else -2.5
     if variant == "subnormal":
@@ -234,9 +255,9 @@ def check(api, op, variant):
         if scalar_last(module):
             inverse = np.roll(inverse, 1)
         identity = pack(module, np.array([1.0, 0.0, 0.0, 0.0]))
-        for left, right in ((value, inverse), (inverse, value)):
+        for first, second in ((value, inverse), (inverse, value)):
             np.testing.assert_array_equal(
-                reference(module, "multiply", left, right), identity
+                reference(module, "multiply", first, second), identity
             )
         return True
     if variant == "invalid_factor":
@@ -252,7 +273,7 @@ def check(api, op, variant):
     if variant in ("malformed", "nonfinite"):
         bad = (1.0,) * 3 if variant == "malformed" else (float("inf"),) * 4
         return pytest.raises(
-            ValueError, fn, *arguments(op, bad, tuple(b) if op in BINARY else b)
+            ValueError, fn, *arguments(op, bad, tuple(b) if op in BINARY and isinstance(b, np.ndarray) else b)
         )
     if variant == "overflow":
         huge = (1e308,) * 4
@@ -262,12 +283,12 @@ def check(api, op, variant):
     if variant in ("large", "tiny"):
         magnitude = 1e300 if variant == "large" else 1e-300
         q = tuple(pack(module, np.full(4, magnitude)))
-        expected = {
+        expected_parts = {
             "norm": 2 * magnitude,
             "normalize": np.full(4, 0.5),
             "inverse": pack(module, np.array([0.25, -0.25, -0.25, -0.25]) / magnitude),
         }
-        return assert_result(api, op, fn(q), expected[op])
+        return assert_result(api, op, fn(q), expected_parts[op])
     if variant in ("zero", "zero_numerator"):
         # Only the left quotient uses the first operand as divisor.
         zero_rhs = op in ("divide", "right_divide")
@@ -281,15 +302,15 @@ def check(api, op, variant):
     if variant == "basis_order":
         i, j = np.eye(4)[1:3]
         pairs = [(2 * i, 3 * j), (3 * j, 2 * i)]
-    for lhs, rhs in pairs:
+    for left, right in pairs:
         args = arguments(
             op,
-            tuple(pack(module, lhs)),
-            tuple(pack(module, rhs)) if op in BINARY else rhs,
+            tuple(pack(module, left)),
+            tuple(pack(module, right)) if op in BINARY and isinstance(right, np.ndarray) else right,
         )
         if variant == "zero" and op in UNDEFINED_ZERO:
             return pytest.raises(ValueError, fn, *args)
-        assert_result(api, op, fn(*args), reference(module, op, lhs, rhs))
+        assert_result(api, op, fn(*args), reference(module, op, left, right))
     return True
 
 

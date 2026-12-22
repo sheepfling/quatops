@@ -1,9 +1,13 @@
 """Check that the one-off report labels the fastest median as the winner."""
 
+from __future__ import annotations
+
+import pytest
+
 from experiments.one_off_benchmark import _case_label, _print_report, _winner_report
 
 
-def test_vectorized_case_labels_keep_convention_and_backend():
+def test_vectorized_case_labels_keep_convention_and_backend() -> None:
     assert (
         _case_label("test_hamilton_numpy_rotate_10k_quatops", "NumPy rotate (10k)")
         == "Hamilton quatops"
@@ -17,7 +21,7 @@ def test_vectorized_case_labels_keep_convention_and_backend():
     )
 
 
-def test_winner_report_selects_lowest_median():
+def test_winner_report_selects_lowest_median() -> None:
     plugin_data = {
         "benchmarks": [
             {
@@ -63,7 +67,7 @@ def test_winner_report_selects_lowest_median():
     assert result["hot multiply"]["results"][0]["relative_to_winner"] == 1.0
 
 
-def test_report_prints_winner_label(capsys):
+def test_report_prints_winner_label(capsys: pytest.CaptureFixture[str]) -> None:
     report = {
         "environment": {
             "python": "3.x",

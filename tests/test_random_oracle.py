@@ -1,6 +1,9 @@
 """Seeded reference checks for scalar and batched uniform random rotations."""
 
+from __future__ import annotations
+
 import importlib
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -14,8 +17,12 @@ from tests.oracle_support import BACKENDS, to_wxyz
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_random_quaternions_are_seeded_unit_and_uniform_on_s3(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     count = 4096
     seed = 0x5EED + len(backend_name)
     if is_numpy:
@@ -53,8 +60,12 @@ def test_random_quaternions_are_seeded_unit_and_uniform_on_s3(
     ids=[backend[0] for backend in BACKENDS if not backend[3]],
 )
 def test_scalar_random_draws_match_numpy_batch_stream(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     numpy_module = importlib.import_module(
         "quatops.numpy.jpl.wxyz" if is_jpl else "quatops.numpy.hamilton.wxyz"
     )

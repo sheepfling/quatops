@@ -1,6 +1,9 @@
 """JPL XYZW negative-cross algebra, active rotations and backend parity."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Iterable
 from dataclasses import FrozenInstanceError
 
 import numpy as np
@@ -18,7 +21,9 @@ from quatops.numpy.jpl import xyzw as j_numpy
 try:
     from scipy.spatial.transform import Rotation
 except ImportError:
-    Rotation = None
+    HAS_SCIPY = False
+else:
+    HAS_SCIPY = True
 
 
 SCALAR_PAIRS = ((h_scalar, j_scalar), (h_namedtuple, j_namedtuple),
@@ -26,26 +31,33 @@ SCALAR_PAIRS = ((h_scalar, j_scalar), (h_namedtuple, j_namedtuple),
 PAIRS = SCALAR_PAIRS + ((h_numpy, j_numpy),)
 
 
-def h_to_j(q):
+def h_to_j(q: Iterable[float]) -> tuple[float, float, float, float]:
     """Map the active scalar-first Hamilton coordinates to active JPL XYZW."""
     w, x, y, z = q
     return (-x, -y, -z, w)
 
 
-def j_to_h(q):
+def j_to_h(q: Iterable[float]) -> tuple[float, float, float, float]:
     """Map active JPL XYZW coordinates to scalar-first Hamilton coordinates."""
     x, y, z, w = q
     return (w, -x, -y, -z)
 
 
 class JPLContractTests:
-    def assert_components_close(self, actual, expected, *, rel_tol=1e-13, abs_tol=1e-14):
+    def assert_components_close(
+        self,
+        actual: Iterable[float],
+        expected: Iterable[float],
+        *,
+        rel_tol: float = 1e-13,
+        abs_tol: float = 1e-14,
+    ) -> None:
         actual, expected = tuple(actual), tuple(expected)
         assert len(actual) == len(expected)
         for a, b in zip(actual, expected):
             np.testing.assert_allclose(float(a), float(b), rtol=rel_tol, atol=abs_tol)
 
-    def test_negative_cross_product_and_layout(self):
+    def test_negative_cross_product_and_layout(self) -> None:
         i, j, k = (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0)
         identity, negative_identity = (0, 0, 0, 1), (0, 0, 0, -1)
         q = (1, 2, 3, 4)
@@ -60,7 +72,9 @@ class JPLContractTests:
             self.assert_components_close(backend.conjugate(q), (-1, -2, -3, 4))
             assert float(backend.norm(q)) == math.sqrt(30)
 
-    def test_layout_reordering_and_physical_convention_conversion_are_distinct(self):
+    def test_layout_reordering_and_physical_convention_conversion_are_distinct(
+        self,
+    ) -> None:
         hq = (4, 1, 2, 3)
         jq = (-1, -2, -3, 4)
         # A scalar-first JPL layout has the same components; it does not
@@ -75,7 +89,7 @@ class JPLContractTests:
             self.assert_components_close(backend.from_hamilton(hq), (-1, -2, -3, 4))
             self.assert_components_close(backend.from_hamilton(backend.to_hamilton(jq)), jq)
 
-    def test_composition_order_noncommuting_active_rotations(self):
+    def test_composition_order_noncommuting_active_rotations(self) -> None:
         for _, backend in PAIRS:
             z = backend.from_axis_angle((0, 0, 1, math.pi / 2))
             x = backend.from_axis_angle((1, 0, 0, math.pi / 2))
@@ -87,7 +101,7 @@ class JPLContractTests:
             self.assert_components_close(backend.rotate(backend.multiply(z, x), (0, 1, 0)),
                                        backend.rotate(z, backend.rotate(x, (0, 1, 0))))
 
-    def test_cross_convention_product_inverse_and_rotation(self):
+    def test_cross_convention_product_inverse_and_rotation(self) -> None:
         hq, hr = (1, 2, -3, 4), (2, -1, 3, 2)
         jq, jr, v = h_to_j(hq), h_to_j(hr), (1, -2, 3)
         for hamilton, jpl in PAIRS:
@@ -100,7 +114,7 @@ class JPLContractTests:
             self.assert_components_close(jpl.rotate(tuple(-x for x in jq), v),
                                        hamilton.rotate(hq, v))
 
-    def test_representation_conversions_and_half_turn_tie(self):
+    def test_representation_conversions_and_half_turn_tie(self) -> None:
         for hamilton, jpl in PAIRS:
             for aa in ((0, 0, 2, 0), (0, 0, 2, math.pi/2),
                        (-3, 0, 0, math.pi), (1, 2, 3, -1.7)):
@@ -119,7 +133,7 @@ class JPLContractTests:
             self.assert_components_close(jpl.from_axis_angle((1, 0, 0, math.pi)), (-1, 0, 0, 0))
             self.assert_components_close(jpl.from_rotvec((math.pi, 0, 0)), (-1, 0, 0, 0))
 
-    def test_near_pi_tiny_angles_and_canonical_positive_zeros(self):
+    def test_near_pi_tiny_angles_and_canonical_positive_zeros(self) -> None:
         tiny = math.nextafter(0., 1.)
         cases = ((0., 0., -1., 1e-300), (tiny, 0., 0., 2.))
         for hamilton, jpl in PAIRS:
@@ -148,7 +162,7 @@ class JPLContractTests:
                     if component == 0:
                         assert math.copysign(1., float(component)) == 1.
 
-    def test_native_named_types_and_unvalidated_construction(self):
+    def test_native_named_types_and_unvalidated_construction(self) -> None:
         for backend in (j_namedtuple, j_dataclass):
             q = backend.Quaternion(1, 2, 3, 4)
             assert (q.x, q.y, q.z, q.w) == (1, 2, 3, 4)
@@ -159,7 +173,7 @@ class JPLContractTests:
             with pytest.raises((AttributeError, FrozenInstanceError)):
                 q.x = 2
 
-    def test_invalid_and_extreme_inputs(self):
+    def test_invalid_and_extreme_inputs(self) -> None:
         tiny, huge = 1e-300, 1e300
         for _, backend in PAIRS:
             zero = (0, 0, 0, 0)
@@ -184,7 +198,7 @@ class JPLContractTests:
 
 
 class JPLNumPyTests:
-    def test_broadcast_and_per_element_scalar_parity(self):
+    def test_broadcast_and_per_element_scalar_parity(self) -> None:
         qs = np.array([[[1, 2, 3, 4]], [[2, -1, 2, -3]]], dtype=float)
         rs = np.array([[[1, 0, 0, 0], [0, 1, 0, 0], [2, 3, -1, 1]]], dtype=float)
         vs = np.array([[[1, 2, 3], [2, -4, 1], [0, 1, 0]]], dtype=float)
@@ -209,7 +223,7 @@ class JPLNumPyTests:
         finally:
             np.seterr(**old)
 
-    def test_explicit_cross_convention_batch(self):
+    def test_explicit_cross_convention_batch(self) -> None:
         h = np.array([[[1, 2, 3, 4]], [[-5, 6, -7, 8]]], dtype=float)
         saved = h.copy()
         h.flags.writeable = False
@@ -221,7 +235,7 @@ class JPLNumPyTests:
         np.testing.assert_array_equal(h, saved)
         assert j_numpy.to_hamilton(np.empty((0, 2, 4))).shape == (0, 2, 4)
 
-    def test_conversions_batch_empty_and_validation(self):
+    def test_conversions_batch_empty_and_validation(self) -> None:
         axes = np.array([[[0, 0, 3, math.pi/2]], [[1, 2, 3, math.pi]]], dtype=float)
         qs = j_numpy.from_axis_angle(axes)
         assert qs.shape == (2, 1, 4)
@@ -240,8 +254,8 @@ class JPLNumPyTests:
         with pytest.raises(ValueError):
             j_numpy.multiply([0, 0, 0, 1], [0, 0, 0, complex(1, 0)])
 
-    @pytest.mark.skipif(Rotation is None, reason='SciPy is not installed')
-    def test_scipy_rotation_and_composition(self):
+    @pytest.mark.skipif(not HAS_SCIPY, reason='SciPy is not installed')
+    def test_scipy_rotation_and_composition(self) -> None:
         rng = np.random.default_rng(20261030)
         # SciPy uses active Hamilton XYZW. JPL's vector part has the opposite
         # sign, so explicitly translate without relying on newer keyword options.

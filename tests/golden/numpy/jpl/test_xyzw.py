@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -5,7 +7,7 @@ import numpy as np
 from quatops.numpy.jpl import xyzw
 
 
-def test_jpl_xyzw_reference_values():
+def test_jpl_xyzw_reference_values() -> None:
     q = xyzw.from_hamilton((1, 2, 3, 4))
     r = xyzw.from_hamilton((5, 6, 7, 8))
 

@@ -1,9 +1,12 @@
 """Compare batch matrix conversions with SciPy and numpy-quaternion."""
 
+from __future__ import annotations
+
 import numpy as np
 import pytest
 import quaternion
 from numpy.testing import assert_allclose
+from pytest_benchmark.fixture import BenchmarkFixture
 from scipy.spatial.transform import Rotation
 
 from quatops.numpy.hamilton import xyzw
@@ -19,23 +22,23 @@ NUMPY_QUATERNIONS = quaternion.as_quat_array(
 )
 
 
-def test_numpy_to_rotation_matrix_quatops(benchmark):
+def test_numpy_to_rotation_matrix_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation matrix (10k)"
     assert_allclose(xyzw.to_rotation_matrix(QUATERNIONS_XYZW), MATRICES, atol=2e-14)
     benchmark(xyzw.to_rotation_matrix, QUATERNIONS_XYZW)
 
 
-def test_numpy_to_rotation_matrix_scipy_prebuilt(benchmark):
+def test_numpy_to_rotation_matrix_scipy_prebuilt(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation matrix (10k)"
     benchmark(SCIPY_ROTATIONS.as_matrix)
 
 
-def test_numpy_to_rotation_matrix_scipy_end_to_end(benchmark):
+def test_numpy_to_rotation_matrix_scipy_end_to_end(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation matrix (10k)"
     benchmark(lambda: Rotation.from_quat(QUATERNIONS_XYZW).as_matrix())
 
 
-def test_numpy_to_rotation_matrix_numpy_quaternion(benchmark):
+def test_numpy_to_rotation_matrix_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation matrix (10k)"
     assert_allclose(
         quaternion.as_rotation_matrix(NUMPY_QUATERNIONS), MATRICES, atol=2e-14
@@ -43,19 +46,21 @@ def test_numpy_to_rotation_matrix_numpy_quaternion(benchmark):
     benchmark(quaternion.as_rotation_matrix, NUMPY_QUATERNIONS)
 
 
-def test_numpy_from_rotation_matrix_quatops(benchmark):
+def test_numpy_from_rotation_matrix_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from rotation matrix (10k)"
     result = xyzw.from_rotation_matrix(MATRICES)
     assert_allclose(xyzw.to_rotation_matrix(result), MATRICES, atol=2e-14)
     benchmark(xyzw.from_rotation_matrix, MATRICES)
 
 
-def test_numpy_from_rotation_matrix_scipy(benchmark):
+def test_numpy_from_rotation_matrix_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from rotation matrix (10k)"
     benchmark(Rotation.from_matrix, MATRICES)
 
 
-def test_numpy_from_rotation_matrix_numpy_quaternion(benchmark):
+def test_numpy_from_rotation_matrix_numpy_quaternion(
+    benchmark: BenchmarkFixture,
+) -> None:
     benchmark.group = "NumPy from rotation matrix (10k)"
     result = quaternion.from_rotation_matrix(MATRICES, nonorthogonal=False)
     assert_allclose(quaternion.as_rotation_matrix(result), MATRICES, atol=2e-14)

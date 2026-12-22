@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from importlib import import_module
 from importlib.util import find_spec
+from types import ModuleType
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
@@ -36,18 +38,24 @@ BATCH = ("broadcast", "empty")
 DISPATCH = ("below_threshold", "compiled", "absent", "failure")
 
 
-def quarter_turn(module):
+def quarter_turn(module: str) -> tuple[float, float, float, float]:
     # Store the same physical +Z rotation independently in each layout.
     z = -1.0 if "jpl" in module else 1.0
     last = module.endswith(".xyzw") or ("jpl" in module and module in SCALARS)
     return (0.0, 0.0, z, 1.0) if last else (1.0, 0.0, 0.0, z)
 
 
-def orient(module, array):
+def orient(module: str, array: np.ndarray) -> np.ndarray:
     return np.moveaxis(array, -1, 0) if ".components_first." in module else array
 
 
-def check_rotation(request, api, q, v, expected):
+def check_rotation(
+    request: pytest.FixtureRequest,
+    api: ModuleType,
+    q: Any,
+    v: Any,
+    expected: Any,
+) -> None:
     if expected is ValueError:
         with pytest.raises(ValueError):
             api.rotate(q, v)
@@ -77,7 +85,7 @@ def test_action(request: pytest.FixtureRequest, module: str, variant: str) -> No
     check_rotation(request, import_module(module), q, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
-def rejection_inputs(module, variant):
+def rejection_inputs(module: str, variant: str) -> tuple[Any, Any]:
     q = quarter_turn(module)
     v = (1.0, 2.0, 3.0)
     if variant == "zero_quaternion":

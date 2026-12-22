@@ -1,5 +1,7 @@
 """NumPy dtype conversion and floating-error policy are part of the API."""
 
+from __future__ import annotations
+
 from decimal import Decimal
 from fractions import Fraction
 
@@ -10,7 +12,7 @@ from quatops.numpy.hamilton import wxyz as qnp
 
 
 class NumPyDtypeTests:
-    def test_supported_native_dtypes_promote_to_float64(self):
+    def test_supported_native_dtypes_promote_to_float64(self) -> None:
         for dtype in (np.bool_, np.int8, np.uint64, np.float16, np.float32, np.float64):
             values = np.array([1, 0, 0, 0], dtype=dtype)
             assert qnp.from_xyzw(values).dtype == np.dtype('float64')
@@ -24,7 +26,7 @@ class NumPyDtypeTests:
         # Float64 conversion is not exact for every integer.
         assert qnp.conjugate(np.array([2**53 + 1, 0, 0, 0], dtype=np.uint64))[0] == float(2**53)
 
-    def test_norm_returns_numpy_scalar_for_single_quaternion(self):
+    def test_norm_returns_numpy_scalar_for_single_quaternion(self) -> None:
         previous = np.seterr(all='raise')
         try:
             for values, expected in (([3, 4, 0, 0], 5.0), ([0, 0, 0, 0], 0.0),
@@ -46,7 +48,7 @@ class NumPyDtypeTests:
         finally:
             np.seterr(**previous)
 
-    def test_complex_object_and_string_dtypes_rejected(self):
+    def test_complex_object_and_string_dtypes_rejected(self) -> None:
         # Even complex values with zero imaginary parts are rejected, never cast.
         for bad in (
             np.array([1, 0, 0, 0], dtype=np.complex128),
@@ -66,7 +68,7 @@ class NumPyDtypeTests:
         with pytest.raises(ValueError):
             qnp.rotate([1, 0, 0, 0], np.array([1, 0, 0], dtype=complex))
 
-    def test_numpy_seterr_does_not_override_policy(self):
+    def test_numpy_seterr_does_not_override_policy(self) -> None:
         previous = np.seterr(all='raise')
         try:
             np.testing.assert_allclose(qnp.normalize([1e-300] * 4), [.5] * 4)
@@ -82,7 +84,7 @@ class NumPyDtypeTests:
         finally:
             np.seterr(**previous)
 
-    def test_read_only_noncontiguous_inputs_are_unchanged(self):
+    def test_read_only_noncontiguous_inputs_are_unchanged(self) -> None:
         q = np.array([[1., 2, 3, 4], [5, 6, 7, 8]])[::-1]
         v = np.array([[1., 2, 3], [4, 5, 6]])[::-1]
         q_before, v_before = q.copy(), v.copy()
@@ -99,13 +101,13 @@ class NumPyDtypeTests:
             np.testing.assert_array_equal(q, q_before)
             np.testing.assert_array_equal(v, v_before)
 
-    def test_empty_leading_dimensions_broadcast(self):
+    def test_empty_leading_dimensions_broadcast(self) -> None:
         assert qnp.multiply(np.ones((0, 1, 4)), np.ones((1, 3, 4))).shape == (0, 3, 4)
         assert qnp.rotate(np.ones((0, 1, 4)), np.ones((1, 3, 3))).shape == (0, 3, 3)
         assert qnp.multiply(np.ones((2, 0, 4)), np.ones((1, 0, 4))).shape == (2, 0, 4)
         assert qnp.rotate(np.ones((2, 0, 4)), np.ones((1, 0, 3))).shape == (2, 0, 3)
 
-    def test_finite_out_of_range_extended_float_is_rejected_on_conversion(self):
+    def test_finite_out_of_range_extended_float_is_rejected_on_conversion(self) -> None:
         if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
             pytest.skip('longdouble has no larger range than float64')
         values = np.array([np.longdouble('1e400'), 0, 0, 0], dtype=np.longdouble)

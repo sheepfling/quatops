@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from importlib import import_module
+from types import ModuleType
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
@@ -20,7 +23,7 @@ RANDOM = ("random_rotation", "random_quaternion")
 ESTIMATION = (PAIR, FIT, MEAN, COV, *RANDOM)
 
 
-def variants(op, batch):
+def variants(op: str, batch: bool) -> Iterator[str]:
     yield "reference"
     if batch:
         yield from ("batch", "empty")
@@ -54,7 +57,7 @@ PARAMETERS = [
 ]
 
 
-def matches(api, actual, want, kind="q"):
+def matches(api: ModuleType, actual: Any, want: Any, kind: str = "q") -> bool:
     if api.__name__ in NUMPY_MODULES:
         assert actual.dtype == np.float64
     elif kind == "q":
@@ -67,7 +70,11 @@ def matches(api, actual, want, kind="q"):
     return True
 
 
-def sampling(api, fn, v):
+def sampling(
+    api: ModuleType,
+    fn: Callable[..., Any],
+    v: str,
+) -> bool | pytest.ExceptionInfo[Exception]:
     batch = api.__name__ in NUMPY_MODULES
     if v == "bad_rng":
         return pytest.raises(ValueError, fn, rng=object())
@@ -79,9 +86,9 @@ def sampling(api, fn, v):
                 fn(rng=rng)
         return True
     if v == "bad_size":
-        for size in (True, -1, (2, -1), (2, 0.5)):
+        for bad_size in (True, -1, (2, -1), (2, 0.5)):
             with pytest.raises(ValueError):
-                fn(size=size)
+                fn(size=bad_size)
         return True
     if v == "wrong_shape":
         rng = Mock()
@@ -98,11 +105,12 @@ def sampling(api, fn, v):
         result = fn(rng=rng)
         assert rng.random.call_count == (1 if batch else 3)
         return matches(api, result, [-0.5, np.sqrt(0.75), 0.0, 0.0])
-    size = {"batch": (2, 3), "empty": (0, 2), "integer_size": 5}.get(v)
+    sizes: dict[str, tuple[int, int] | int] = {"batch": (2, 3), "empty": (0, 2), "integer_size": 5}
+    size = sizes.get(v)
     opts = {"size": size} if batch else {}
     shape = (size,) if isinstance(size, int) else size or ()
 
-    def draw():
+    def draw() -> Any:
         return fn(rng=np.random.default_rng(73), **opts)
 
     first = draw()
@@ -122,17 +130,20 @@ def sampling(api, fn, v):
     return matches(api, first, expected)
 
 
-def wxyz(rot):
+def wxyz(rot: Rotation) -> np.ndarray:
     return np.roll(rot.as_quat(), 1, axis=-1)
 
 
-def canonical(rot):
+def canonical(rot: Rotation) -> np.ndarray:
     # These estimates are strictly inside the principal half-turn boundary.
     q = wxyz(rot)
     return -q if q[0] < 0 else q
 
 
-def reference(op, v):
+def reference(
+    op: str,
+    v: str,
+) -> tuple[tuple[np.ndarray, ...], dict[str, Any], np.ndarray]:
     if op == PAIR:
         angle = {"parallel": 0.0, "opposite": np.pi, "near_opposite": np.pi - 1e-7}.get(
             v, np.pi / 2
@@ -149,7 +160,7 @@ def reference(op, v):
         if v in ("weighted", "intrinsic", "iteration_limit")
         else None
     )
-    opts = {} if weights is None else {"weights": weights}
+    opts: dict[str, Any] = {} if weights is None else {"weights": weights}
     base = Rotation.from_rotvec([0.6, -0.1, 0.3])
     if op == FIT:
         src = np.diag([1.0, 2.0, 3.0])
@@ -184,7 +195,11 @@ def reference(op, v):
     return (coefficients,), opts, covariance
 
 
-def check(api, op, v):
+def check(
+    api: ModuleType,
+    op: str,
+    v: str,
+) -> bool | pytest.ExceptionInfo[Exception] | list[Any]:
     module = api.__name__
     fn = getattr(api, op)
     if op in RANDOM:
@@ -192,12 +207,12 @@ def check(api, op, v):
     args, opts, expected = reference(op, v)
     kind = "v" if op in (FIT, PAIR) else "q"
 
-    def call(values, **kwargs):
+    def call(values: tuple[np.ndarray, ...], **kwargs: Any) -> Any:
         if "mean" in kwargs:
             kwargs["mean"] = native(module, kwargs["mean"], "q")
         return fn(*(native(module, x, kind) for x in values), **kwargs)
 
-    def reject(values, **kwargs):
+    def reject(values: tuple[np.ndarray, ...], **kwargs: Any) -> bool:
         with pytest.raises(ValueError):
             call(values, **kwargs)
         return True

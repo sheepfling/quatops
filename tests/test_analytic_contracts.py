@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import cmath
 import math
+from collections.abc import Callable, Iterator
 from importlib import import_module
 from importlib.util import find_spec
+from types import ModuleType
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
@@ -43,7 +46,7 @@ ONE = (1.0, 0.0, 0.0, 0.0)
 SAMPLE = (0.375, 0.25, -0.5, 0.125)
 
 
-def variants(op, numpy):
+def variants(op: str, numpy: bool) -> Iterator[str]:
     yield from ("slice", "zero", "negative_real", "malformed", "nonfinite")
     if op in (*INVERSE, *POWERS, *LOGS, "log1p", "sqrt"):
         yield "near_cut"
@@ -79,7 +82,7 @@ PARAMETERS = [
 ]
 
 
-def reference(op, q, jpl):
+def reference(op: str, q: tuple[float, ...], jpl: bool) -> tuple[float, ...]:
     """Lift the complex principal value into the input's coefficient slice."""
     w, *vector = q
     radius = math.hypot(*vector)
@@ -100,7 +103,7 @@ def reference(op, q, jpl):
     return (value.real, sign * value.imag, 0.0, 0.0)
 
 
-def native(module, values):
+def native(module: str, values: Any) -> tuple[float, ...] | np.ndarray:
     """Permute wxyz data and place the component axis without changing signs."""
     scalar = module not in NUMPY_MODULES
     last = module.endswith(".xyzw") or (scalar and "jpl" in module)
@@ -116,15 +119,25 @@ def native(module, values):
     return array
 
 
-def check(api, op, variant, monkeypatch):
+def check(
+    api: ModuleType,
+    op: str,
+    variant: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> bool | pytest.ExceptionInfo[Exception] | list[Any]:
     module = api.__name__
     fn = getattr(api, op)
     jpl = "jpl" in module
 
-    def pack(values):
+    def pack(values: Any) -> tuple[float, ...] | np.ndarray:
         return native(module, values)
 
-    def matches(q, expected, exponent=None, atol=3e-14):
+    def matches(
+        q: Any,
+        expected: Any,
+        exponent: float | tuple[float, ...] | np.ndarray | None = None,
+        atol: float = 3e-14,
+    ) -> bool:
         if op in POWERS:
             if exponent is None:
                 exponent = (
@@ -143,7 +156,10 @@ def check(api, op, variant, monkeypatch):
         np.testing.assert_allclose(result, expected, rtol=4e-13, atol=atol)
         return True
 
-    def rejects(q, error=ValueError):
+    def rejects(
+        q: Any,
+        error: type[Exception] = ValueError,
+    ) -> pytest.ExceptionInfo[Exception]:
         if op == "power_quaternion":
             return pytest.raises(error, fn, q, pack(ONE))
         if op in POWERS:
@@ -205,7 +221,9 @@ def check(api, op, variant, monkeypatch):
             values[1, 0] = np.nan
             return rejects(pack(values))
         if variant == "invalid_dtype":
-            return rejects(pack(values).astype(complex))
+            packed = pack(values)
+            assert isinstance(packed, np.ndarray)
+            return rejects(packed.astype(complex))
         shape = (2, 0 if variant == "empty" else 3, 4)
         expected = np.array([reference(op, q, jpl) for q in values])
         return matches(
@@ -228,13 +246,21 @@ def check(api, op, variant, monkeypatch):
     return matches(pack(q), pack(reference(op, q, jpl)))
 
 
-def poles(op):
+def poles(op: str) -> list[tuple[float, ...]]:
     return [
         (0.0, s, 0.0, 0.0) if op == "atan" else (s, 0.0, 0.0, 0.0) for s in (-1.0, 1.0)
     ]
 
 
-def check_dispatch(op, variant, jpl, monkeypatch, pack, matches, rejects):
+def check_dispatch(
+    op: str,
+    variant: str,
+    jpl: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    pack: Callable[..., Any],
+    matches: Callable[..., Any],
+    rejects: Callable[..., Any],
+) -> bool:
     if find_spec("numba") is None:
         pytest.skip("Numba unavailable")
     kernel = _numpy._numba_rotation_kernel("algebraic")

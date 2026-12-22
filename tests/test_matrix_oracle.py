@@ -1,6 +1,9 @@
 """Independent product and closed-form matrix oracles for every backend."""
 
+from __future__ import annotations
+
 import math
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -61,8 +64,12 @@ def _jacobians(vector: np.ndarray) -> tuple[np.ndarray, ...]:
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_left_and_right_product_matrices_match_numpy_quaternion_basis_products(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x4A71 + len(backend_name))
     count = 36
     lhs_values = rng.normal(size=(count, 4))
@@ -149,8 +156,12 @@ def test_left_and_right_product_matrices_match_numpy_quaternion_basis_products(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_skew_and_so3_jacobians_match_explicit_closed_forms(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x50A3 + len(backend_name))
     vectors = rng.normal(size=(48, 3))
     vectors *= rng.uniform(0.01, 2.8, size=(48, 1)) / np.linalg.norm(
@@ -182,7 +193,7 @@ def test_skew_and_so3_jacobians_match_explicit_closed_forms(
                 "so3_left_jacobian_inverse", "so3_right_jacobian_inverse",
             )
         }
-    expected = {name: [] for name in actual}
+    expected: dict[str, list[np.ndarray]] = {name: [] for name in actual}
     for vector in vectors:
         left, right, left_inverse, right_inverse = _jacobians(vector)
         expected["skew_matrix"].append(_skew(vector))
@@ -201,8 +212,12 @@ def test_skew_and_so3_jacobians_match_explicit_closed_forms(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_homogeneous_transforms_and_adjoint_match_scipy(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xAD10 + len(backend_name))
     count = 40
     rotations = random_rotations(count, rng)
@@ -257,8 +272,12 @@ def test_homogeneous_transforms_and_adjoint_match_scipy(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_sola_rotated_vector_derivative(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     """Solà (arXiv:1711.02508, eq. 188), checked by central differences."""
     # Physical rotation vectors are independent of quaternion storage and algebra.
     angles = np.array([

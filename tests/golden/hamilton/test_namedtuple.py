@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -5,7 +7,7 @@ import numpy as np
 from quatops.hamilton import namedtuple
 
 
-def test_namedtuple_reference_values():
+def test_namedtuple_reference_values() -> None:
     q = namedtuple.from_wxyz((1, 2, 3, 4))
     r = namedtuple.from_wxyz((5, 6, 7, 8))
 

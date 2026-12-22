@@ -1,9 +1,12 @@
 """Compare batch rotation-vector conversions with SciPy and numpy-quaternion."""
 
+from __future__ import annotations
+
 import numpy as np
 import pytest
 import quaternion
 from numpy.testing import assert_allclose
+from pytest_benchmark.fixture import BenchmarkFixture
 from scipy.spatial.transform import Rotation
 
 from quatops.numpy.hamilton import xyzw
@@ -39,7 +42,7 @@ CANONICAL_NUMPY_QUATERNIONS = quaternion.as_quat_array(
 )
 
 
-def test_numpy_from_rotvec_quatops(benchmark):
+def test_numpy_from_rotvec_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from rotation vector (10k)"
     result = xyzw.from_rotvec(ROTATION_VECTORS)
     assert_allclose(
@@ -48,12 +51,12 @@ def test_numpy_from_rotvec_quatops(benchmark):
     benchmark(xyzw.from_rotvec, ROTATION_VECTORS)
 
 
-def test_numpy_from_rotvec_scipy(benchmark):
+def test_numpy_from_rotvec_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from rotation vector (10k)"
     benchmark(Rotation.from_rotvec, ROTATION_VECTORS)
 
 
-def test_numpy_from_rotvec_numpy_quaternion(benchmark):
+def test_numpy_from_rotvec_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy from rotation vector (10k)"
     result = quaternion.from_rotation_vector(ROTATION_VECTORS)
     assert_allclose(
@@ -63,7 +66,7 @@ def test_numpy_from_rotvec_numpy_quaternion(benchmark):
     benchmark(quaternion.from_rotation_vector, ROTATION_VECTORS)
 
 
-def test_numpy_to_rotvec_quatops(benchmark):
+def test_numpy_to_rotvec_quatops(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation vector (10k)"
     result = xyzw.to_rotvec(QUATERNIONS_XYZW)
     assert_allclose(
@@ -73,17 +76,17 @@ def test_numpy_to_rotvec_quatops(benchmark):
     benchmark(xyzw.to_rotvec, QUATERNIONS_XYZW)
 
 
-def test_numpy_to_rotvec_scipy_prebuilt(benchmark):
+def test_numpy_to_rotvec_scipy_prebuilt(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation vector (10k)"
     benchmark(SCIPY_ROTATIONS.as_rotvec)
 
 
-def test_numpy_to_rotvec_scipy_end_to_end(benchmark):
+def test_numpy_to_rotvec_scipy_end_to_end(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation vector (10k)"
     benchmark(lambda: Rotation.from_quat(QUATERNIONS_XYZW).as_rotvec())
 
 
-def test_numpy_to_rotvec_numpy_quaternion(benchmark):
+def test_numpy_to_rotvec_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "NumPy to rotation vector (10k)"
     assert_allclose(
         quaternion.as_rotation_vector(CANONICAL_NUMPY_QUATERNIONS),

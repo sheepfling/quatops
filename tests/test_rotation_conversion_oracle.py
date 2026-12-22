@@ -1,7 +1,11 @@
 """Independent SciPy oracles for coefficient and attitude conversions."""
 
+from __future__ import annotations
+
 import itertools
 import math
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -56,20 +60,35 @@ def _scipy_rotations_from_public_array(
     return Rotation.from_quat(hamilton.reshape((-1, 4))[..., (1, 2, 3, 0)])
 
 
-def _make_quaternions(module, values: np.ndarray, is_numpy: bool, component_first: bool):
+def _make_quaternions(
+    module: ModuleType,
+    values: np.ndarray,
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray | list[Any]:
     if is_numpy:
         return from_wxyz(module, values, True, component_first)
     return [module.from_wxyz(tuple(float(value) for value in row)) for row in values]
 
 
-def _wxyz_values(module, quaternions, is_numpy: bool, component_first: bool) -> np.ndarray:
+def _wxyz_values(
+    module: ModuleType,
+    quaternions: np.ndarray | list[Any],
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray:
     if is_numpy:
         return to_wxyz(module, quaternions, True, component_first)
     return np.stack([to_wxyz(module, value, False, False) for value in quaternions])
 
 
-def _converted_values(module, operation: str, quaternions, is_numpy: bool,
-                      component_first: bool) -> np.ndarray:
+def _converted_values(
+    module: ModuleType,
+    operation: str,
+    quaternions: np.ndarray | list[Any],
+    is_numpy: bool,
+    component_first: bool,
+) -> np.ndarray:
     if is_numpy:
         return vectors_to_trailing(getattr(module, operation)(quaternions), component_first)
     return np.stack([tuple(getattr(module, operation)(value)) for value in quaternions])
@@ -81,8 +100,12 @@ def _converted_values(module, operation: str, quaternions, is_numpy: bool,
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_coefficient_orders_and_hamilton_conversion_preserve_values(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xC0EF + len(backend_name))
     values = rng.normal(size=(80, 4))
     q = _make_quaternions(module, values, is_numpy, component_first)
@@ -120,8 +143,12 @@ def test_coefficient_orders_and_hamilton_conversion_preserve_values(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_canonicalize_uses_hamilton_tie_policy_and_preserves_magnitude(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xCA110 + len(backend_name))
     values = rng.normal(size=(64, 4))
     values[:4] = ((-1.0, 2.0, -3.0, 4.0), (0.0, -1.0, 0.0, 0.0),
@@ -143,8 +170,12 @@ def test_canonicalize_uses_hamilton_tie_policy_and_preserves_magnitude(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_references(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x51A9 + len(backend_name))
     q_values = rng.normal(size=(64, 4))
     ref_values = rng.normal(size=(64, 4))
@@ -159,16 +190,16 @@ def test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_refere
         distance = module.rotation_distance(q, reference)
         equivalent = module.rotations_equivalent(q, reference, atol=0.7)
     else:
-        aligned = []
+        aligned_rows = []
         distance = []
         equivalent = []
         for left, right in zip(q_values, ref_values):
             q = from_wxyz(module, left, False, False)
             reference = from_wxyz(module, right, False, False)
-            aligned.append(to_wxyz(module, module.align_sign(q, reference), False, False))
+            aligned_rows.append(to_wxyz(module, module.align_sign(q, reference), False, False))
             distance.append(module.rotation_distance(q, reference))
             equivalent.append(module.rotations_equivalent(q, reference, atol=0.7))
-        aligned = np.asarray(aligned)
+        aligned = np.asarray(aligned_rows)
         dots = np.sum(q_values * ref_values, axis=-1)
         expected_aligned = q_values * np.where(dots < 0.0, -1.0, 1.0)[:, None]
     np.testing.assert_allclose(aligned, expected_aligned, rtol=0, atol=0,
@@ -214,8 +245,12 @@ def test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_refere
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_axis_angle_and_two_vector_conversions_match_scipy(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xA81A + len(backend_name))
     count = 72
     axes = rng.normal(size=(count, 3))
@@ -336,8 +371,12 @@ def test_axis_angle_and_two_vector_conversions_match_scipy(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_euler_conversions_match_scipy_for_all_sequences(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xE013 + len(backend_name))
     angles = rng.uniform(-1.0, 1.0, size=(24, 3))
     if is_numpy:
@@ -411,8 +450,12 @@ def test_euler_conversions_match_scipy_for_all_sequences(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_euler_gimbal_status_matches_scipy_rotations(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     for sequence in EULER_SEQUENCES:
         proper = sequence[0].lower() == sequence[2].lower()
         singular_middle = 0.0 if proper else math.pi / 2.0
@@ -471,8 +514,14 @@ def test_euler_gimbal_status_matches_scipy_rotations(
 @pytest.mark.parametrize("component_axis", (0, -1))
 @pytest.mark.parametrize("sequence", EULER_SEQUENCES)
 def test_numpy_euler_independent_axes_and_read_only_batch(
-    backend_name, module, is_jpl, is_numpy, component_first, component_axis, sequence
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+    component_axis: int,
+    sequence: str,
+) -> None:
     rng = np.random.default_rng(0xA815 + len(backend_name))
     storage = rng.uniform(-45.0, 45.0, size=(2, 3, 8))
     angles = storage[:, :, ::2]
@@ -520,8 +569,12 @@ def test_numpy_euler_independent_axes_and_read_only_batch(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_rotation_vector_aliases_match_scipy(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xA115 + len(backend_name))
     vectors = rng.normal(size=(48, 3))
     vectors *= rng.uniform(0.0, math.pi, size=(48, 1)) / np.linalg.norm(
@@ -550,8 +603,12 @@ def test_rotation_vector_aliases_match_scipy(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_modified_rodrigues_parameters_match_closed_form_and_scipy(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0x0A2 + len(backend_name))
     sigma = rng.normal(scale=0.23, size=(64, 3))
     sigma_norm = np.linalg.norm(sigma, axis=-1)

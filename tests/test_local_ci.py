@@ -7,6 +7,7 @@ import io
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -46,7 +47,7 @@ def test_clean_checkout_then_repeat(
 def test_current_stops_and_reports_failed_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def fail(python, module, *args):
+    def fail(python: Path, module: str, *args: str) -> NoReturn:
         assert python == Path(sys.executable)
         assert module == "ruff"
         raise subprocess.CalledProcessError(7, module)

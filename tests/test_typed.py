@@ -1,6 +1,10 @@
 """Contract and reference checks for the named-field scalar backend."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Iterable
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -10,18 +14,28 @@ from quatops import dataclass, namedtuple, scalar
 try:
     from scipy.spatial.transform import Rotation
 except ImportError:
-    Rotation = None
+    HAS_SCIPY = False
+else:
+    HAS_SCIPY = True
 
 
 class BackendAssertions:
-    backend = None
-    def assert_components_close(self, actual, expected, *, rel_tol=1e-14, abs_tol=1e-14):
+    backend: ModuleType
+
+    def assert_components_close(
+        self,
+        actual: Iterable[float],
+        expected: Iterable[float],
+        *,
+        rel_tol: float = 1e-14,
+        abs_tol: float = 1e-14,
+    ) -> None:
         actual, expected = tuple(actual), tuple(expected)
         assert len(actual) == len(expected)
         for a, b in zip(actual, expected):
             np.testing.assert_allclose(a, b, rtol=rel_tol, atol=abs_tol)
 
-    def test_named_fields_and_tuple_interoperability(self):
+    def test_named_fields_and_tuple_interoperability(self) -> None:
         q = self.backend.Quaternion(w=2, x=3, y=4, z=5)
         assert (q.w, q.x, q.y, q.z) == (2, 3, 4, 5)
         assert tuple(q) == (2, 3, 4, 5)
@@ -30,7 +44,7 @@ class BackendAssertions:
         # Values can be used with the existing scalar backend directly.
         assert scalar.conjugate(q) == (2, -3, -4, -5)
 
-    def test_layout_conversion_types_and_no_hidden_normalization(self):
+    def test_layout_conversion_types_and_no_hidden_normalization(self) -> None:
         q = self.backend.from_xyzw([3, 4, 5, 2])
         assert type(q) is self.backend.Quaternion
         assert tuple(q) == (2, 3, 4, 5)
@@ -44,7 +58,7 @@ class BackendAssertions:
         assert tuple(self.backend.multiply(q, (1, 0, 0, 0))) == tuple(q)
         np.testing.assert_allclose(self.backend.norm(self.backend.normalize(q)), 1.0, rtol=0, atol=5e-8)
 
-    def test_all_operations_match_scalar_and_return_types(self):
+    def test_all_operations_match_scalar_and_return_types(self) -> None:
         q = self.backend.Quaternion(2, 3, -4, 5)
         r = self.backend.Quaternion(3, -1, 2, 4)
         for name, args in (
@@ -61,7 +75,7 @@ class BackendAssertions:
         assert type(vector) is tuple
         self.assert_components_close(vector, scalar.rotate(q, (1, 2, 3)))
 
-    def test_known_rotations_inverse_and_extremes(self):
+    def test_known_rotations_inverse_and_extremes(self) -> None:
         h = math.sqrt(0.5)
         z = self.backend.Quaternion(2*h, 0, 0, 2*h)
         x = self.backend.Quaternion(h, h, 0, 0)
@@ -75,7 +89,7 @@ class BackendAssertions:
             self.assert_components_close(self.backend.normalize(q), (.5, -.5, .5, -.5))
             self.assert_components_close(self.backend.multiply(q, self.backend.inverse(q)), (1, 0, 0, 0))
 
-    def test_invalid_zero_and_overflow(self):
+    def test_invalid_zero_and_overflow(self) -> None:
         # NamedTuple construction itself is unchecked; operations validate.
         for name in ('from_xyzw', 'to_xyzw', 'conjugate', 'norm', 'normalize', 'inverse'):
             fn = getattr(self.backend, name)
@@ -97,8 +111,8 @@ class BackendAssertions:
         with pytest.raises(OverflowError):
             self.backend.multiply((1e308, 0, 0, 0), (1e308, 0, 0, 0))
 
-    @pytest.mark.skipif(Rotation is None, reason='SciPy is not installed')
-    def test_against_scipy_with_explicit_layout_and_scale(self):
+    @pytest.mark.skipif(not HAS_SCIPY, reason='SciPy is not installed')
+    def test_against_scipy_with_explicit_layout_and_scale(self) -> None:
         rng = np.random.default_rng(207)
         for _ in range(25):
             q = self.backend.Quaternion(*(rng.normal(size=4) * rng.uniform(.1, 10)))
@@ -120,7 +134,7 @@ class BackendAssertions:
 class NamedTupleTests(BackendAssertions):
     backend = namedtuple
 
-    def test_is_indexable_tuple(self):
+    def test_is_indexable_tuple(self) -> None:
         q = self.backend.Quaternion(1, 2, 3, 4)
         assert isinstance(q, tuple)
         assert q[2] == 3
@@ -129,11 +143,11 @@ class NamedTupleTests(BackendAssertions):
 class DataclassTests(BackendAssertions):
     backend = dataclass
 
-    def test_dataclass_is_not_a_tuple(self):
+    def test_dataclass_is_not_a_tuple(self) -> None:
         q = self.backend.Quaternion(1, 2, 3, 4)
         assert not isinstance(q, tuple)
 
-    def test_inverse_reuses_one_reciprocal_and_matches_scalar_extremes(self):
+    def test_inverse_reuses_one_reciprocal_and_matches_scalar_extremes(self) -> None:
         for q in (
             (2.1, -3.4, 0.7, 1.2),
             (1e308, -4e307, 2e307, 1e307),

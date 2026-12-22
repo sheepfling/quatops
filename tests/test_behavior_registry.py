@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
@@ -98,14 +98,22 @@ def test_requires_exact_assertion_and_complete_test(problem: str, status: str) -
     properties = (
         [] if problem == "missing_assertion" else [("verified_contract", assertion)]
     )
-    phases = {
-        phase: SimpleNamespace(
-            failed=problem == phase,
-            skipped=problem == "skipped",
+    phases: dict[str, pytest.TestReport] = {}
+    for phase in ("setup", "call", "teardown"):
+        outcome: Literal["passed", "failed", "skipped"] = "passed"
+        if problem == phase:
+            outcome = "failed"
+        elif problem == "skipped":
+            outcome = "skipped"
+        phases[phase] = pytest.TestReport(
+            nodeid=case["nodeid"],
+            location=("contract.py", 0, "test_contract"),
+            keywords={},
+            outcome=outcome,
+            longrepr=None,
+            when=phase,
             user_properties=properties,
         )
-        for phase in ("setup", "call", "teardown")
-    }
     if problem == "missing_teardown":
         del phases["teardown"]
     node = case["nodeid"] if problem != "wrong_case" else "another_case"

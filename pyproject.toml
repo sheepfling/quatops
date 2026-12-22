@@ -101,4 +101,11 @@ reportUnsupportedDunderAll = "none"
 [tool.ruff.lint]
 # The package intentionally re-exports backend APIs with star imports.
 # Keep their targeted F403 suppressions active in ordinary Ruff runs.
-extend-select = ["F403"]
+extend-select = [
+    "F403",
+    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Require annotated parameters and returns throughout the test tree.
+"!tests/**" = ["ANN"]

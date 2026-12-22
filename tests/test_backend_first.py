@@ -1,8 +1,11 @@
 """Backend-first imports re-export the selected native kernels directly."""
 
+from __future__ import annotations
+
 import importlib
 import subprocess
 import sys
+from collections.abc import Iterable
 
 COMMON = (
     "from_xyzw",
@@ -50,13 +53,18 @@ COMMON = (
 JPL_EXTRA = ("from_hamilton", "to_hamilton")
 
 class BackendFirstTests:
-    def assert_direct_exports(self, alias_name, target_name, operations):
+    def assert_direct_exports(
+        self,
+        alias_name: str,
+        target_name: str,
+        operations: Iterable[str],
+    ) -> None:
         alias = importlib.import_module(alias_name)
         target = importlib.import_module(target_name)
         for name in operations:
             assert getattr(alias, name) is getattr(target, name)
 
-    def test_python_aliases_are_the_native_scalar_functions(self):
+    def test_python_aliases_are_the_native_scalar_functions(self) -> None:
         self.assert_direct_exports(
             "quatops.python.hamilton", "quatops.hamilton.scalar", COMMON
         )
@@ -64,7 +72,7 @@ class BackendFirstTests:
             "quatops.python.jpl", "quatops.jpl.scalar", COMMON + JPL_EXTRA
         )
 
-    def test_types_explicitly_select_convention_and_representation(self):
+    def test_types_explicitly_select_convention_and_representation(self) -> None:
         types = importlib.import_module("quatops.types")
         assert not hasattr(types, "Quaternion")
         assert types.HamiltonQuaternion is importlib.import_module("quatops.hamilton.dataclass").Quaternion
@@ -80,7 +88,7 @@ class BackendFirstTests:
                 for name in ("Quaternion", "AxisAngle", "RotVec"):
                     assert getattr(alias, name) is getattr(target, name)
 
-    def test_scalar_backend_first_imports_do_not_load_numpy_or_plainquat(self):
+    def test_scalar_backend_first_imports_do_not_load_numpy_or_plainquat(self) -> None:
         script = """\
 import sys
 from quatops import python, types
@@ -98,7 +106,7 @@ assert not any(name == 'plainquat' or name.startswith('plainquat.') for name in 
         )
         assert result.returncode == 0, result.stderr
 
-    def test_numpy_aliases_are_the_four_native_kernels(self):
+    def test_numpy_aliases_are_the_four_native_kernels(self) -> None:
         numpy_namespace = importlib.import_module("quatops.numpy")
         assert not hasattr(numpy_namespace, "multiply")
         for convention in ("hamilton", "jpl"):

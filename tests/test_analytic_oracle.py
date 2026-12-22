@@ -1,7 +1,11 @@
 """Independent complex-slice oracles for analytic quaternion operations."""
 
+from __future__ import annotations
+
 import cmath
 import math
+from collections.abc import Callable
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -14,7 +18,11 @@ ANALYTIC_FUNCTIONS = (
 )
 
 
-def _complex_slice(function, values: np.ndarray, is_jpl: bool) -> np.ndarray:
+def _complex_slice(
+    function: Callable[[complex], complex],
+    values: np.ndarray,
+    is_jpl: bool,
+) -> np.ndarray:
     """Evaluate f(w + i|v|), then lift its imaginary part along v."""
     result = np.empty_like(values, dtype=float)
     for index, (w, x, y, z) in enumerate(values):
@@ -36,8 +44,12 @@ def _complex_slice(function, values: np.ndarray, is_jpl: bool) -> np.ndarray:
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_analytic_functions_match_independent_complex_slices(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     rng = np.random.default_rng(0xA11A + len(backend_name))
     values = rng.normal(scale=0.42, size=(96, 4))
     values[:, 0] += 0.17
@@ -87,8 +99,12 @@ def test_analytic_functions_match_independent_complex_slices(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_analytic_real_axis_branch_and_component_extraction(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     values = np.array(((0.35, 0.0, 0.0, 0.0), (-1.5, 0.0, 0.0, 0.0),
                        (1.7, 0.0, 0.0, 0.0)))
     if is_numpy:
@@ -120,8 +136,12 @@ def test_analytic_real_axis_branch_and_component_extraction(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_log_negative_real_branch_matches_numpy_quaternion(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     values = np.array(((-2.0, 0.0, 0.0, 0.0), (-0.25, 0.0, 0.0, 0.0)))
     if is_numpy:
         operands = from_wxyz(module, values, True, component_first)
@@ -145,8 +165,12 @@ def test_log_negative_real_branch_matches_numpy_quaternion(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_analytic_log_rejects_zero_for_every_representation(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     zero = from_wxyz(module, np.zeros(4), is_numpy, component_first)
     with pytest.raises(ValueError, match="zero"):
         module.log(zero)

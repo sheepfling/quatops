@@ -1,6 +1,9 @@
 """Boundary and empty/batch contracts across all public representations."""
 
+from __future__ import annotations
+
 import math
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -15,7 +18,11 @@ from tests.oracle_support import (
 )
 
 
-def _empty_quaternions(module, is_numpy: bool, component_first: bool):
+def _empty_quaternions(
+    module: ModuleType,
+    is_numpy: bool,
+    component_first: bool,
+) -> tuple[()] | np.ndarray:
     if is_numpy:
         empty = np.empty((0, 4))
         return from_wxyz(module, empty, True, component_first)
@@ -27,8 +34,13 @@ def _empty_quaternions(module, is_numpy: bool, component_first: bool):
     BACKENDS,
     ids=[backend[0] for backend in BACKENDS],
 )
-def test_zero_and_singular_quaternion_contracts(backend_name, module, is_jpl,
-                                                is_numpy, component_first):
+def test_zero_and_singular_quaternion_contracts(
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     zero = from_wxyz(module, np.zeros(4), is_numpy, component_first)
     with pytest.raises(ValueError):
         module.normalize(zero)
@@ -72,8 +84,12 @@ def test_zero_and_singular_quaternion_contracts(backend_name, module, is_jpl,
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_rotation_and_matrix_singular_cases_are_rejected(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     with pytest.raises(ValueError):
         module.from_wxyz((1.0, 2.0, 3.0))
 
@@ -101,8 +117,12 @@ def test_rotation_and_matrix_singular_cases_are_rejected(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_matrix_conversion_tolerances_accept_only_documented_noise(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     near_rotation = np.eye(3)
     near_rotation[0, 0] += 2e-5
     matrix_input = orient_matrices(near_rotation, component_first)
@@ -137,8 +157,12 @@ def test_matrix_conversion_tolerances_accept_only_documented_noise(
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_rotation_vector_zero_small_and_half_turn_limits(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     vectors = np.array(((0.0, 0.0, 0.0), (1e-11, -2e-11, 3e-11),
                         (0.0, 0.0, math.pi)))
     vector_input = orient_vectors(vectors, component_first) if is_numpy else vectors
@@ -169,8 +193,12 @@ def test_rotation_vector_zero_small_and_half_turn_limits(
     ids=[backend[0] for backend in BACKENDS if backend[3]],
 )
 def test_numpy_empty_batches_keep_component_and_matrix_axes(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     empty_vectors = np.empty((0, 3))
     vector_input = orient_vectors(empty_vectors, component_first)
     q = module.from_rotation_vector(vector_input)

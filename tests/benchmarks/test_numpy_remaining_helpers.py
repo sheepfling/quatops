@@ -5,9 +5,16 @@ tests/benchmarks/test_numpy_remaining_helpers.py -m benchmark
 --benchmark-only --benchmark-group-by=group --benchmark-columns=median``.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from types import ModuleType
+from typing import Any
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from pytest_benchmark.fixture import BenchmarkFixture
 
 from quatops import _numpy
 from quatops.numpy.hamilton import wxyz as hamilton_wxyz
@@ -33,21 +40,25 @@ _SCALAR_FIRST_BACKENDS = (
 )
 
 
-def _without_numba(monkeypatch):
+def _without_numba(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_numpy, "_numba_rotation_kernel", lambda _name: None)
 
 
-def _fallback(monkeypatch, function):
+def _fallback(monkeypatch: pytest.MonkeyPatch, function: Callable[..., Any]) -> Any:
     with monkeypatch.context() as patch:
         _without_numba(patch)
         return function()
 
 
-def _coefficient_suite(backend):
+def _coefficient_suite(backend: ModuleType) -> tuple[np.ndarray, ...]:
     return backend.conjugate(_VALUES_WXYZ), backend.vector_part(_VALUES_WXYZ)
 
 
-def _transform_suite(backend, scalar_last, is_jpl):
+def _transform_suite(
+    backend: ModuleType,
+    scalar_last: bool,
+    is_jpl: bool,
+) -> tuple[np.ndarray, ...]:
     outputs = [
         backend.from_wxyz(_VALUES_WXYZ)
         if scalar_last
@@ -61,7 +72,7 @@ def _transform_suite(backend, scalar_last, is_jpl):
     return tuple(outputs)
 
 
-def _random_suite(backend):
+def _random_suite(backend: ModuleType) -> tuple[np.ndarray, ...]:
     return (
         backend.random_quaternion(
             size=COUNT, rng=np.random.default_rng(726)
@@ -72,12 +83,18 @@ def _random_suite(backend):
     )
 
 
-def _assert_exact_batches(actual, expected):
+def _assert_exact_batches(
+    actual: tuple[np.ndarray, ...],
+    expected: tuple[np.ndarray, ...],
+) -> None:
     for actual_value, expected_value in zip(actual, expected):
         assert_array_equal(actual_value, expected_value)
 
 
-def _assert_random_batches(actual, expected):
+def _assert_random_batches(
+    actual: tuple[np.ndarray, ...],
+    expected: tuple[np.ndarray, ...],
+) -> None:
     for actual_value, expected_value in zip(actual, expected):
         assert_allclose(actual_value, expected_value, rtol=3e-15, atol=3e-15)
 
@@ -88,8 +105,11 @@ def _assert_random_batches(actual, expected):
     ids=[case[0] for case in _SCALAR_FIRST_BACKENDS],
 )
 def test_scalar_first_coefficient_numba_matches_numpy(
-    label, backend, monkeypatch, benchmark
-):
+    label: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     function = lambda: _coefficient_suite(backend)
     expected = _fallback(monkeypatch, function)
     _assert_exact_batches(function(), expected)
@@ -103,8 +123,11 @@ def test_scalar_first_coefficient_numba_matches_numpy(
     ids=[case[0] for case in _SCALAR_FIRST_BACKENDS],
 )
 def test_scalar_first_coefficient_numpy_fallback_matches_numba(
-    label, backend, monkeypatch, benchmark
-):
+    label: str,
+    backend: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     function = lambda: _coefficient_suite(backend)
     expected = function()
     _without_numba(monkeypatch)
@@ -119,8 +142,13 @@ def test_scalar_first_coefficient_numpy_fallback_matches_numba(
     ids=[case[0] for case in _BACKENDS],
 )
 def test_component_transforms_numba_match_numpy(
-    label, backend, scalar_last, is_jpl, monkeypatch, benchmark
-):
+    label: str,
+    backend: ModuleType,
+    scalar_last: bool,
+    is_jpl: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     function = lambda: _transform_suite(backend, scalar_last, is_jpl)
     expected = _fallback(monkeypatch, function)
     _assert_exact_batches(function(), expected)
@@ -134,8 +162,13 @@ def test_component_transforms_numba_match_numpy(
     ids=[case[0] for case in _BACKENDS],
 )
 def test_component_transforms_numpy_fallback_matches_numba(
-    label, backend, scalar_last, is_jpl, monkeypatch, benchmark
-):
+    label: str,
+    backend: ModuleType,
+    scalar_last: bool,
+    is_jpl: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     function = lambda: _transform_suite(backend, scalar_last, is_jpl)
     expected = function()
     _without_numba(monkeypatch)
@@ -150,8 +183,13 @@ def test_component_transforms_numpy_fallback_matches_numba(
     ids=[case[0] for case in _BACKENDS],
 )
 def test_random_sampling_numba_matches_numpy(
-    label, backend, scalar_last, is_jpl, monkeypatch, benchmark
-):
+    label: str,
+    backend: ModuleType,
+    scalar_last: bool,
+    is_jpl: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     del scalar_last, is_jpl
     function = lambda: _random_suite(backend)
     expected = _fallback(monkeypatch, function)
@@ -166,8 +204,13 @@ def test_random_sampling_numba_matches_numpy(
     ids=[case[0] for case in _BACKENDS],
 )
 def test_random_sampling_numpy_fallback_matches_numba(
-    label, backend, scalar_last, is_jpl, monkeypatch, benchmark
-):
+    label: str,
+    backend: ModuleType,
+    scalar_last: bool,
+    is_jpl: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    benchmark: BenchmarkFixture,
+) -> None:
     del scalar_last, is_jpl
     function = lambda: _random_suite(backend)
     expected = function()

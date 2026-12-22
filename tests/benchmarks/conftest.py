@@ -1,5 +1,7 @@
 """Show numerical-library versions alongside benchmark results."""
 
+from __future__ import annotations
+
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy
@@ -7,7 +9,7 @@ import quaternion
 import scipy
 
 
-def pytest_report_header():
+def pytest_report_header() -> str:
     try:
         numba_version = version("numba")
     except PackageNotFoundError:

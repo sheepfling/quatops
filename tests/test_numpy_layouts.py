@@ -1,9 +1,12 @@
 """Cross-convention and component-order conformance of NumPy kernels."""
 
+from __future__ import annotations
+
 import importlib
 import inspect
 import math
 from contextlib import ExitStack
+from types import ModuleType
 from unittest.mock import patch
 
 import numpy as np
@@ -14,12 +17,16 @@ from quatops import scalar as h_scalar
 try:
     from scipy.spatial.transform import Rotation
 except ImportError:
-    Rotation = None
+    HAS_SCIPY = False
+else:
+    HAS_SCIPY = True
 
 
 class NumPyLayoutsTests:
+    backends: tuple[tuple[str, str, ModuleType], ...]
+
     @classmethod
-    def setup_class(cls):
+    def setup_class(cls) -> None:
         # An available NumPy must not silently hide an unavailable backend.
         cls.backends = (
             ("hamilton", "wxyz", importlib.import_module("quatops.hamilton.numpy_wxyz")),
@@ -29,7 +36,7 @@ class NumPyLayoutsTests:
         )
 
     @staticmethod
-    def from_h_physical(hq, convention, order):
+    def from_h_physical(hq: np.ndarray | tuple[float, ...], convention: str, order: str) -> np.ndarray:
         """Map Hamilton wxyz coordinates independently of library helpers."""
         q = np.asarray(hq, dtype=np.float64).copy()
         if convention == "jpl":
@@ -39,7 +46,7 @@ class NumPyLayoutsTests:
         return q
 
     @staticmethod
-    def to_h_physical(q, convention, order):
+    def to_h_physical(q: np.ndarray, convention: str, order: str) -> np.ndarray:
         q = np.asarray(q, dtype=np.float64)
         if order == "xyzw":
             q = q[..., [3, 0, 1, 2]]
@@ -49,7 +56,9 @@ class NumPyLayoutsTests:
             q[..., 1:] *= -1
         return q
 
-    def test_explicit_selection_and_legacy_aliases_have_no_runtime_selector(self):
+    def test_explicit_selection_and_legacy_aliases_have_no_runtime_selector(
+        self,
+    ) -> None:
         for convention, order, backend in self.backends:
             assert tuple(inspect.signature(backend.multiply).parameters) == ("lhs", "rhs")
             assert tuple(inspect.signature(backend.rotate).parameters) == ("q", "v")
@@ -63,7 +72,7 @@ class NumPyLayoutsTests:
             assert getattr(h_default, name) is getattr(h_legacy, name)
             assert getattr(j_default, name) is getattr(j_legacy, name)
 
-    def test_layout_reorder_is_separate_from_convention(self):
+    def test_layout_reorder_is_separate_from_convention(self) -> None:
         wxyz = np.array([[4, 1, 2, 3], [-2, 5, -1, 3]], dtype=np.int64)
         xyzw = wxyz[..., [1, 2, 3, 0]]
         original = wxyz.copy()
@@ -84,7 +93,7 @@ class NumPyLayoutsTests:
                 assert not np.array_equal(physical, a)
             np.testing.assert_array_equal(wxyz, original)
 
-    def test_algebra_rotation_composition_and_inverse(self):
+    def test_algebra_rotation_composition_and_inverse(self) -> None:
         hq, hr = (1., 2., -3., 4.), (2., -1., 3., 2.)
         v = (1., -2., 3.)
         expected_product = h_scalar.multiply(hq, hr)
@@ -111,7 +120,7 @@ class NumPyLayoutsTests:
             np.testing.assert_allclose(backend.rotate(backend.multiply(x, z), (0, 1, 0)),
                                        (-1, 0, 0), atol=1e-14)
 
-    def test_axis_angle_rotvec_pi_sign_subnormal_and_zeros(self):
+    def test_axis_angle_rotvec_pi_sign_subnormal_and_zeros(self) -> None:
         tiny = math.nextafter(0., 1.)
         hhalf = (0., -1., 0., 0.)
         for convention, order, backend in self.backends:
@@ -133,7 +142,7 @@ class NumPyLayoutsTests:
             for output in (backend.to_axis_angle(tiny_q), backend.to_rotvec(tiny_q), reconstructed):
                 assert not np.signbit(output[output == 0]).any()
 
-    def test_broadcast_views_empty_error_state_and_invalid_inputs(self):
+    def test_broadcast_views_empty_error_state_and_invalid_inputs(self) -> None:
         hqs = np.array([[[1., 2, -3, 4]], [[2., -1, 2, -3]]])
         hrs = np.array([[[1., 0, 0, 0], [0, 1, 0, 0], [2, 3, -1, 1]]])
         vectors = np.array([[[1., 2, 3], [2, -4, 1], [0, 1, 0]]])
@@ -184,7 +193,7 @@ class NumPyLayoutsTests:
             finally:
                 np.seterr(**old)
 
-    def test_hot_paths_do_not_call_other_modules_or_conversion_helpers(self):
+    def test_hot_paths_do_not_call_other_modules_or_conversion_helpers(self) -> None:
         # Capture the callables, then forbid convention or layout dispatch.
         for convention, order, backend in self.backends:
             multiply, rotate = backend.multiply, backend.rotate
@@ -209,8 +218,8 @@ class NumPyLayoutsTests:
                 np.testing.assert_allclose(multiply(q, identity), q, atol=0)
                 np.testing.assert_allclose(rotate(q, (1, 0, 0)), (0, 1, 0), atol=1e-14)
 
-    @pytest.mark.skipif(Rotation is None, reason="SciPy is not installed")
-    def test_scipy_development_oracle_for_all_four_modules(self):
+    @pytest.mark.skipif(not HAS_SCIPY, reason="SciPy is not installed")
+    def test_scipy_development_oracle_for_all_four_modules(self) -> None:
         rng = np.random.default_rng(417)
         hqs = rng.normal(size=(20, 1, 4)) * rng.uniform(.2, 4, size=(20, 1, 1))
         hrs = rng.normal(size=(1, 3, 4)) * rng.uniform(.2, 4, size=(1, 3, 1))

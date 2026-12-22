@@ -6,10 +6,16 @@ tests/benchmarks/test_numpy_remaining_candidates.py -m benchmark
 Correctness is checked before timing; measurements have no pass/fail threshold.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from types import ModuleType
+
 import numpy as np
 import pytest
 import quaternion
 from numpy.testing import assert_allclose, assert_array_equal
+from pytest_benchmark.fixture import BenchmarkFixture
 from scipy.spatial.transform import Rotation
 
 from quatops import _numpy as numpy_internal
@@ -51,7 +57,7 @@ HAM_OTHER_NUMPY_QUATERNION = quaternion.as_quat_array(
 ANGLE_TOLERANCE = 0.45
 
 
-def _hamilton_scalar_swing_twist():
+def _hamilton_scalar_swing_twist() -> np.ndarray:
     values = np.asarray(
         [
             hamilton_scalar.swing_twist(
@@ -63,7 +69,7 @@ def _hamilton_scalar_swing_twist():
     return values[..., (1, 2, 3, 0)]
 
 
-def _jpl_scalar_swing_twist():
+def _jpl_scalar_swing_twist() -> np.ndarray:
     return np.asarray(
         [
             jpl_scalar.swing_twist(tuple(q), tuple(axis))
@@ -72,7 +78,7 @@ def _jpl_scalar_swing_twist():
     )
 
 
-def _hamilton_scalar_squad():
+def _hamilton_scalar_squad() -> np.ndarray:
     result = []
     for q0, q1, a, b in zip(
         HAM_QUATERNIONS, HAM_OTHER, HAM_CONTROL_A, HAM_CONTROL_B
@@ -85,7 +91,7 @@ def _hamilton_scalar_squad():
     return np.asarray(result)
 
 
-def _jpl_scalar_squad():
+def _jpl_scalar_squad() -> np.ndarray:
     return np.asarray(
         [
             jpl_scalar.squad(tuple(q0), tuple(q1), tuple(a), tuple(b), 0.37)
@@ -96,11 +102,11 @@ def _jpl_scalar_squad():
     )
 
 
-def _hamilton_wxyz(value):
+def _hamilton_wxyz(value: np.ndarray) -> tuple[float, float, float, float]:
     return (value[3], value[0], value[1], value[2])
 
 
-def _hamilton_scalar_boxplus():
+def _hamilton_scalar_boxplus() -> np.ndarray:
     return np.asarray(
         [
             (value[1], value[2], value[3], value[0])
@@ -114,7 +120,7 @@ def _hamilton_scalar_boxplus():
     )
 
 
-def _hamilton_scalar_boxminus():
+def _hamilton_scalar_boxminus() -> np.ndarray:
     return np.asarray(
         [
             hamilton_scalar.boxminus(
@@ -125,7 +131,7 @@ def _hamilton_scalar_boxminus():
     )
 
 
-def _jpl_scalar_boxplus():
+def _jpl_scalar_boxplus() -> np.ndarray:
     return np.asarray(
         [
             jpl_scalar.boxplus(tuple(quaternion), tuple(delta))
@@ -134,7 +140,7 @@ def _jpl_scalar_boxplus():
     )
 
 
-def _jpl_scalar_boxminus():
+def _jpl_scalar_boxminus() -> np.ndarray:
     return np.asarray(
         [
             jpl_scalar.boxminus(tuple(quaternion), tuple(reference))
@@ -165,12 +171,12 @@ _BOX_CASES = (
 )
 
 
-def _assert_swing_twist_equal(actual, expected):
+def _assert_swing_twist_equal(actual: tuple[np.ndarray, np.ndarray], expected: np.ndarray) -> None:
     assert_allclose(actual[0], expected[:, 0], rtol=3e-13, atol=3e-13)
     assert_allclose(actual[1], expected[:, 1], rtol=3e-13, atol=3e-13)
 
 
-def _assert_rotation_result(actual, expected):
+def _assert_rotation_result(actual: np.ndarray, expected: Rotation) -> None:
     assert_allclose(
         Rotation.from_quat(actual).as_matrix(),
         expected.as_matrix(),
@@ -179,7 +185,7 @@ def _assert_rotation_result(actual, expected):
     )
 
 
-def test_hamilton_swing_twist_numpy(benchmark):
+def test_hamilton_swing_twist_numpy(benchmark: BenchmarkFixture) -> None:
     expected = _hamilton_scalar_swing_twist()
     actual = hamilton_numpy.swing_twist(HAM_QUATERNIONS, AXES)
     _assert_swing_twist_equal(actual, expected)
@@ -187,7 +193,10 @@ def test_hamilton_swing_twist_numpy(benchmark):
     benchmark(hamilton_numpy.swing_twist, HAM_QUATERNIONS, AXES)
 
 
-def test_hamilton_swing_twist_numpy_fallback(benchmark, monkeypatch):
+def test_hamilton_swing_twist_numpy_fallback(
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         numpy_internal, "_numba_rotation_kernel", lambda _name: None
     )
@@ -199,7 +208,7 @@ def test_hamilton_swing_twist_numpy_fallback(benchmark, monkeypatch):
     benchmark(hamilton_numpy.swing_twist, HAM_QUATERNIONS, AXES)
 
 
-def test_hamilton_swing_twist_scalar_loop(benchmark):
+def test_hamilton_swing_twist_scalar_loop(benchmark: BenchmarkFixture) -> None:
     expected = _hamilton_scalar_swing_twist()
     actual = hamilton_numpy.swing_twist(HAM_QUATERNIONS, AXES)
     _assert_swing_twist_equal(actual, expected)
@@ -207,7 +216,7 @@ def test_hamilton_swing_twist_scalar_loop(benchmark):
     benchmark(_hamilton_scalar_swing_twist)
 
 
-def test_jpl_swing_twist_numpy(benchmark):
+def test_jpl_swing_twist_numpy(benchmark: BenchmarkFixture) -> None:
     expected = _jpl_scalar_swing_twist()
     actual = jpl_numpy.swing_twist(JPL_QUATERNIONS, AXES)
     _assert_swing_twist_equal(actual, expected)
@@ -215,7 +224,10 @@ def test_jpl_swing_twist_numpy(benchmark):
     benchmark(jpl_numpy.swing_twist, JPL_QUATERNIONS, AXES)
 
 
-def test_jpl_swing_twist_numpy_fallback(benchmark, monkeypatch):
+def test_jpl_swing_twist_numpy_fallback(
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         numpy_internal, "_numba_rotation_kernel", lambda _name: None
     )
@@ -227,7 +239,7 @@ def test_jpl_swing_twist_numpy_fallback(benchmark, monkeypatch):
     benchmark(jpl_numpy.swing_twist, JPL_QUATERNIONS, AXES)
 
 
-def test_jpl_swing_twist_scalar_loop(benchmark):
+def test_jpl_swing_twist_scalar_loop(benchmark: BenchmarkFixture) -> None:
     expected = _jpl_scalar_swing_twist()
     actual = jpl_numpy.swing_twist(JPL_QUATERNIONS, AXES)
     _assert_swing_twist_equal(actual, expected)
@@ -235,7 +247,7 @@ def test_jpl_swing_twist_scalar_loop(benchmark):
     benchmark(_jpl_scalar_swing_twist)
 
 
-def test_hamilton_squad_numba_primitives(benchmark):
+def test_hamilton_squad_numba_primitives(benchmark: BenchmarkFixture) -> None:
     expected = _hamilton_scalar_squad()
     actual = hamilton_numpy.squad(
         HAM_QUATERNIONS, HAM_OTHER, HAM_CONTROL_A, HAM_CONTROL_B, 0.37
@@ -252,7 +264,10 @@ def test_hamilton_squad_numba_primitives(benchmark):
     )
 
 
-def test_hamilton_squad_numpy_fallback(benchmark, monkeypatch):
+def test_hamilton_squad_numpy_fallback(
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         numpy_internal, "_numba_rotation_kernel", lambda _name: None
     )
@@ -272,12 +287,12 @@ def test_hamilton_squad_numpy_fallback(benchmark, monkeypatch):
     )
 
 
-def test_hamilton_squad_scalar_loop(benchmark):
+def test_hamilton_squad_scalar_loop(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "SQUAD (Hamilton, 10k)"
     benchmark(_hamilton_scalar_squad)
 
 
-def test_jpl_squad_numba_primitives(benchmark):
+def test_jpl_squad_numba_primitives(benchmark: BenchmarkFixture) -> None:
     expected = _jpl_scalar_squad()
     actual = jpl_numpy.squad(
         JPL_QUATERNIONS, JPL_OTHER, JPL_CONTROL_A, JPL_CONTROL_B, 0.37
@@ -294,7 +309,10 @@ def test_jpl_squad_numba_primitives(benchmark):
     )
 
 
-def test_jpl_squad_numpy_fallback(benchmark, monkeypatch):
+def test_jpl_squad_numpy_fallback(
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         numpy_internal, "_numba_rotation_kernel", lambda _name: None
     )
@@ -314,7 +332,7 @@ def test_jpl_squad_numpy_fallback(benchmark, monkeypatch):
     )
 
 
-def test_jpl_squad_scalar_loop(benchmark):
+def test_jpl_squad_scalar_loop(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "SQUAD (JPL, 10k)"
     benchmark(_jpl_scalar_squad)
 
@@ -329,16 +347,16 @@ def test_jpl_squad_scalar_loop(benchmark):
     ids=("Hamilton", "JPL"),
 )
 def test_box_operation_numba_primitives(
-    benchmark,
-    operation,
-    convention,
-    backend,
-    quaternions,
-    other,
-    deltas,
-    scalar_boxplus,
-    scalar_boxminus,
-):
+    benchmark: BenchmarkFixture,
+    operation: str,
+    convention: str,
+    backend: ModuleType,
+    quaternions: np.ndarray,
+    other: np.ndarray,
+    deltas: np.ndarray,
+    scalar_boxplus: Callable[[], np.ndarray],
+    scalar_boxminus: Callable[[], np.ndarray],
+) -> None:
     if operation == "boxplus":
         args, expected = (quaternions, deltas), scalar_boxplus()
     else:
@@ -360,17 +378,17 @@ def test_box_operation_numba_primitives(
     ids=("Hamilton", "JPL"),
 )
 def test_box_operation_numpy_fallback(
-    benchmark,
-    monkeypatch,
-    operation,
-    convention,
-    backend,
-    quaternions,
-    other,
-    deltas,
-    scalar_boxplus,
-    scalar_boxminus,
-):
+    benchmark: BenchmarkFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    convention: str,
+    backend: ModuleType,
+    quaternions: np.ndarray,
+    other: np.ndarray,
+    deltas: np.ndarray,
+    scalar_boxplus: Callable[[], np.ndarray],
+    scalar_boxminus: Callable[[], np.ndarray],
+) -> None:
     monkeypatch.setattr(
         numpy_internal, "_numba_rotation_kernel", lambda _name: None
     )
@@ -396,18 +414,18 @@ def test_box_operation_numpy_fallback(
     ids=("Hamilton", "JPL"),
 )
 def test_box_operation_scalar_loop(
-    benchmark,
-    operation,
-    convention,
-    scalar_boxplus,
-    scalar_boxminus,
-):
+    benchmark: BenchmarkFixture,
+    operation: str,
+    convention: str,
+    scalar_boxplus: Callable[[], np.ndarray],
+    scalar_boxminus: Callable[[], np.ndarray],
+) -> None:
     scalar_operation = scalar_boxplus if operation == "boxplus" else scalar_boxminus
     benchmark.group = f"{operation} ({convention}, 10k)"
     benchmark(scalar_operation)
 
 
-def test_left_divide_quatops(benchmark):
+def test_left_divide_quatops(benchmark: BenchmarkFixture) -> None:
     actual = hamilton_numpy.left_divide(HAM_QUATERNIONS, HAM_OTHER)
     scipy_expected = HAM_SCIPY.inv() * HAM_OTHER_SCIPY
     _assert_rotation_result(actual, scipy_expected)
@@ -424,19 +442,19 @@ def test_left_divide_quatops(benchmark):
     benchmark(hamilton_numpy.left_divide, HAM_QUATERNIONS, HAM_OTHER)
 
 
-def test_left_divide_numpy_quaternion(benchmark):
+def test_left_divide_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "left_divide (10k unit quaternions)"
     benchmark(
         lambda: 1.0 / HAM_NUMPY_QUATERNION * HAM_OTHER_NUMPY_QUATERNION
     )
 
 
-def test_left_divide_scipy(benchmark):
+def test_left_divide_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "left_divide (10k unit quaternions)"
     benchmark(lambda: HAM_SCIPY.inv() * HAM_OTHER_SCIPY)
 
 
-def test_right_divide_quatops(benchmark):
+def test_right_divide_quatops(benchmark: BenchmarkFixture) -> None:
     actual = hamilton_numpy.right_divide(HAM_QUATERNIONS, HAM_OTHER)
     scipy_expected = HAM_SCIPY * HAM_OTHER_SCIPY.inv()
     _assert_rotation_result(actual, scipy_expected)
@@ -451,17 +469,17 @@ def test_right_divide_quatops(benchmark):
     benchmark(hamilton_numpy.right_divide, HAM_QUATERNIONS, HAM_OTHER)
 
 
-def test_right_divide_numpy_quaternion(benchmark):
+def test_right_divide_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "right_divide (10k unit quaternions)"
     benchmark(HAM_NUMPY_QUATERNION.__truediv__, HAM_OTHER_NUMPY_QUATERNION)
 
 
-def test_right_divide_scipy(benchmark):
+def test_right_divide_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "right_divide (10k unit quaternions)"
     benchmark(lambda: HAM_SCIPY * HAM_OTHER_SCIPY.inv())
 
 
-def test_rotation_distance_quatops(benchmark):
+def test_rotation_distance_quatops(benchmark: BenchmarkFixture) -> None:
     expected = quaternion.rotation_intrinsic_distance(
         HAM_NUMPY_QUATERNION, HAM_OTHER_NUMPY_QUATERNION
     )
@@ -472,7 +490,7 @@ def test_rotation_distance_quatops(benchmark):
     benchmark(hamilton_numpy.rotation_distance, HAM_QUATERNIONS, HAM_OTHER)
 
 
-def test_rotation_distance_numpy_quaternion(benchmark):
+def test_rotation_distance_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "rotation_distance (10k)"
     benchmark(
         quaternion.rotation_intrinsic_distance,
@@ -481,12 +499,12 @@ def test_rotation_distance_numpy_quaternion(benchmark):
     )
 
 
-def test_rotation_distance_scipy(benchmark):
+def test_rotation_distance_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "rotation_distance (10k)"
     benchmark(lambda: (HAM_SCIPY.inv() * HAM_OTHER_SCIPY).magnitude())
 
 
-def test_rotations_equivalent_quatops(benchmark):
+def test_rotations_equivalent_quatops(benchmark: BenchmarkFixture) -> None:
     distances = quaternion.rotation_intrinsic_distance(
         HAM_NUMPY_QUATERNION, HAM_OTHER_NUMPY_QUATERNION
     )
@@ -504,7 +522,7 @@ def test_rotations_equivalent_quatops(benchmark):
     )
 
 
-def test_rotations_equivalent_numpy_quaternion(benchmark):
+def test_rotations_equivalent_numpy_quaternion(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "rotations_equivalent (10k)"
     benchmark(
         lambda: quaternion.rotation_intrinsic_distance(
@@ -514,7 +532,7 @@ def test_rotations_equivalent_numpy_quaternion(benchmark):
     )
 
 
-def test_rotations_equivalent_scipy(benchmark):
+def test_rotations_equivalent_scipy(benchmark: BenchmarkFixture) -> None:
     benchmark.group = "rotations_equivalent (10k)"
     benchmark(
         lambda: (HAM_SCIPY.inv() * HAM_OTHER_SCIPY).magnitude()

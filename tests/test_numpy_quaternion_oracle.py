@@ -1,6 +1,10 @@
 """Seeded Monte Carlo checks against the independent numpy-quaternion package."""
 
+from __future__ import annotations
+
 import math
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -38,7 +42,13 @@ ARRAY_SAMPLES = 1024
 SCALAR_SAMPLES = 192
 
 
-def _apply(module, operation: str, lhs, rhs, exponent):
+def _apply(
+    module: ModuleType,
+    operation: str,
+    lhs: Any,
+    rhs: Any,
+    exponent: float | np.ndarray,
+) -> Any:
     if operation in {"add", "subtract", "multiply", "divide", "left_divide",
                      "right_divide", "commutator", "power_quaternion"}:
         return getattr(module, operation)(lhs, rhs)
@@ -49,7 +59,12 @@ def _apply(module, operation: str, lhs, rhs, exponent):
     return getattr(module, operation)(lhs)
 
 
-def _assert_coefficients(actual, expected, backend_name: str, operation: str) -> None:
+def _assert_coefficients(
+    actual: Any,
+    expected: Any,
+    backend_name: str,
+    operation: str,
+) -> None:
     np.testing.assert_allclose(
         actual, expected, rtol=4e-12, atol=4e-12,
         err_msg=f"{backend_name}.{operation} disagrees with numpy-quaternion",
@@ -62,8 +77,12 @@ def _assert_coefficients(actual, expected, backend_name: str, operation: str) ->
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_random_generic_quaternion_operations_match_numpy_quaternion(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     """Compare generic algebra against numpy-quaternion on seeded random inputs."""
     sample_count = ARRAY_SAMPLES if is_numpy else SCALAR_SAMPLES
     rng = np.random.default_rng(0x514F + len(backend_name))
@@ -126,7 +145,7 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
             _assert_coefficients(actual_coefficients, expected_coefficients,
                                  backend_name, operation)
         else:
-            actual_coefficients = []
+            actual_coefficients_rows = []
             for index in range(sample_count):
                 lhs_item = _from_wxyz(module, lhs_values[index], False, False)
                 rhs_item = _from_wxyz(module, rhs_values[index], False, False)
@@ -145,9 +164,9 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
                 else:
                     actual = _apply(module, operation, lhs_item, rhs_item,
                                     float(real_exponents[index]))
-                actual_coefficients.append(_to_wxyz(module, actual, False, False))
+                actual_coefficients_rows.append(_to_wxyz(module, actual, False, False))
             expected_coefficients = _reference_coefficients(reference, is_jpl)
-            _assert_coefficients(np.asarray(actual_coefficients), expected_coefficients,
+            _assert_coefficients(np.asarray(actual_coefficients_rows), expected_coefficients,
                                  backend_name, operation)
 
     # Coefficient-space reductions are also sampled independently of quaternion algebra.
@@ -186,15 +205,15 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
         np.testing.assert_allclose(actual_vector, lhs_values[:, 1:], rtol=0, atol=0,
                                    err_msg=f"{backend_name}.vector_part")
     else:
-        actual_normalized = []
-        actual_vector = []
+        actual_normalized_rows = []
+        actual_vector_rows = []
         for index in range(sample_count):
             q_item = _from_wxyz(module, lhs_values[index], False, False)
-            actual_normalized.append(_to_wxyz(module, module.normalize(q_item), False, False))
-            actual_vector.append(tuple(module.vector_part(q_item)))
-        _assert_coefficients(np.asarray(actual_normalized), lhs_values / q_norms[:, None],
+            actual_normalized_rows.append(_to_wxyz(module, module.normalize(q_item), False, False))
+            actual_vector_rows.append(tuple(module.vector_part(q_item)))
+        _assert_coefficients(np.asarray(actual_normalized_rows), lhs_values / q_norms[:, None],
                              backend_name, "normalize")
-        np.testing.assert_allclose(actual_vector, lhs_values[:, 1:], rtol=0, atol=0,
+        np.testing.assert_allclose(actual_vector_rows, lhs_values[:, 1:], rtol=0, atol=0,
                                    err_msg=f"{backend_name}.vector_part")
 
 
@@ -203,8 +222,13 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
     BACKENDS,
     ids=[backend[0] for backend in BACKENDS],
 )
-def test_integer_powers_match_numpy_quaternion(backend_name, module, is_jpl,
-                                              is_numpy, component_first):
+def test_integer_powers_match_numpy_quaternion(
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     """Exercise the integer-power algorithm separately from real powers."""
     rng = np.random.default_rng(0x1A7E + len(backend_name))
     count = 64
@@ -244,8 +268,12 @@ def test_integer_powers_match_numpy_quaternion(backend_name, module, is_jpl,
     ids=[backend[0] for backend in BACKENDS],
 )
 def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
-    backend_name, module, is_jpl, is_numpy, component_first
-):
+    backend_name: str,
+    module: ModuleType,
+    is_jpl: bool,
+    is_numpy: bool,
+    component_first: bool,
+) -> None:
     """Check rotation-vector conversions, matrices, and vector action in Monte Carlo."""
     sample_count = ARRAY_SAMPLES if is_numpy else SCALAR_SAMPLES
     rng = np.random.default_rng(0x50A5 + len(backend_name))

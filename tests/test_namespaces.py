@@ -1,5 +1,7 @@
 """Explicit convention imports, backwards compatibility, and layouts."""
 
+from __future__ import annotations
+
 import inspect
 from contextlib import ExitStack
 from unittest.mock import patch
@@ -28,7 +30,7 @@ JPL_MODULES = (j_scalar, j_namedtuple, j_dataclass, j_numpy)
 
 
 class HamiltonNamespaceTests:
-    def test_hamilton_functions_are_direct_exports_without_forwarders(self):
+    def test_hamilton_functions_are_direct_exports_without_forwarders(self) -> None:
         for legacy, explicit in ALL_PAIRS:
             assert explicit.__all__ == legacy.__all__
             for name in legacy.__all__:
@@ -39,7 +41,7 @@ class HamiltonNamespaceTests:
                 for name in ('Quaternion', 'AxisAngle', 'RotVec'):
                     assert getattr(explicit, name) is getattr(legacy, name)
 
-    def test_convention_is_chosen_by_module_without_a_parameter(self):
+    def test_convention_is_chosen_by_module_without_a_parameter(self) -> None:
         for legacy, explicit in ALL_PAIRS:
             assert tuple(inspect.signature(explicit.multiply).parameters) == ('lhs', 'rhs')
             assert tuple(inspect.signature(explicit.rotate).parameters) == ('q', 'v')
@@ -52,7 +54,7 @@ class HamiltonNamespaceTests:
                     fn((1, 2, float('nan'), 4))
             assert tuple(legacy.multiply((0, 1, 0, 0), (0, 0, 1, 0))) == (0, 0, 0, 1)
 
-    def test_explicit_jpl_conversions_change_convention_not_only_storage(self):
+    def test_explicit_jpl_conversions_change_convention_not_only_storage(self) -> None:
         for backend in JPL_MODULES:
             assert tuple(inspect.signature(backend.multiply).parameters) == ('lhs', 'rhs')
             assert tuple(inspect.signature(backend.rotate).parameters) == ('q', 'v')
@@ -69,7 +71,7 @@ class HamiltonNamespaceTests:
                 assert type(backend.from_hamilton(hamilton)) is backend.Quaternion
                 assert type(backend.to_hamilton(jpl)) is tuple
 
-    def test_jpl_hot_paths_do_not_call_conversion_or_hamilton_kernels(self):
+    def test_jpl_hot_paths_do_not_call_conversion_or_hamilton_kernels(self) -> None:
         # Convention-neutral formulas share function objects. Convention-
         # dependent hot kernels must not convert or dispatch through Hamilton.
         hamilton_kernels = (
@@ -119,7 +121,7 @@ class HamiltonNamespaceTests:
                     getattr(backend, name)(*args)
                 if backend is not j_numpy:
                     backend.from_rotation_matrix(((1, 0, 0), (0, 1, 0), (0, 0, 1)))
-                    for name, args in (
+                    for name, extra_args in (
                         ('asin', (q,)), ('acos', (q,)), ('atan', (q,)),
                         ('asinh', (q,)), ('acosh', (q,)), ('atanh', (q,)),
                         ('expm1', (q,)), ('log1p', (q,)), ('log2', (q,)),
@@ -146,9 +148,9 @@ class HamiltonNamespaceTests:
                                                        (0, 0, 1, 3), (0, 0, 0, 1)),)),
                         ('so3_adjoint', (q,)),
                     ):
-                        getattr(backend, name)(*args)
+                        getattr(backend, name)(*extra_args)
 
-    def test_jpl_convention_neutral_scalar_kernels_are_direct_aliases(self):
+    def test_jpl_convention_neutral_scalar_kernels_are_direct_aliases(self) -> None:
         for name in (
             'dot', 'norm_squared', 'skew_matrix', 'so3_left_jacobian',
             'so3_right_jacobian', 'so3_left_jacobian_inverse',
@@ -158,7 +160,7 @@ class HamiltonNamespaceTests:
         assert j_scalar.random_rotation is j_scalar.random_quaternion
         assert j_scalar.so3_adjoint is j_scalar.to_rotation_matrix
 
-    def test_numpy_layouts_keep_shape_and_inputs_unchanged(self):
+    def test_numpy_layouts_keep_shape_and_inputs_unchanged(self) -> None:
         q = np.array([[[1, 2, 3, 4]], [[5, 6, 7, 8]]], dtype=np.int64)
         old = q.copy()
         q.flags.writeable = False
@@ -172,7 +174,7 @@ class HamiltonNamespaceTests:
         assert h_numpy.to_wxyz(empty).shape == (0, 2, 4)
         np.testing.assert_array_equal(q, old)
 
-    def test_numpy_namespace_requires_convention_and_layout_modules(self):
+    def test_numpy_namespace_requires_convention_and_layout_modules(self) -> None:
         import quatops.numpy as namespace
         import quatops.numpy.hamilton as hamilton_namespace
         import quatops.numpy.jpl as jpl_namespace

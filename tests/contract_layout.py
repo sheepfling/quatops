@@ -1,5 +1,9 @@
 """Map physical Hamilton wxyz fixtures to canonical public input and output layouts."""
 
+from __future__ import annotations
+
+from typing import Any
+
 import numpy as np
 
 from tests.oracle_support import NUMPY_MODULES, SCALAR_MODULES
@@ -12,7 +16,7 @@ CANONICAL = (
 )
 
 
-def native(module, value, kind):
+def native(module: str, value: Any, kind: str) -> Any:
     """Use q for quaternion, v for vector, m for matrix and s for scalar axes."""
     data = np.asarray(value).view()
     if kind == "q":

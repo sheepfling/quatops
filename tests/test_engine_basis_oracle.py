@@ -1,6 +1,9 @@
 """SciPy-oracle tests for low-overhead game-engine basis conversions."""
 
+from __future__ import annotations
+
 import itertools
+from collections.abc import Iterator
 from importlib.util import find_spec
 
 import numpy as np
@@ -18,7 +21,7 @@ from quatops.types.jpl_namedtuple import Quaternion as JPLNamedTuple
 NUMBA_AVAILABLE = find_spec("numba") is not None
 
 
-def _all_signed_axes():
+def _all_signed_axes() -> Iterator[tuple[str, ...]]:
     for permutation in itertools.permutations("xyz"):
         for signs in itertools.product((1, -1), repeat=3):
             yield tuple(
@@ -27,7 +30,7 @@ def _all_signed_axes():
             )
 
 
-def _matrix_from_axes(axes):
+def _matrix_from_axes(axes: tuple[str, ...]) -> np.ndarray:
     """Build B independently from the map object under test."""
     matrix = np.zeros((3, 3), dtype=float)
     for row, axis in enumerate(axes):
@@ -38,7 +41,9 @@ def _matrix_from_axes(axes):
 
 
 @pytest.mark.parametrize("axes", tuple(_all_signed_axes()))
-def test_scalar_maps_match_scipy_rotation_matrix_for_all_signed_axis_maps(axes):
+def test_scalar_maps_match_scipy_rotation_matrix_for_all_signed_axis_maps(
+    axes: tuple[str, ...],
+) -> None:
     rng = np.random.default_rng(0xE113 + sum(map(ord, "".join(axes))))
     rotations = Rotation.random(24, random_state=rng)
     source_xyzw = rotations.as_quat()
@@ -64,7 +69,7 @@ def test_scalar_maps_match_scipy_rotation_matrix_for_all_signed_axis_maps(axes):
         np.testing.assert_allclose(actual, expected, rtol=0.0, atol=2e-14)
 
 
-def test_numpy_maps_preserve_layout_dtype_and_match_scipy():
+def test_numpy_maps_preserve_layout_dtype_and_match_scipy() -> None:
     rng = np.random.default_rng(0xE11E)
     source_xyzw = Rotation.random(32, random_state=rng).as_quat().astype(np.float32)
     axes = ("y", "z", "-x")
@@ -107,7 +112,9 @@ def test_numpy_maps_preserve_layout_dtype_and_match_scipy():
 
 
 @pytest.mark.parametrize("axes", tuple(_all_signed_axes()))
-def test_basis_map_commutes_with_shortest_slerp_against_scipy(axes):
+def test_basis_map_commutes_with_shortest_slerp_against_scipy(
+    axes: tuple[str, ...],
+) -> None:
     rng = np.random.default_rng(0x51E2)
     source = Rotation.random(2, random_state=rng)
     times = np.linspace(0.0, 1.0, 21)
@@ -134,24 +141,24 @@ def test_basis_map_commutes_with_shortest_slerp_against_scipy(axes):
     [(), ("x", "y"), ("x", "y", "y"), ("x", "y", "z", "w"),
      ("x", "y", "q"), ("++x", "y", "z")],
 )
-def test_signed_axis_map_rejects_invalid_axes(axes):
+def test_signed_axis_map_rejects_invalid_axes(axes: tuple[str, ...]) -> None:
     with pytest.raises((TypeError, ValueError)):
         SignedAxisMap(axes)
 
 
-def test_map_rejects_quaternion_with_wrong_component_count():
+def test_map_rejects_quaternion_with_wrong_component_count() -> None:
     axis_map = SignedAxisMap(("x", "y", "z"))
     with pytest.raises(ValueError, match="exactly four"):
         axis_map.map_hamilton_xyzw((1.0, 0.0, 0.0))
 
 
-def test_signed_axis_map_is_immutable_after_compilation():
+def test_signed_axis_map_is_immutable_after_compilation() -> None:
     axis_map = SignedAxisMap(("x", "y", "z"))
     with pytest.raises(AttributeError, match="immutable"):
         axis_map.destination_axes = ("y", "x", "z")
 
 
-def test_scalar_map_accepts_quatops_namedtuple_and_dataclass_values():
+def test_scalar_map_accepts_quatops_namedtuple_and_dataclass_values() -> None:
     axis_map = SignedAxisMap(("x", "y", "-z"))
     hamilton_wxyz = (0.5, 0.1, -0.2, 0.3)
     jpl_xyzw = (-0.1, 0.2, -0.3, 0.5)
@@ -170,7 +177,7 @@ def test_scalar_map_accepts_quatops_namedtuple_and_dataclass_values():
     assert axis_map.map_jpl_xyzw(JPLDataclass(*jpl_xyzw)) == expected_jpl
 
 
-def test_numpy_map_rejects_invalid_component_axis_and_shape():
+def test_numpy_map_rejects_invalid_component_axis_and_shape() -> None:
     axis_map = SignedAxisMap(("x", "y", "z"))
     with pytest.raises(ValueError, match="out of range"):
         engine_numpy.map_hamilton_xyzw(np.ones((2, 4)), axis_map, component_axis=3)
@@ -189,8 +196,10 @@ def test_numpy_map_rejects_invalid_component_axis_and_shape():
     ),
 )
 def test_large_numpy_engine_maps_compile_and_match_scalar(
-    array_map, scalar_map, source_kind
-):
+    array_map: str,
+    scalar_map: str,
+    source_kind: str,
+) -> None:
     from quatops import _numpy as numpy_internal
 
     rng = np.random.default_rng(0xE61E)
@@ -220,7 +229,9 @@ def test_large_numpy_engine_maps_compile_and_match_scalar(
     assert numpy_internal._NUMBA_ROTATION_KERNELS["engine_axis_map"].nopython_signatures
 
 
-def test_numpy_engine_map_uses_numpy_fallback_without_numba(monkeypatch):
+def test_numpy_engine_map_uses_numpy_fallback_without_numba(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     axis_map = SignedAxisMap(("y", "-z", "x"))
     values = Rotation.random(160, random_state=0).as_quat()
     expected = np.asarray([axis_map.map_hamilton_xyzw(tuple(value)) for value in values])
