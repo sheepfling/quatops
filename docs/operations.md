@@ -31,6 +31,9 @@ python3 -m scripts.core_catalog > catalog.csv
 Run `python3 -m scripts.ci coverage` from the repository root.
 Filter `build/core-coverage/coverage.csv` by operation and backend, or
 `build/core-coverage/behaviors.csv` by convention, layout, route and status.
+The [Solà cross-reference](sola_equations.csv) maps equations to operations.
+See [formula notes and source editions](API.md#solà-formula-notes) for corrections.
+Filter `build/core-coverage/sola.csv` by `kind = identity` for direct checks.
 [Local CI and coverage queries](contributing/VERIFICATION.md) explain the
 checks and the combined JSON report.
 
