@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+The alpha covers 87 shared operations and two JPL conversions. See the
+[operation guide](docs/operations.md) for supported scalar and NumPy layouts,
+[API limits](docs/API.md#conventions-and-errors) for numerical assumptions,
+and [verification guide](docs/contributing/VERIFICATION.md) for local checks.
+Extreme component ratios and cancellation can still lose precision.
+Game integrations and experimental converters remain outside the alpha.
+
+- Adds direct numerical checks for 55 [Solà equation groups](docs/sola_equations.csv)
+  across 34 operations. The checks cover selected identities in sections 1–4.
+  Ambient coefficient derivatives, right-endpoint sampled integration and
+  the changing-axis correction remain proposals.
+- Adds `python3 -m scripts.ci numba` for isolated Python 3.12 and 3.15
+  checks of accelerated and fallback behavior.
+
 - Adds `python3 -m scripts.ci` for checkout setup and local checks.
   Coverage results are available in the terminal, JSON and CSV.
 - Catalogs scalar and NumPy operations and verifies primary references

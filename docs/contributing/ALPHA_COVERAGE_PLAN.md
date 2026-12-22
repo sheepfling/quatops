@@ -4,7 +4,9 @@
 [behavioral registry](../behavior_contracts.json) covers 1,144 requirements
 across 12,414 canonical cases. See [verification](VERIFICATION.md#behavioral-verification)
 for the local commands and evidence rules. Step 4 now includes a dispatch audit
-and a reproducible hot-path comparison. Release qualification remains open.
+and a reproducible hot-path comparison. The [Solà checks](VERIFICATION.md#check-a-solà-equation)
+cover 55 groups across 34 operations. Release qualification remains open
+until the candidate passes package and hosted checks and receives review.
 
 The alpha covers the scalar and NumPy API in the [operation catalog](../operations.json).
 Game integrations and experimental converters stay outside this review.
