@@ -52,14 +52,52 @@ magnitude and do not normalize. The JPL `to_hamilton` result is a plain wxyz
 tuple for scalar representations or a float64 array for NumPy; it is not a
 JPL `Quaternion` with misleading component labels.
 
-Hamilton/JPL labels alone do not determine storage or action. For example,
-JPL's SPICE toolkit itself uses a Hamilton product; its documentation explains
-the related engineering convention and sign mapping. [SPICE quaternion
-conventions](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/cspice/qxq_c.html).
-For SciPy's Hamilton scalar-last quaternion input, first express a JPL value
-in `xyzw` order and then convert it as `(-jx, -jy, -jz, jw)`. Merely
-reordering JPL components does not make them a physically equivalent SciPy
-quaternion.
+### Hamilton and JPL interoperability
+
+Record four choices at an interface. Which product is used? Where does the
+scalar go? Does the operation rotate a vector or change coordinates? Which
+frame supplies the input and which receives the output? In a right-handed
+basis, both QuatOps families use **active** rotations. The sign of the
+quaternion cross term does not change the physical coordinate axes.
+
+Write both operands in the same `wxyz` order. Let `H` and `J` denote the
+two products and let `C(w,v) = (w,−v)`. Two rules answer different questions.
+
+| What stays fixed? | Identity | How to use it |
+| --- | --- | --- |
+| Written coefficients | `J(p,q) = H(q,p)` | Compare the algebras. The basis product `ij` is `k` in Hamilton and `−k` in JPL. |
+| Physical rotations and direction | `J(C(p),C(q)) = C(H(p,q))` | Convert both inputs with `from_hamilton` and keep their order. The right operand still acts first. |
+
+The second rule follows from the first because conjugation reverses a
+Hamilton product. Reversing the arguments again after conversion changes
+the result for noncommuting rotations.
+
+**Quarter-turn check.** Let `s = √(1/2)`. A positive 90° active turn about
++Z sends +X to +Y. Hamilton `wxyz` stores `(s,0,0,s)` and JPL `xyzw`
+stores `(0,0,−s,s)`. Merely reordering the Hamilton input to `(0,0,s,s)`
+and reading it as JPL sends +X to −Y. For [SciPy’s scalar-last input](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.from_quat.html),
+convert a JPL `xyzw` value to `(−jx,−jy,−jz,jw)` for the same action.
+
+**Reference guide**
+
+- [Solà, §3.1, Table 2](https://arxiv.org/pdf/1711.02508v1#page=34)
+  compares two *passive* convention bundles. The local-to-global and
+  global-to-local directions in that table are choices. Reversing the
+  direction as well as changing algebra explains the cancellation in
+  [equation 156](https://arxiv.org/pdf/1711.02508v1#page=38).
+- [Sommer et al., §I-A, equation 2](https://arxiv.org/pdf/1801.07478#page=2)
+  defines the flipped product and explains the original matrix-order problem.
+- [Trawny and Roumeliotis, TR 2005-002, Rev. 57, §§1.1–1.2](https://mediawiki.isr.tecnico.ulisboa.pt/images/d/db/Indirect_Kalman_Filter_for_3D_Attitude_Estimation.pdf#page=4)
+  put the scalar last. Equation 9 gives the negative skew block for left
+  multiplication. Check the frame labels before using their filter equations.
+- [NAIF, CSPICE `qxq_c`](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/cspice/qxq_c.html)
+  uses scalar-first Hamilton multiplication. Its engineering-to-SPICE
+  mapping for a fixed matrix matches `to_hamilton` on JPL `xyzw` values.
+  The organization name alone cannot identify a product.
+
+[Convention tests](../tests/test_convention_products.py) check both rules
+and the quarter-turn example against QuatOps. These are formula checks.
+They do not run SPICE or a third-party filter.
 
 ## Representations and construction
 
