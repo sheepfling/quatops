@@ -15,9 +15,7 @@ def groups(catalog, path=SOURCE):
             first, last = int(row["first"]), int(row["last"])
             operations = row["operations"].split()
             check = row["check"]
-            if row["kind"] == "related":
-                valid = operations and check == "primary"
-            elif row["kind"] == "identity":
+            if row["kind"] == "identity":
                 valid = operations and re.fullmatch(
                     r"tests/test_\w+_oracle\.py::test_sola_\w+", check
                 )
@@ -53,8 +51,6 @@ def results(catalog, entries):
         for operation in group["operations"].split():
             for entry in by_operation[operation]:
                 test = group["check"]
-                if test == "primary":
-                    test = entry["expected_test"]
                 node = f"{test}[{entry['module']}]"
                 passed = node == entry["primary"] or node in entry["other_calls"]
                 yield {

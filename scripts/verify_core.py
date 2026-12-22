@@ -145,10 +145,9 @@ def main() -> int:
         print(
             f"Missing Solà evidence: {row['first']} {row['operation']} {row['nodeid']}"
         )
-    for kind in ("identity", "related"):
-        total = sum(row["kind"] == kind for row in links)
-        failed = sum(row["kind"] == kind for row in unmatched)
-        print(f"{total - failed}/{total} Solà {kind} links with evidence")
+    print(
+        f"{len(links) - len(unmatched)}/{len(links)} Solà identity links with evidence"
+    )
     for item in missing[:20]:
         print(f"{item['status']}: {item['nodeid']}")
     print(f"{len(behaviors) - len(missing)}/{len(behaviors)} behavior cases passed")

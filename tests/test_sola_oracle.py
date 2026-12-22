@@ -171,3 +171,209 @@ def test_sola_fixed_axis(name, api, jpl, batch, first):
     check_quaternion(
         name, actual, coeff(base * Rotation.from_rotvec(angle * axis)), batch
     )
+
+
+def product(p, q):
+    """Hamilton product of two scalar-first reference arrays, (12–16)."""
+    a, b = p[1:], q[1:]
+    return np.r_[p[0] * q[0] - a @ b, p[0] * b + q[0] * a + np.cross(a, b)]
+
+
+@backends
+def test_sola_components(name, api, jpl, batch, first):
+    """1–11, 144–146. Change algebra separately from storage order."""
+    p, q, r = np.r_[1.2, R], np.r_[-0.8, S], np.r_[0.0, S - R]
+    a, b, c = (native(name, x, "q") for x in (p, q, r))
+    sign = -1 if jpl else 1
+    raw = np.r_[p[0], sign * R]
+    np.testing.assert_allclose(api.scalar_part(a), p[0])
+    np.testing.assert_allclose(tuple(api.vector_part(a)), raw[1:])
+    np.testing.assert_allclose(tuple(api.to_wxyz(a)), raw)
+    check_quaternion(name, api.from_wxyz(raw), p, batch)
+    for value in (api.add(a, b), api.add(b, a)):
+        check_quaternion(name, value, p + q, batch)
+    for value in (api.add(a, api.add(b, c)), api.add(api.add(a, b), c)):
+        check_quaternion(name, value, p + q + r, batch)
+    # Use positive i,j coefficients in each algebra, so i*j is ±k.
+    i, j, k = (native(name, np.r_[0.0, sign * axis], "q") for axis in np.eye(3))
+    np.testing.assert_allclose(tuple(api.multiply(i, j)), sign * np.asarray(k))
+    if jpl:
+        check_quaternion(name, api.from_hamilton(p), p, batch)
+        np.testing.assert_allclose(tuple(api.to_hamilton(a)), p)
+
+
+@backends
+def test_sola_products(name, api, jpl, batch, first):
+    """12–21, 23–36. Include non-unit factors and pure vectors."""
+    for p, q in ((np.r_[1.2, R], np.r_[-0.8, S]), (np.r_[0.0, R], np.r_[0.0, S])):
+        a, b = native(name, p, "q"), native(name, q, "q")
+        pq = product(p, q)
+        ab = api.multiply(a, b)
+        for out in (
+            ab,
+            api.to_left_matrix(a) @ np.asarray(b),
+            api.to_right_matrix(b) @ np.asarray(a),
+        ):
+            check_quaternion(name, out, pq, batch)
+        np.testing.assert_allclose(np.asarray(api.skew_matrix(R)) @ S, np.cross(R, S))
+        check_quaternion(
+            name, api.commutator(a, b), np.r_[0.0, 2 * np.cross(R, S)], batch
+        )
+        conj = p * [1, -1, -1, -1]
+        check_quaternion(name, api.conjugate(a), conj, batch)
+        for out in (
+            api.conjugate(ab),
+            api.multiply(api.conjugate(b), api.conjugate(a)),
+        ):
+            check_quaternion(name, out, pq * [1, -1, -1, -1], batch)
+        np.testing.assert_allclose(api.norm_squared(a), p @ p)
+        np.testing.assert_allclose(api.norm(a), np.linalg.norm(p))
+        np.testing.assert_allclose(api.norm(ab), np.linalg.norm(p) * np.linalg.norm(q))
+        check_quaternion(
+            name, api.multiply(a, api.conjugate(a)), np.r_[p @ p, 0.0, 0.0, 0.0], batch
+        )
+        inv = api.inverse(a)
+        check_quaternion(name, inv, conj / (p @ p), batch)
+        for out in (api.multiply(a, inv), api.multiply(inv, a)):
+            check_quaternion(name, out, np.array([1.0, 0.0, 0.0, 0.0]), batch)
+        check_quaternion(name, api.normalize(a), p / np.linalg.norm(p), batch)
+
+
+@backends
+def test_sola_polar(name, api, jpl, batch, first):
+    """37–53. Evaluate powers in the complex plane spanned by 1 and u."""
+    theta = np.linalg.norm(R)
+    axis = R / theta
+
+    def polar(angle):
+        return np.r_[np.cos(angle), axis * np.sin(angle)]
+
+    pure = native(name, np.r_[0.0, R], "q")
+    for n in range(1, 5):
+        check_quaternion(
+            name, api.power(pure, n), theta**n * polar(n * np.pi / 2), batch
+        )
+    for real in (0.0, 0.7):
+        mag = np.exp(real)
+        x = native(name, np.r_[real, R], "q")
+        q = native(name, mag * polar(theta), "q")
+        check_quaternion(name, api.exp(x), mag * polar(theta), batch)
+        check_quaternion(name, api.log(q), np.r_[real, R], batch)
+        for t in (-0.5, 0.3, 1.7):
+            for fn in (api.pow_real, api.power):
+                check_quaternion(name, fn(q, t), mag**t * polar(t * theta), batch)
+
+
+@backends
+def test_sola_rotation_action(name, api, jpl, batch, first):
+    """54, 58–62, 73–88, 107–118, 170, 206. Independent Rodrigues formula."""
+    axis = R / np.linalg.norm(R)
+    x, y, z = axis
+    skew = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    for angle in (0.0, np.linalg.norm(R), np.pi):
+        mat = np.eye(3) + np.sin(angle) * skew + (1 - np.cos(angle)) * (skew @ skew)
+        q = np.r_[np.cos(angle / 2), axis * np.sin(angle / 2)]
+        value = api.from_rotvec(native(name, angle * axis, "v"))
+        check_quaternion(name, value, q, batch)
+        actual = np.asarray(api.to_rotation_matrix(value))
+        np.testing.assert_allclose(actual, mat, atol=2e-14)
+        np.testing.assert_allclose(actual.T @ actual, np.eye(3), atol=2e-14)
+        np.testing.assert_allclose(np.linalg.det(actual), 1.0, rtol=2e-14)
+        restored = api.from_rotation_matrix(mat)
+        r = np.asarray(tuple(api.to_rotvec(restored)))
+        np.testing.assert_allclose(np.linalg.norm(r), angle, atol=2e-14)
+        np.testing.assert_allclose(Rotation.from_rotvec(r).as_matrix(), mat, atol=2e-14)
+        for v in (S, S / np.linalg.norm(S)):
+            sandwich = product(product(q, np.r_[0.0, v]), q * [1, -1, -1, -1])
+            rotated = tuple(api.rotate(value, native(name, v, "v")))
+            np.testing.assert_allclose(rotated, sandwich[1:], atol=2e-14)
+            np.testing.assert_allclose(rotated, mat @ v, atol=2e-14)
+        h = 1e-5
+        derivative = np.column_stack(
+            [
+                (
+                    np.array(tuple(api.rotate(value, S + d)))
+                    - np.array(tuple(api.rotate(value, S - d)))
+                )
+                / (2 * h)
+                for d in h * np.eye(3)
+            ]
+        )
+        np.testing.assert_allclose(derivative, actual, atol=3e-11, rtol=1e-10)
+
+
+@backends
+def test_sola_small_angle(name, api, jpl, batch, first):
+    """50, 105–106. Cubic Taylor approximation around positive identity."""
+    v = 1e-4 * R
+    w = np.sqrt(1 - v @ v)
+    q = native(name, np.r_[w, v], "q")
+    approx = (v / w) * (1 - v @ v / (3 * w * w))
+    check_quaternion(name, api.log(q), np.r_[0.0, approx], batch)
+    np.testing.assert_allclose(
+        tuple(api.to_rotvec(q)), 2 * approx, rtol=2e-14, atol=1e-19
+    )
+
+
+@backends
+def test_sola_slerp(name, api, jpl, batch, first):
+    """124–135. Sine weights on S³ with and without hemisphere alignment."""
+    p, q = (coeff(Rotation.from_rotvec(r)) for r in (R, S))
+    for endpoint, shortest in ((q, True), (-q, True), (-q, False)):
+        target = -endpoint if shortest and p @ endpoint < 0 else endpoint
+        angle = np.arccos(p @ target)
+        for t in (0.0, 0.25, 0.6, 1.0):
+            expected = (
+                np.sin((1 - t) * angle) * p + np.sin(t * angle) * target
+            ) / np.sin(angle)
+            actual = api.slerp(
+                native(name, p, "q"), native(name, endpoint, "q"), t, shortest=shortest
+            )
+            check_quaternion(name, actual, expected, batch)
+
+
+@backends
+def test_sola_perturbations(name, api, jpl, batch, first):
+    """157–162, 190–195. Compare both operators to independent group products."""
+    base = Rotation.from_rotvec(R)
+    q = native(name, coeff(base), "q")
+    for delta in (S, 1e-5 * S):
+        inc = Rotation.from_rotvec(delta)
+        for frame, result in (("body", base * inc), ("world", inc * base)):
+            plus = api.boxplus(q, native(name, delta, "v"), frame=frame)
+            check_quaternion(name, plus, coeff(result), batch)
+            minus = api.boxminus(native(name, coeff(result), "q"), q, frame=frame)
+            np.testing.assert_allclose(tuple(minus), delta, atol=2e-14, rtol=2e-13)
+
+
+@backends
+def test_sola_rate_steps(name, api, jpl, batch, first):
+    """68–72, 99–100, 196–199, 215, 218–219. Ordered nonparallel steps."""
+    base = Rotation.from_rotvec(S)
+    p = coeff(base)
+    q = native(name, p, "q")
+    times = np.array([0.0, 0.1, 0.45, 0.6])
+    rates = np.stack([R, S, R - S, -R])
+    dq = api.quaternion_derivative(q, native(name, R, "v"), frame="body")
+    check_quaternion(name, dq, product(p, np.r_[0.0, R]) / 2, batch)
+    for method in ("left", "midpoint"):
+        expected = base
+        for i, dt in enumerate(np.diff(times)):
+            rate = rates[i] if method == "left" else (rates[i] + rates[i + 1]) / 2
+            delta = dt * rate
+            inc = Rotation.from_rotvec(delta)
+            check_quaternion(
+                name, api.from_rotvec(native(name, delta, "v")), coeff(inc), batch
+            )
+            step = api.integrate_angular_velocity(
+                native(name, coeff(expected), "q"),
+                native(name, rate, "v"),
+                dt,
+                frame="body",
+            )
+            expected = expected * inc
+            check_quaternion(name, step, coeff(expected), batch)
+        actual = api.integrate_angular_velocity_samples(
+            q, native(name, rates, "v"), times, method=method, frame="body"
+        )
+        check_quaternion(name, actual, coeff(expected), batch)

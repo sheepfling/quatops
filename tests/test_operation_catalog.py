@@ -153,7 +153,6 @@ def test_sola_groups_match_oracle_sources():
         "context",
         "candidate",
         "identity",
-        "related",
     }
     checks = {
         f"tests/{path.name}::{test}"
@@ -172,7 +171,14 @@ def test_sola_groups_match_oracle_sources():
         ("228,229,", "228,228,"),
         ("scalar_part ", "unknown_operation "),
         ("candidate,,,", "candidate,rotate,primary,"),
-        ("related,add,primary,", "related,add,,"),
+        (
+            "identity,add,tests/test_sola_oracle.py::test_sola_components,",
+            "related,add,primary,",
+        ),
+        (
+            "identity,add,tests/test_sola_oracle.py::test_sola_components,",
+            "identity,add,primary,",
+        ),
     ],
 )
 def test_invalid_sola_group_fails(tmp_path, old, new):

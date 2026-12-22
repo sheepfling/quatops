@@ -10,8 +10,10 @@ Use [arXiv v1](https://arxiv.org/pdf/1711.02508v1) for page and equation
 numbers. The [CSV](../docs/sola_equations.csv) covers §§1–4 through
 (229c). The filter equations and appendices are outside this review.
 [Local CI](../docs/contributing/VERIFICATION.md#check-a-solà-equation)
-reports direct checks separately from related API tests. Neither implies
-a proof of every step in a group.
+requires direct numerical checks for each of the 55 mapped groups.
+The checks exercise the properties in the CSV's `scope` column on selected
+inputs. They do not prove every intermediate step or cover all inputs.
+The other 16 groups contain background or possible extensions.
 
 The [identity tests](../tests/test_sola_oracle.py) use active rotations
 in a right-handed frame. Read the mapping with these conventions in mind.

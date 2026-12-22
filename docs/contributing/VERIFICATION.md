@@ -125,9 +125,8 @@ Filter this source by `candidate` for possible extensions or `context` for
 background. Neither receives test credit.
 
 The generated `sola.csv` and JSON `sola` rows expand the remaining groups.
-An `identity` row requires the stated numerical check. A `related` row
-requires the operation's primary test and makes no claim that it checks
-the equation itself. The verifier requires the exact backend test ID and
+Each `identity` row names a dedicated numerical test. A general API test
+cannot satisfy it. The verifier requires the exact backend test ID and
 an observed successful call in a passing test phase. Multiple links can
 share one test. Read `scope` for the property and its limits.
 
