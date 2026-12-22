@@ -1,6 +1,11 @@
 """Independent active right-handed attitude cases in every native layout."""
 
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
 from importlib import import_module
+from types import ModuleType
+from typing import Any, Optional, Union
 
 import numpy as np
 import pytest
@@ -9,6 +14,12 @@ from scipy.spatial.transform import Rotation
 
 from tests.contract_layout import CANONICAL, native
 from tests.oracle_support import NUMPY_MODULES
+
+# The first argument is an array. Other inputs can include a scalar time.
+# A missing reference value means the operation must reject the input.
+Arguments = tuple[Union[np.ndarray, float], ...]
+Expected = Union[np.ndarray, float, bool]
+Example = tuple[Arguments, Optional[Expected]]
 
 JAC = tuple(
     f"so3_{side}_jacobian{suffix}"
@@ -35,7 +46,7 @@ ATTITUDE = (
 )
 
 
-def variants(op, batch):
+def variants(op: str, batch: bool) -> Iterator[str]:
     yield from ("reference", "malformed", "nonfinite", "zero")
     if batch:
         yield from ("batch", "invalid_batch", "invalid_dtype", "empty")
@@ -83,11 +94,11 @@ Q = np.roll(A.as_quat(), 1)
 X = np.array([0.0, 1.0, 0.0, 0.0])
 
 
-def arc(angle):
+def arc(angle: float) -> np.ndarray:
     return np.array([np.cos(angle), 0.0, 0.0, np.sin(angle)])
 
 
-def matrix_reference(op, v):
+def matrix_reference(op: str, v: np.ndarray) -> np.ndarray:
     # Integrate exp(t [v]x) from 0 to 1 via a block matrix exponential.
     skew = np.cross(v, np.eye(3)).T
     if op == "skew_matrix":
@@ -99,10 +110,10 @@ def matrix_reference(op, v):
     return np.linalg.inv(j) if op.endswith("inverse") else j
 
 
-def frame_case(op, v):
+def frame_case(op: str, v: str) -> Example:
     world = v == "world"
 
-    def compose(current, delta):
+    def compose(current: Rotation, delta: np.ndarray) -> Rotation:
         change = Rotation.from_rotvec(delta)
         return change * current if world else current * change
 
@@ -130,7 +141,7 @@ def frame_case(op, v):
     return args, np.roll(compose(A, R * dt if op == STEP else R).as_quat(), 1)
 
 
-def interpolation(op, v, t):
+def interpolation(op: str, v: str, t: float) -> Example:
     # Coaxial rotations reduce spherical interpolation to signed angle arithmetic.
     if op == "squad":
         angle = 0.6 * t + 2 * t * (1 - t) * (0.2 - 0.5 * t)
@@ -149,7 +160,7 @@ def interpolation(op, v, t):
     return args, blend / np.linalg.norm(blend)
 
 
-def example(op, v):
+def example(op: str, v: str) -> Example:
     if op in FRAMED:
         return frame_case(op, v)
     if op in INTERP:
@@ -179,7 +190,12 @@ def example(op, v):
     return (2 * Q,), A.as_matrix()
 
 
-def kinds(op):
+def kinds(op: str) -> tuple[str, str]:
+    """Return one layout code per argument and one for the result.
+
+    The native fixture adapter uses q for coefficients, v for physical
+    vectors, m for matrices and s for scalar values or sample times.
+    """
     if op in JAC or op == "skew_matrix":
         return "v", "m"
     if op in COMPARE:
@@ -198,12 +214,12 @@ def kinds(op):
     }.get(op, ("q", "q"))
 
 
-def check(api, op, v):
+def check(api: ModuleType, op: str, v: str) -> bool:
     module = api.__name__
     batch = module in NUMPY_MODULES
     inputs, output = kinds(op)
     args, expected = example(op, v)
-    opts = {}
+    opts: dict[str, str | bool] = {}
     if v == "world":
         opts["frame"] = "world"
     if v == "left":
@@ -211,17 +227,17 @@ def check(api, op, v):
     if v == "long_arc":
         opts["shortest"] = False
 
-    def call(values, **kwargs):
+    def call(values: Sequence[object], **kwargs: object) -> Any:
         assert len(values) == len(inputs)
         packed = [native(module, a, k) for a, k in zip(values, inputs)]
         return getattr(api, op)(*packed, **kwargs)
 
-    def reject(values, **kwargs):
+    def reject(values: Sequence[object], **kwargs: object) -> bool:
         with pytest.raises(ValueError):
             call(values, **kwargs)
         return True
 
-    def match(values, want, **kwargs):
+    def match(values: Sequence[object], want: object, **kwargs: object) -> bool:
         got = call(values, **kwargs)
         if batch:
             assert got.dtype == (
@@ -240,11 +256,12 @@ def check(api, op, v):
         return True
 
     first, *rest = args
+    assert isinstance(first, np.ndarray)
     if v == "zero" and inputs[0] == "q":
-        values = (np.zeros_like(first), *rest)
+        zero_args = (np.zeros_like(first), *rest)
         if op in (SEQ, "align_sign", "canonicalize", DERIV):
-            return match(values, values[0])
-        return reject(values)
+            return match(zero_args, zero_args[0])
+        return reject(zero_args)
     if v == "malformed":
         return reject((first[..., :-1], *rest))
     if v in ("nonfinite", "invalid_batch", "invalid_dtype"):
@@ -257,12 +274,16 @@ def check(api, op, v):
     if v in ("batch", "empty"):
         shape = (2, 3 if v == "batch" else 0)
         first_shape = (2, 1) if rest else shape
-        values = [np.broadcast_to(first, first_shape + first.shape)]
+        values: list[np.ndarray | float] = [
+            np.broadcast_to(first, first_shape + first.shape)
+        ]
         values.extend(
             np.broadcast_to(a, (1, shape[1]) + np.shape(a)) if np.ndim(a) else a
             for a in rest
         )
-        return match(values, np.broadcast_to(expected, shape + np.shape(expected)))
+        assert expected is not None
+        target = np.asarray(expected)
+        return match(values, np.broadcast_to(target, shape + target.shape))
     if v == "empty_validation":
         empty = (np.empty((0, 4)), *rest)
         return (
@@ -272,6 +293,7 @@ def check(api, op, v):
         )
     if v == "mixed_samples":
         rates, times = rest
+        assert isinstance(rates, np.ndarray) and isinstance(times, np.ndarray)
         # Different time grids and initial attitudes broadcast independently.
         grids = np.stack([times, 2 * times])
         starts = np.stack([I, Q])[:, None, :]
@@ -311,6 +333,7 @@ def check(api, op, v):
             for times in ([0, 1, 1], [0, 1, 0.5], [0, 1, np.inf])
         )
     if v == "sample_count":
+        assert isinstance(args[1], np.ndarray) and isinstance(args[2], np.ndarray)
         return reject((first, args[1], args[2][:2])) and reject(
             (first, args[1][:0], args[2][:0])
         )
@@ -322,7 +345,9 @@ def check(api, op, v):
 
 
 @pytest.mark.parametrize("module,requirement", PARAMETERS)
-def test_attitude(request, module, requirement):
+def test_attitude(
+    request: pytest.FixtureRequest, module: str, requirement: str
+) -> None:
     api = import_module(module)
     assert check(api, *requirement.split("."))
     request.node.user_properties.append(

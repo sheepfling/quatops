@@ -1,11 +1,14 @@
 """Guard against silently shrinking the pilot or mistaking test reach for proof."""
 
+from __future__ import annotations
+
 from types import SimpleNamespace
 
 import pytest
 
-from scripts.behavior_contracts import REGISTRY, cases, results
-from scripts.core_catalog import ROOT, load_catalog
+from scripts import REGISTRY, ROOT
+from scripts.behavior_contracts import cases, results
+from scripts.core_catalog import load_catalog
 from tests.test_algebra_contracts import ALGEBRA
 from tests.test_algebra_contracts import PARAMETERS as ALGEBRA_CASES
 from tests.test_analytic_contracts import ANALYTIC
@@ -26,7 +29,7 @@ from tests.test_rotate_contracts import (
 )
 
 
-def test_registry_matches_independently_defined_rotate_cases():
+def test_registry_matches_independently_defined_rotate_cases() -> None:
     registry = load_catalog(REGISTRY)
     expected = {
         f"tests/test_rotate_contracts.py::test_{test}[{module}-{variant}]"
@@ -53,7 +56,7 @@ def test_registry_matches_independently_defined_rotate_cases():
 
 
 @pytest.mark.parametrize("problem", ["unknown", "selector", "route", "missing_backend"])
-def test_invalid_registry_fails(problem):
+def test_invalid_registry_fails(problem: str) -> None:
     registry = load_catalog(REGISTRY)
     catalog = load_catalog()
     if problem == "unknown":
@@ -83,7 +86,7 @@ def test_invalid_registry_fails(problem):
         ("missing_teardown", "gap"),
     ],
 )
-def test_requires_exact_assertion_and_complete_test(problem, status):
+def test_requires_exact_assertion_and_complete_test(problem: str, status: str) -> None:
     case = next(
         c
         for c in cases(load_catalog(), load_catalog(REGISTRY))
@@ -130,7 +133,12 @@ def test_requires_exact_assertion_and_complete_test(problem, status):
         ("Analytic functions", "analytic", ANALYTIC, ANALYTIC_CASES),
     ],
 )
-def test_registry_matches_independent_cases(category, suite, operations, parameters):
+def test_registry_matches_independent_cases(
+    category: str,
+    suite: str,
+    operations: tuple[str, ...],
+    parameters: list[tuple[str, str]],
+) -> None:
     catalog = load_catalog()
     registry = load_catalog(REGISTRY)
     family = {
@@ -151,7 +159,7 @@ def test_registry_matches_independent_cases(category, suite, operations, paramet
     assert set(actual) == expected
 
 
-def test_repeated_group_member_is_rejected():
+def test_repeated_group_member_is_rejected() -> None:
     registry = load_catalog(REGISTRY)
     group = registry["groups"]["order"]["operations"]
     group.append(group[0])
@@ -159,14 +167,14 @@ def test_repeated_group_member_is_rejected():
         list(cases(load_catalog(), registry))
 
 
-def test_group_prefix_cannot_duplicate_a_requirement():
+def test_group_prefix_cannot_duplicate_a_requirement() -> None:
     registry = load_catalog(REGISTRY)
     registry["groups"]["algebra.batch"]["operations"].append("from_rotvec")
     with pytest.raises(ValueError, match="Duplicate requirement: from_rotvec.batch"):
         list(cases(load_catalog(), registry))
 
 
-def test_dispatch_inventory_covers_each_numpy_pair_and_core_kernel():
+def test_dispatch_inventory_covers_each_numpy_pair_and_core_kernel() -> None:
     from quatops import _numpy
     from scripts.core_catalog import matrix
 
@@ -221,7 +229,7 @@ def test_dispatch_inventory_covers_each_numpy_pair_and_core_kernel():
         ("on_failure", ["norm"]),
     ],
 )
-def test_invalid_dispatch_probe_fails(field, value):
+def test_invalid_dispatch_probe_fails(field: str, value: object) -> None:
     registry = load_catalog(REGISTRY)
     registry["dispatch"]["norm.dispatch"][field] = value
     with pytest.raises(ValueError):

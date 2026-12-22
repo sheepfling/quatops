@@ -1,5 +1,7 @@
 """Principal branches, exceptional inputs and independent slice references."""
 
+from __future__ import annotations
+
 import cmath
 import math
 from importlib import import_module
@@ -258,7 +260,12 @@ def check_dispatch(op, variant, jpl, monkeypatch, pack, matches, rejects):
 
 
 @pytest.mark.parametrize("module,requirement", PARAMETERS)
-def test_analytic(request, module, requirement, monkeypatch):
+def test_analytic(
+    request: pytest.FixtureRequest,
+    module: str,
+    requirement: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     api = import_module(module)
     op, variant = requirement.split(".")
     verified = check(api, op, variant, monkeypatch)

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts import sola
-from scripts.behavior_contracts import REGISTRY, cases, results
+from scripts import REGISTRY, sola
+from scripts.behavior_contracts import cases, results
 from scripts.core_catalog import load_catalog, rows, write_report
 from tests import oracle_support
 

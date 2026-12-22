@@ -16,7 +16,9 @@ from quatops.numpy.hamilton import wxyz as hamilton_wxyz
 from quatops.numpy.hamilton import xyzw as hamilton_xyzw
 from quatops.numpy.jpl import wxyz as jpl_wxyz
 from quatops.numpy.jpl import xyzw as jpl_xyzw
-from scripts.behavior_contracts import REGISTRY, cases, load_catalog
+from scripts import REGISTRY
+from scripts.behavior_contracts import cases
+from scripts.core_catalog import load_catalog
 
 NUMBA_AVAILABLE = find_spec("numba") is not None
 COUNT = 128

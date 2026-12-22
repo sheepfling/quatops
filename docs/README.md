@@ -14,8 +14,6 @@
 
 ## For contributors
 
-- [Alpha coverage plan](contributing/ALPHA_COVERAGE_PLAN.md) tracks the
-  behavioral registry and release checks.
 - [Verification](contributing/VERIFICATION.md): development setup, routine
   checks, and how to run the test suite.
 - [Oracle coverage](contributing/ORACLE_COVERAGE.md): independent references

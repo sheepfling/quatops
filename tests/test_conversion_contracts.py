@@ -1,5 +1,7 @@
 """Deterministic conversion contracts, independent of registry selectors."""
 
+from __future__ import annotations
+
 from importlib import import_module
 from math import cos, pi, sin, sqrt
 
@@ -301,7 +303,9 @@ def check(api, op, variant):
 
 
 @pytest.mark.parametrize("module,requirement", PARAMETERS)
-def test_conversion(request, module, requirement):
+def test_conversion(
+    request: pytest.FixtureRequest, module: str, requirement: str
+) -> None:
     api = import_module(module)
     op, variant = requirement.split(".")
     verified = check(api, op, variant)

@@ -1,5 +1,7 @@
 """Deterministic alignment, estimation and sampling contracts."""
 
+from __future__ import annotations
+
 from importlib import import_module
 from unittest.mock import Mock
 
@@ -251,7 +253,9 @@ def check(api, op, v):
 
 
 @pytest.mark.parametrize("module,requirement", PARAMETERS)
-def test_estimation(request, module, requirement):
+def test_estimation(
+    request: pytest.FixtureRequest, module: str, requirement: str
+) -> None:
     api = import_module(module)
     assert check(api, *requirement.split("."))
     request.node.user_properties.append(

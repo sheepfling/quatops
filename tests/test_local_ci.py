@@ -1,5 +1,9 @@
 """Exercise the checkout command without installing tools or launching nested CI."""
 
+from __future__ import annotations
+
+import csv
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +13,9 @@ import pytest
 from scripts import ci
 
 
-def test_clean_checkout_then_repeat(tmp_path, monkeypatch):
+def test_clean_checkout_then_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     python = tmp_path / "env" / "python"
     monkeypatch.setattr(ci, "VENV", python.parent)
     monkeypatch.setattr(ci, "PYTHON", python)
@@ -37,7 +43,9 @@ def test_clean_checkout_then_repeat(tmp_path, monkeypatch):
     assert calls == checks
 
 
-def test_current_stops_and_reports_failed_check(monkeypatch, capsys):
+def test_current_stops_and_reports_failed_check(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     def fail(python, module, *args):
         assert python == Path(sys.executable)
         assert module == "ruff"
@@ -48,13 +56,15 @@ def test_current_stops_and_reports_failed_check(monkeypatch, capsys):
     assert "-m scripts.ci --current lint" in capsys.readouterr().err
 
 
-def test_current_cannot_install_into_host():
+def test_current_cannot_install_into_host() -> None:
     with pytest.raises(SystemExit) as result:
         ci.main(["--current", "setup"])
     assert result.value.code == 2
 
 
-def test_numba_uses_both_versions_and_distinct_reports(monkeypatch):
+def test_numba_uses_both_versions_and_distinct_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls = []
     monkeypatch.setattr(ci, "numba_python", lambda version: f"python{version}")
     monkeypatch.setattr(ci, "run", lambda *args: calls.append(args))
@@ -73,7 +83,9 @@ def test_numba_uses_both_versions_and_distinct_reports(monkeypatch):
         assert "tests/test_numba_optional_import.py" in tests
 
 
-def test_numba_rejects_wrong_interpreter(tmp_path, monkeypatch, capsys):
+def test_numba_rejects_wrong_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(ci, "ROOT", tmp_path)
     python = tmp_path / ".venv-numba-3.12" / ci.VENV_PYTHON
     python.parent.mkdir(parents=True)
@@ -83,7 +95,9 @@ def test_numba_rejects_wrong_interpreter(tmp_path, monkeypatch, capsys):
     assert "expected 3.12" in capsys.readouterr().err
 
 
-def test_numba_reuses_environment_until_dependencies_change(tmp_path, monkeypatch):
+def test_numba_reuses_environment_until_dependencies_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(ci, "ROOT", tmp_path)
     python = tmp_path / ".venv-numba-3.12" / ci.VENV_PYTHON
     python.parent.mkdir(parents=True)
@@ -99,3 +113,18 @@ def test_numba_reuses_environment_until_dependencies_change(tmp_path, monkeypatc
     project.write_text("v2")
     assert ci.numba_python("3.12") == python
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "command,key",
+    [("core_catalog", "operation"), ("behavior_contracts", "requirement")],
+)
+def test_catalog_exports_work_without_site_packages(command: str, key: str) -> None:
+    """Both module entry points must work before installing the development extras."""
+    output = subprocess.check_output(
+        [sys.executable, "-S", "-m", f"scripts.{command}"], cwd=ci.ROOT, text=True
+    )
+    rows = csv.DictReader(io.StringIO(output))
+    first = next(rows)
+    assert first[key] and first["module"]
+    assert "status" not in first

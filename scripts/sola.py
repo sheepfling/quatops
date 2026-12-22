@@ -3,12 +3,10 @@
 import csv
 import re
 
-from scripts.core_catalog import ROOT
-
-SOURCE = ROOT / "docs" / "sola_equations.csv"
+from scripts import SOLA_EQUATIONS
 
 
-def groups(catalog, path=SOURCE):
+def groups(catalog, path=SOLA_EQUATIONS):
     next_number = 1
     with path.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream):

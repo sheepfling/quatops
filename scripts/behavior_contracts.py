@@ -1,14 +1,30 @@
 """Expand the versioned behavior registry without importing QuatOps."""
 
+from __future__ import annotations
+
 import sys
+from collections.abc import Iterable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any
 
-from scripts.core_catalog import ROOT, load_catalog, matrix, write_csv
+from scripts import REGISTRY
+from scripts.core_catalog import load_catalog, matrix, write_csv
 
-REGISTRY = ROOT / "docs" / "behavior_contracts.json"
+if TYPE_CHECKING:
+    from pytest import TestReport
+
+# The JSON input is heterogeneous. Validation below produces flat string
+# rows so CSV exports and pytest node IDs use the same representation.
+Registry = Mapping[str, Any]
+Requirement = tuple[str, dict[str, Any], str]
+Case = dict[str, str]
 
 
-def requirements(registry):
-    """Expand shared variants while preserving the original pilot test IDs."""
+def requirements(registry: Registry) -> Iterator[Requirement]:
+    """Yield the requirement ID, its specification and the pytest parameter.
+
+    Individual checks use a variant as their parameter. Group and dispatch
+    tests share one function across operations and need the full ID.
+    """
     seen = set(registry["requirements"])
     for key, spec in registry["requirements"].items():
         yield key, spec, key.partition(".")[2]
@@ -27,6 +43,8 @@ def requirements(registry):
             seen.add(key)
             yield key, spec, key
 
+    # Generate a retry case only for workloads with an acceleration path.
+    # A layout-specific probe may still be NumPy-only for one order.
     for key, probe in registry["dispatch"].items():
         if (
             set(probe) - {"on_failure"} != {"batch_size", "kernels"}
@@ -38,7 +56,7 @@ def requirements(registry):
         if isinstance(kernels, dict):
             if set(kernels) != {"wxyz", "xyzw"}:
                 raise ValueError(f"Missing dispatch order: {key}")
-            orders = kernels.values()
+            orders = list(kernels.values())
         else:
             orders = [kernels]
         extra = probe.get("on_failure", [])
@@ -77,7 +95,12 @@ def requirements(registry):
             )
 
 
-def cases(catalog, registry):
+def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
+    """Expand each requirement into one case per applicable canonical backend.
+
+    Consume the iterator fully to validate the final coverage of reviewed
+    operations. Compatibility aliases are checked by the operation catalog.
+    """
     reviewed = registry["reviewed"]
     supported = [row for row in matrix(catalog) if row["path"] == "canonical"]
     covered = set()
@@ -152,7 +175,10 @@ def cases(catalog, registry):
         raise ValueError("Review includes unknown operations or uncovered backends")
 
 
-def results(expected, reports):
+def results(
+    expected: Iterable[Case],
+    reports: Mapping[str, Mapping[str, TestReport]],
+) -> Iterator[Case]:
     """A passing test without its designated assertion is a coverage gap."""
     for case in expected:
         phases = reports.get(case["nodeid"], {})
@@ -164,6 +190,7 @@ def results(expected, reports):
         ):
             status = "skipped"
         elif set(phases) == {"setup", "call", "teardown"}:
+            # A node ID alone cannot prove the expected backend was exercised.
             marker = ("verified_contract", (case["requirement"], case["module"]))
             if marker in phases["call"].user_properties:
                 status = "passed"

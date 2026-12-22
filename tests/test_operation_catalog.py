@@ -1,5 +1,7 @@
 """Check the alpha catalog against the actual import surfaces."""
 
+from __future__ import annotations
+
 import csv
 import importlib
 import inspect
@@ -7,16 +9,20 @@ import io
 import re
 import subprocess
 import sys
+from pathlib import Path
+from types import ModuleType
 
 import pytest
 
-from scripts import sola
-from scripts.core_catalog import ROOT, load_catalog, matrix, rows, write_csv
+from scripts import ROOT, SOLA_EQUATIONS, sola
+from scripts.core_catalog import load_catalog, matrix, rows, write_csv
 from tests.oracle_support import BACKENDS
 
 
 @pytest.mark.parametrize("name,backend,is_jpl,is_numpy,first", BACKENDS)
-def test_catalog_matches_exports(name, backend, is_jpl, is_numpy, first):
+def test_catalog_matches_exports(
+    name: str, backend: ModuleType, is_jpl: bool, is_numpy: bool, first: bool
+) -> None:
     module = importlib.import_module(name)
     catalog = load_catalog()
     convention = "JPL" if is_jpl else "Hamilton"
@@ -57,8 +63,10 @@ def test_catalog_matches_exports(name, backend, is_jpl, is_numpy, first):
 
 
 @pytest.mark.parametrize("name", [row[0] for row in BACKENDS])
-def test_backend_can_be_first_import(name):
+def test_backend_can_be_first_import(name: str) -> None:
     script = f"""import sys
+from pathlib import Path
+from types import ModuleType
 import {name} as api
 assert "scripts.core_catalog" not in sys.modules
 q = api.from_rotvec((0, 0, 0))
@@ -69,7 +77,7 @@ assert tuple(api.rotate(q, (1, 2, 3))) == (1, 2, 3)
     subprocess.run([sys.executable, "-c", script], check=True)
 
 
-def test_only_a_designated_check_counts_as_primary_evidence():
+def test_only_a_designated_check_counts_as_primary_evidence() -> None:
     evidence = {("quatops.scalar", "rotate"): {"test_setup": "setup-id"}}
     inventory = list(rows(load_catalog(), evidence))
     assert all(row["expected_test"] for row in inventory)
@@ -87,7 +95,7 @@ def test_only_a_designated_check_counts_as_primary_evidence():
     assert passed[0]["other_calls"] == ["setup-id"]
 
 
-def test_all_documented_backends_have_oracle_entries():
+def test_all_documented_backends_have_oracle_entries() -> None:
     api = (ROOT / "docs" / "API.md").read_text(encoding="utf-8")
     table = api.split("### Alternative import paths")[1].split("### Python scalar")[0]
     expected = set()
@@ -103,7 +111,7 @@ def test_all_documented_backends_have_oracle_entries():
     assert set(actual) == expected == set(load_catalog()["backends"])
 
 
-def test_catalog_matches_guide_and_oracle_sources():
+def test_catalog_matches_guide_and_oracle_sources() -> None:
     catalog = load_catalog()
     assert set(catalog) == {"schema_version", "operations", "backends"}
     documented = {}
@@ -132,14 +140,14 @@ def test_catalog_matches_guide_and_oracle_sources():
         assert f"def {test}(" in (ROOT / path).read_text(encoding="utf-8"), name
 
 
-def test_duplicate_catalog_keys_fail(tmp_path):
+def test_duplicate_catalog_keys_fail(tmp_path: Path) -> None:
     path = tmp_path / "invalid.json"
     path.write_text('{"operations":{"rotate":{}, "rotate":{}}}', encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate catalog key: rotate"):
         load_catalog(path)
 
 
-def test_expected_csv_round_trip():
+def test_expected_csv_round_trip() -> None:
     entries = list(matrix(load_catalog()))
     stream = io.StringIO()
     write_csv(stream, entries)
@@ -147,7 +155,7 @@ def test_expected_csv_round_trip():
     assert all("status" not in entry for entry in entries)
 
 
-def test_sola_groups_match_oracle_sources():
+def test_sola_groups_match_oracle_sources() -> None:
     groups = list(sola.groups(load_catalog()))
     assert {g["kind"] for g in groups} == {
         "context",
@@ -181,16 +189,16 @@ def test_sola_groups_match_oracle_sources():
         ),
     ],
 )
-def test_invalid_sola_group_fails(tmp_path, old, new):
+def test_invalid_sola_group_fails(tmp_path: Path, old: str, new: str) -> None:
     path = tmp_path / "invalid.csv"
-    source = sola.SOURCE.read_text(encoding="utf-8")
+    source = SOLA_EQUATIONS.read_text(encoding="utf-8")
     assert old in source
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
     with pytest.raises(ValueError, match="Solà"):
         list(sola.groups(load_catalog(), path))
 
 
-def test_sola_requires_matching_successful_call_per_backend():
+def test_sola_requires_matching_successful_call_per_backend() -> None:
     catalog = load_catalog()
     entries = list(rows(catalog, {}))
     links = list(sola.results(catalog, entries))

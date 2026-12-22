@@ -1,5 +1,7 @@
 """Algebra contracts in native storage, checked without calling other kernels."""
 
+from __future__ import annotations
+
 from importlib import import_module
 from math import hypot
 
@@ -292,7 +294,7 @@ def check(api, op, variant):
 
 
 @pytest.mark.parametrize("module,requirement", PARAMETERS)
-def test_algebra(request, module, requirement):
+def test_algebra(request: pytest.FixtureRequest, module: str, requirement: str) -> None:
     api = import_module(module)
     op, variant = requirement.split(".")
     verified = check(api, op, variant)

@@ -1,5 +1,7 @@
 """Observe public batch dispatch independently of registration and result parity."""
 
+from __future__ import annotations
+
 from importlib import import_module
 from importlib.util import find_spec
 
@@ -128,7 +130,9 @@ def observe(patch, mode):
 
 
 def dispatch_parameters():
-    from scripts.behavior_contracts import REGISTRY, cases, load_catalog
+    from scripts import REGISTRY
+    from scripts.behavior_contracts import cases
+    from scripts.core_catalog import load_catalog
 
     for case in cases(load_catalog(), load_catalog(REGISTRY)):
         if case["batch_size"]:
@@ -165,7 +169,11 @@ def isolate_failure(patch):
 
 
 @pytest.mark.parametrize("case", list(dispatch_parameters()))
-def test_dispatch(request, monkeypatch, case):
+def test_dispatch(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    case: dict[str, str],
+) -> None:
     module = case["module"]
     op = case["operation"]
     n = int(case["batch_size"])

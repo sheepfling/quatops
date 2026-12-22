@@ -142,7 +142,6 @@ jq '.sola[] | select((.first|tonumber) <= 189 and (.last|tonumber) >= 189 and .c
 operations and their required cases. All 89 function names have requirements.
 The 1,144 requirements expand to 12,414 cases across applicable scalar and
 NumPy modules. Compatibility aliases stay in the primary inventory.
-The [coverage plan](ALPHA_COVERAGE_PLAN.md) tracks the remaining release checks.
 
 To inspect expected cases before running tests, use the standard library.
 
@@ -241,6 +240,26 @@ When adding an operation, update the JSON entry, operation guide, API
 contract, public modules and independent oracle together. Ordinary pytest
 checks the inventory and exports. The focused command also requires actual
 calls in the designated passing tests. Both run in CI.
+
+## Release checks
+
+1. Run `python3 -m scripts.ci` and `python3 -m scripts.ci numba` in a clean
+   checkout. Check hosted results separately for the same revision. Review
+   any skipped tests, numerical limits and exclusions. Require zero
+   unreviewed operations and no gaps in the required cases.
+2. Check [Numba dispatch](#query-acceleration-by-operation-and-layout) on
+   both sides of size thresholds, including unavailable and failing kernels.
+   [Compare hot paths](#compare-hot-paths-across-revisions) on the same
+   machine against a recorded baseline.
+3. Build the source archive and wheel with `python3 -m build` in an
+   environment with the build frontend. Install the wheel in a fresh
+   environment outside the checkout. Verify scalar imports before adding
+   NumPy, then exercise both vectorized conventions.
+4. Check that the wheel excludes verification tooling. The source archive
+   must contain the catalogs, tests and verifier. From its unpacked root
+   run `python -m scripts.verify_core --require-complete` with the development
+   dependencies installed. The Solà CSV is required for the offline evidence
+   check. Paper sources and generated reports stay outside both packages.
 
 ## Compare hot paths across revisions
 

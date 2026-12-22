@@ -1,5 +1,7 @@
 """Independently enumerated rotate cases with assertion-level receipts."""
 
+from __future__ import annotations
+
 import sys
 from importlib import import_module
 from importlib.util import find_spec
@@ -63,7 +65,7 @@ def check_rotation(request, api, q, v, expected):
 
 @pytest.mark.parametrize("variant", ACTION)
 @pytest.mark.parametrize("module", ALL)
-def test_action(request, module, variant):
+def test_action(request: pytest.FixtureRequest, module: str, variant: str) -> None:
     scale = {
         "action": 2**-0.5,
         "negated": -1.0,
@@ -101,14 +103,14 @@ def rejection_inputs(module, variant):
     [(m, v) for m in ALL for v in INVALID]
     + [(m, v) for m in NUMPY_MODULES for v in ARRAY_INVALID],
 )
-def test_rejection(request, module, variant):
+def test_rejection(request: pytest.FixtureRequest, module: str, variant: str) -> None:
     q, v = rejection_inputs(module, variant)
     check_rotation(request, import_module(module), q, v, ValueError)
 
 
 @pytest.mark.parametrize("variant", BATCH)
 @pytest.mark.parametrize("module", NUMPY_MODULES)
-def test_batch(request, module, variant):
+def test_batch(request: pytest.FixtureRequest, module: str, variant: str) -> None:
     q = np.array(quarter_turn(module), dtype=np.float32)
     quaternions = np.stack([q, -q])[:, None, :]
     width = 0 if variant == "empty" else 5
@@ -130,7 +132,12 @@ def test_batch(request, module, variant):
 
 @pytest.mark.parametrize("variant", DISPATCH)
 @pytest.mark.parametrize("module", NUMPY_MODULES)
-def test_dispatch(request, monkeypatch, module, variant):
+def test_dispatch(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    variant: str,
+) -> None:
     count = 127 if variant == "below_threshold" else 128
     if variant == "absent":
         monkeypatch.setitem(sys.modules, "numba", None)

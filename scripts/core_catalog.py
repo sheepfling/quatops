@@ -1,15 +1,18 @@
 """Export the expected operation matrix as CSV using only the standard library."""
 
+from __future__ import annotations
+
 import csv
 import json
 import sys
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import Any, TextIO
 
-ROOT = Path(__file__).resolve().parents[1]
-CATALOG = ROOT / "docs" / "operations.json"
+from scripts import CATALOG
 
 
-def unique_keys(pairs):
+def unique_keys(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
         if key in result:
@@ -18,8 +21,8 @@ def unique_keys(pairs):
     return result
 
 
-def load_catalog(path=CATALOG):
-    catalog = json.loads(
+def load_catalog(path: Path = CATALOG) -> dict[str, Any]:
+    catalog: dict[str, Any] = json.loads(
         path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys
     )
     if catalog["schema_version"] != 1:
@@ -27,7 +30,7 @@ def load_catalog(path=CATALOG):
     return catalog
 
 
-def matrix(catalog):
+def matrix(catalog: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
     for module, backend in catalog["backends"].items():
         for name, operation in catalog["operations"].items():
             if backend["convention"] in operation["conventions"]:
@@ -39,7 +42,9 @@ def matrix(catalog):
                 }
 
 
-def rows(catalog, evidence):
+def rows(
+    catalog: Mapping[str, Any], evidence: Mapping[tuple[str, str], Mapping[str, str]]
+) -> Iterator[dict[str, Any]]:
     for row in matrix(catalog):
         calls = evidence.get((row["module"], row["operation"]), {})
         test = row["expected_test"]
@@ -52,13 +57,13 @@ def rows(catalog, evidence):
         }
 
 
-def write_csv(stream, entries):
+def write_csv(stream: TextIO, entries: Sequence[Mapping[str, Any]]) -> None:
     writer = csv.DictWriter(stream, fieldnames=list(entries[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(entries)
 
 
-def write_report(report, output):
+def write_report(report: Mapping[str, Any], output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     data = json.dumps(report, indent=2)
     (output / "coverage.json").write_text(data + "\n", encoding="utf-8")

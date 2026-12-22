@@ -1,5 +1,9 @@
 """Cross-operation checks keyed to the public arXiv:1711.02508v1 edition."""
 
+from __future__ import annotations
+
+from types import ModuleType
+
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
@@ -29,7 +33,9 @@ def check_quaternion(name, actual, expected, batch):
 
 
 @backends
-def test_sola_half_angle(name, api, jpl, batch, first):
+def test_sola_half_angle(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """98, 101, 104. The principal physical log needs a hemisphere choice."""
     for r in (R, S):
         pure = np.r_[0.0, r / 2]
@@ -49,7 +55,9 @@ def test_sola_half_angle(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_composition(name, api, jpl, batch, first):
+def test_sola_composition(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """119–121, 123, 189. Compose noncommuting active rotations in both orders."""
     a, b = Rotation.from_rotvec(R), Rotation.from_rotvec(S)
     for left, right in ((a, b), (b, a)):
@@ -86,7 +94,9 @@ def test_sola_composition(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_product_matrices(name, api, jpl, batch, first):
+def test_sola_product_matrices(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """22, 136–139. Restrict quaternion sandwich action to pure vectors."""
     p, q = (native(name, coeff(Rotation.from_rotvec(r)), "q") for r in (R, S))
     left = np.asarray(api.to_left_matrix(p))
@@ -105,7 +115,9 @@ def test_sola_product_matrices(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_local_differentials(name, api, jpl, batch, first):
+def test_sola_local_differentials(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """181, 183–187. Differentiate the two local charts independently."""
     h = 1e-5
     r = np.stack([R, S]) if batch else R
@@ -126,7 +138,9 @@ def test_sola_local_differentials(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_frame_rates(name, api, jpl, batch, first):
+def test_sola_frame_rates(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """200–205, 209–210. One trajectory described in two tangent frames."""
     base = Rotation.from_rotvec(R)
     q = native(name, coeff(base), "q")
@@ -154,7 +168,9 @@ def test_sola_frame_rates(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_fixed_axis(name, api, jpl, batch, first):
+def test_sola_fixed_axis(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """228–229. Integrate a linear speed analytically on a fixed body axis."""
     base = Rotation.from_rotvec(R)
     axis = S / np.linalg.norm(S)
@@ -180,7 +196,9 @@ def product(p, q):
 
 
 @backends
-def test_sola_components(name, api, jpl, batch, first):
+def test_sola_components(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """1–11, 144–146. Change algebra separately from storage order."""
     p, q, r = np.r_[1.2, R], np.r_[-0.8, S], np.r_[0.0, S - R]
     a, b, c = (native(name, x, "q") for x in (p, q, r))
@@ -203,7 +221,9 @@ def test_sola_components(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_products(name, api, jpl, batch, first):
+def test_sola_products(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """12–21, 23–36. Include non-unit factors and pure vectors."""
     for p, q in ((np.r_[1.2, R], np.r_[-0.8, S]), (np.r_[0.0, R], np.r_[0.0, S])):
         a, b = native(name, p, "q"), native(name, q, "q")
@@ -240,7 +260,9 @@ def test_sola_products(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_polar(name, api, jpl, batch, first):
+def test_sola_polar(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """37–53. Evaluate powers in the complex plane spanned by 1 and u."""
     theta = np.linalg.norm(R)
     axis = R / theta
@@ -265,7 +287,9 @@ def test_sola_polar(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_rotation_action(name, api, jpl, batch, first):
+def test_sola_rotation_action(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """54, 58–62, 73–88, 107–118, 170, 206. Independent Rodrigues formula."""
     axis = R / np.linalg.norm(R)
     x, y, z = axis
@@ -303,7 +327,9 @@ def test_sola_rotation_action(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_small_angle(name, api, jpl, batch, first):
+def test_sola_small_angle(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """50, 105–106. Cubic Taylor approximation around positive identity."""
     v = 1e-4 * R
     w = np.sqrt(1 - v @ v)
@@ -316,7 +342,9 @@ def test_sola_small_angle(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_slerp(name, api, jpl, batch, first):
+def test_sola_slerp(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """124–135. Sine weights on S³ with and without hemisphere alignment."""
     p, q = (coeff(Rotation.from_rotvec(r)) for r in (R, S))
     for endpoint, shortest in ((q, True), (-q, True), (-q, False)):
@@ -333,7 +361,9 @@ def test_sola_slerp(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_perturbations(name, api, jpl, batch, first):
+def test_sola_perturbations(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """157–162, 190–195. Compare both operators to independent group products."""
     base = Rotation.from_rotvec(R)
     q = native(name, coeff(base), "q")
@@ -347,7 +377,9 @@ def test_sola_perturbations(name, api, jpl, batch, first):
 
 
 @backends
-def test_sola_rate_steps(name, api, jpl, batch, first):
+def test_sola_rate_steps(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
     """68–72, 99–100, 196–199, 215, 218–219. Ordered nonparallel steps."""
     base = Rotation.from_rotvec(S)
     p = coeff(base)

@@ -1,27 +1,27 @@
-# Quaternion operations for 0.1.0a0
+# Quaternion operations
 
-Pick a row by task, then call the listed function on your
-[selected module](API.md#representations-and-construction). The alpha covers
-**87 shared function names** plus **two JPL conversions**. Counts include
-aliases. All rows work on Python tuples, NamedTuples, frozen dataclasses and
-NumPy batches. NumPy supports both coefficient orders with the component axis
-last or first. See the [convention table](API.md#convention-storage-and-rotation)
+Pick a task, then call the listed function on your
+[selected module](API.md#representations-and-construction). The tables mark
+JPL-only conversions explicitly. Choose Python tuples, NamedTuples, frozen
+dataclasses or NumPy batches. NumPy supports both coefficient orders with the
+component axis last or first. See the [convention table](API.md#convention-storage-and-rotation)
 before mixing sources.
 
 ## Query coverage
 
 The [behavior registry](behavior_contracts.json) separately enumerates
-reviewed requirements for all 89 names. Use
+reviewed requirements for each function. Use
 [behavioral verification](contributing/VERIFICATION.md#behavioral-verification)
 to query individual cases and identify unreviewed functions.
 
 The [versioned JSON catalog](operations.json) records the expected API and
-primary checks. To export one row per function and module from a checkout,
-run the following with any supported Python interpreter. Only the standard
-library is needed.
+primary checks. CI compares the tables below with its function names,
+categories, tasks, rules and supported conventions. Export one row per function
+and module from a checkout with any supported Python interpreter. Only
+the standard library is needed.
 
 ```sh
-python -m scripts.core_catalog > catalog.csv
+python3 -m scripts.core_catalog > catalog.csv
 ```
 
 Run `python3 -m scripts.ci coverage` from the repository root.
