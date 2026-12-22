@@ -10,6 +10,19 @@ producer. A Hamilton source with scalar-last storage can use
 `quatops.numpy.hamilton.xyzw` directly. For a JPL source, select a JPL
 module or explicitly convert at the boundary.
 
+## Public API and visibility
+
+Import operations and types from the [public modules](#representations-and-construction).
+Each module lists its supported names in `__all__`, including intentional
+re-exports. For example, `quatops.python.hamilton.rotate` is public.
+Namespace packages can leave the choice of backend to the caller.
+
+A single leading underscore marks an internal module or helper.
+QuatOps also uses leading underscores for imports kept for implementation
+use. These conventions describe compatibility guarantees. Python still
+allows explicit access to internal names. Use public entry points when
+calling other packages.
+
 ## Terminology
 
 The *scalar coefficient* is the real quaternion component `w`. The labels

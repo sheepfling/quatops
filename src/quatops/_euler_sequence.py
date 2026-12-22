@@ -1,12 +1,12 @@
 """Precomputed metadata for supported Euler axis sequences."""
 
-from __future__ import annotations
+from __future__ import annotations as _annotations
 
-from itertools import permutations
+from itertools import permutations as _permutations
 
 
 def _make_metadata() -> dict[str, tuple[bool, int, int, int, int, int, bool]]:
-    sequences = (*("".join(axes) for axes in permutations("xyz")),
+    sequences = (*("".join(axes) for axes in _permutations("xyz")),
                  *(a + b + a for a in "xyz" for b in "xyz" if a != b))
     metadata = {}
     for axes in sequences:
@@ -32,3 +32,6 @@ def euler_metadata(sequence: str) -> tuple[bool, int, int, int, int, int, bool]:
         return _METADATA[sequence]
     except KeyError:
         raise ValueError("sequence must be Tait-Bryan or proper Euler") from None
+
+
+__all__ = ["euler_metadata"]

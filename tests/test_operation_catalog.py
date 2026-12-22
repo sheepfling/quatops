@@ -45,15 +45,15 @@ def test_catalog_matches_exports(
         for key, op in catalog["operations"].items()
         if convention in op["conventions"]
     }
-    exports = {
-        key
-        for key in getattr(module, "__all__", vars(module))
-        if key.islower()
-        and not key.startswith("_")
-        and inspect.isfunction(getattr(module, key))
-        and getattr(module, key).__module__.startswith("quatops.")
-    }
-    assert exports == expected
+    for operation in expected:
+        function = getattr(module, operation)
+        assert inspect.isfunction(function)
+        assert function.__module__.startswith("quatops.")
+    if not is_numpy:
+        expected.update(("Quaternion", "AxisAngle", "RotVec", "EulerResult"))
+        if representation == "tuple":
+            expected.add("Vector")
+    assert set(module.__all__) == expected
     if is_numpy:
         convention = "jpl" if is_jpl else "hamilton"
         order = name.split(".")[-1]

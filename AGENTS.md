@@ -32,6 +32,15 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
   Run `python3 -m scripts.ci` before submitting changes.
 
+## Python visibility
+
+Maintain the [public API contract](docs/API.md#public-api-and-visibility).
+List supported names and deliberate re-exports in `__all__`. Prefix internal
+modules, private helpers and implementation imports with an underscore,
+for example `import numpy as _np`. Use the public APIs of dependencies.
+Keep namespace imports lightweight. Run the visibility and operation catalog
+tests when changing exports.
+
 ## Engine integrations
 
 When working on engine coordinate conversions, game-library adapters, or

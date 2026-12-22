@@ -9,6 +9,9 @@ and [verification guide](docs/contributing/VERIFICATION.md) for local checks.
 Extreme component ratios and cancellation can still lose precision.
 Game integrations and experimental converters remain outside the alpha.
 
+- Declares supported exports in `__all__`. Code that used incidental
+  imports such as a backend’s `np` attribute should import the dependency
+  directly. Quaternion operations and their public import paths are unchanged.
 - Adds direct numerical checks for 55 [Solà equation groups](docs/sola_equations.csv)
   across 34 operations. The checks cover selected identities in sections 1–4.
   Ambient coefficient derivatives, right-endpoint sampled integration and
