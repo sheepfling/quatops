@@ -18,6 +18,8 @@ before choosing a module.
 
 ## For contributors
 
+- [Hamilton, JPL and Solà](../references/README.md) connects the original
+  sources to numerical tests and a two-page LaTeX guide in the Git checkout.
 - [Verification](contributing/VERIFICATION.md): development setup, routine
   checks, and how to run the test suite.
 - [Oracle coverage](contributing/ORACLE_COVERAGE.md): independent references

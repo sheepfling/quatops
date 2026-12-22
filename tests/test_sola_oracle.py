@@ -416,3 +416,20 @@ def test_sola_rate_steps(
             q, native(name, rates, "v"), times, method=method, frame="body"
         )
         check_quaternion(name, actual, coeff(expected), batch)
+
+
+@backends
+def test_sola_frame_direction(
+    name: str, api: ModuleType, jpl: bool, batch: bool, first: bool
+) -> None:
+    """156. Same written wxyz gives opposite maps when the algebra flips."""
+    # A 120-degree turn about (1,1,1) cyclically permutes the axes.
+    h = (0.5, 0.5, 0.5, 0.5)
+    local_to_global = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]])
+    raw = api.from_wxyz(h)
+    expected = local_to_global.T if jpl else local_to_global
+    np.testing.assert_allclose(api.to_rotation_matrix(raw), expected, atol=1e-14)
+    if jpl:
+        fixed = api.from_hamilton(h)
+        np.testing.assert_allclose(api.to_rotation_matrix(fixed), local_to_global, atol=1e-14)
+        np.testing.assert_array_equal(tuple(api.to_hamilton(raw)), (0.5, -0.5, -0.5, -0.5))

@@ -259,7 +259,8 @@ calls in the designated passing tests. Both run in CI.
    must contain the catalogs, tests and verifier. From its unpacked root
    run `python -m scripts.verify_core --require-complete` with the development
    dependencies installed. The Solà CSV is required for the offline evidence
-   check. Paper sources and generated reports stay outside both packages.
+   check. The source archive includes the original QuatOps companion.
+   Private sources and generated reports stay outside both packages.
 
 ## Compare hot paths across revisions
 

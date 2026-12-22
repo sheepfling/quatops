@@ -176,6 +176,8 @@ def test_sola_groups_match_oracle_sources() -> None:
 @pytest.mark.parametrize(
     "old,new",
     [
+        ("first,last,", "last,first,"),
+        ("1,8,", "1,eight,"),
         ("1,8,", "2,8,"),
         ("228,229,", "228,228,"),
         ("scalar_part ", "unknown_operation "),

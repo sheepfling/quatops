@@ -14,4 +14,5 @@ include scripts/__init__.py
 include scripts/behavior_contracts.py scripts/verify_core.py
 include scripts/core_catalog.py
 prune references
+include references/README.md references/conventions.tex
 include docs/sola_equations.csv scripts/sola.py

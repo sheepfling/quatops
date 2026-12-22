@@ -47,7 +47,7 @@ first,last,section,page,kind,operations,check,scope
 144,145,3.1.2,36,identity,multiply,tests/test_sola_oracle.py::test_sola_components,Opposite basis product signs in Hamilton and JPL.
 146,146,3.1.2,36,identity,from_hamilton to_hamilton,tests/test_sola_oracle.py::test_sola_components,Convert algebra at fixed transform direction by negating vector coefficients.
 147,155,3.1,36,context,,,Active and passive actions and frame direction must be specified explicitly.
-156,156,3.1.4,38,context,,,Changing direction as well as algebra cancels two conjugations. QuatOps keeps direction fixed.
+156,156,3.1.4,38,identity,from_wxyz to_rotation_matrix from_hamilton to_hamilton,tests/test_sola_oracle.py::test_sola_frame_direction,Changing direction as well as algebra cancels two conjugations. QuatOps keeps direction fixed.
 157,162,4.1,38,identity,boxplus boxminus,tests/test_sola_oracle.py::test_sola_perturbations,Local right increments and principal differences use frame body.
 163,169,4.2,39,context,,,Definitions of derivatives on Euclidean and rotation domains.
 170,170,4.3.1,40,identity,to_rotation_matrix,tests/test_sola_oracle.py::test_sola_rotation_action,Active matrix is the derivative with respect to the vector.

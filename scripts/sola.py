@@ -1,15 +1,33 @@
 """Join public Solà equation groups to measured backend calls, offline."""
 
+from __future__ import annotations
+
 import csv
 import re
+from collections.abc import Iterable, Iterator, Mapping
+from pathlib import Path
+from typing import Any
 
 from scripts import SOLA_EQUATIONS
 
 
-def groups(catalog, path=SOLA_EQUATIONS):
+def groups(
+    catalog: Mapping[str, Any], path: Path = SOLA_EQUATIONS
+) -> Iterator[dict[str, str]]:
+    """Validate inclusive ranges and test bindings before expanding backends."""
     next_number = 1
     with path.open(encoding="utf-8", newline="") as stream:
-        for row in csv.DictReader(stream):
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != [
+            "first", "last", "section", "page", "kind", "operations", "check", "scope"
+        ]:
+            raise ValueError(f"Invalid Solà columns: {reader.fieldnames}")
+        for row in reader:
+            if None in row or None in row.values() or not all(
+                row[key].isascii() and row[key].isdecimal()
+                for key in ("first", "last", "page")
+            ):
+                raise ValueError(f"Invalid Solà row at line {reader.line_num}")
             first, last = int(row["first"]), int(row["last"])
             operations = row["operations"].split()
             check = row["check"]
@@ -25,8 +43,7 @@ def groups(catalog, path=SOLA_EQUATIONS):
                 )
             if not (
                 valid
-                and None not in row
-                and row["scope"]
+                and row["scope"].strip()
                 and first == next_number
                 and first <= last <= 229
                 and 1 <= int(row["page"]) <= 52
@@ -41,8 +58,11 @@ def groups(catalog, path=SOLA_EQUATIONS):
         raise ValueError(f"Missing Solà equations starting at {next_number}")
 
 
-def results(catalog, entries):
-    by_operation = {}
+def results(
+    catalog: Mapping[str, Any], entries: Iterable[Mapping[str, Any]]
+) -> Iterator[dict[str, str]]:
+    """Credit only the mapped test invocation for this operation and backend."""
+    by_operation: dict[str, list[Mapping[str, Any]]] = {}
     for entry in entries:
         by_operation.setdefault(entry["operation"], []).append(entry)
     for group in groups(catalog):
