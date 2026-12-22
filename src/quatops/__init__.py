@@ -15,13 +15,12 @@ Source and usage guide: https://github.com/sheepfling/quatops
 Machine-readable catalog: https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json
 """
 
-from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
-from importlib.metadata import version as _distribution_version
+from importlib.metadata import PackageNotFoundError, version
 
 # setuptools-scm supplies the installed distribution version at build time.
 try:
-    __version__ = _distribution_version("quatops")
-except _PackageNotFoundError:
+    __version__ = version("quatops")
+except PackageNotFoundError:
     # A source checkout may not have installed distribution metadata yet.
     __version__ = "0+unknown"
 

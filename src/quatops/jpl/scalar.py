@@ -5,20 +5,18 @@ The product uses the negative cross term. Rotations are active and right-handed;
 Hamilton quaternion for the same rotation is ``(w, -x, -y, -z)``.
 """
 
-from __future__ import annotations as _annotations
+from __future__ import annotations
 
-import cmath as _cmath
-import math as _math
-import random as _random
-from collections.abc import Callable as _Callable
-from collections.abc import Iterable as _Iterable
-from numbers import Integral as _Integral
+import cmath
+import math
+import random
+from collections.abc import Callable, Iterable
+from numbers import Integral
 
 from .. import _advanced
 from .. import scalar as _h
 from .._euler_types import EulerResult
-from .._typing import FloatLike as _FloatLike
-from .._typing import FloatT as _FloatT
+from .._typing import FloatLike, FloatT
 
 Quaternion = tuple[float, float, float, float]
 Vector = tuple[float, float, float]
@@ -52,119 +50,119 @@ _weights = _advanced._weights
 _jacobi_largest = _advanced._jacobi_largest
 
 
-def _quaternion(q: _Iterable[_FloatT]) -> Quaternion:
+def _quaternion(q: Iterable[FloatT]) -> Quaternion:
     return _h._components(q, 4, "quaternion")  # type: ignore[return-value]
 
 
-def exp(q: _Iterable[_FloatT]) -> Quaternion:
+def exp(q: Iterable[FloatT]) -> Quaternion:
     """Return the algebraic quaternion exponential in JPL xyzw order."""
     x, y, z, w = _quaternion(q)
-    radius = _math.hypot(x, y, z)
+    radius = math.hypot(x, y, z)
     try:
-        scale = _math.exp(w)
-        cosine = _math.cos(radius)
-        sinc = 1.0 if radius == 0.0 else _math.sin(radius) / radius
+        scale = math.exp(w)
+        cosine = math.cos(radius)
+        sinc = 1.0 if radius == 0.0 else math.sin(radius) / radius
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion exponential is outside the float range") from exc
     return _checked((scale * x * sinc, scale * y * sinc, scale * z * sinc,
                      scale * cosine))  # type: ignore[return-value]
 
 
-def log(q: _Iterable[_FloatT]) -> Quaternion:
+def log(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal algebraic quaternion logarithm in JPL xyzw order."""
     x, y, z, w = _quaternion(q)
     scale = max(abs(w), abs(x), abs(y), abs(z))
     if scale == 0.0:
         raise ValueError("zero quaternion has no logarithm")
     sw, sx, sy, sz = w / scale, x / scale, y / scale, z / scale
-    norm_scaled = _math.hypot(sw, sx, sy, sz)
-    vector_scaled = _math.hypot(sx, sy, sz)
-    real = _math.log(scale) + _math.log(norm_scaled)
+    norm_scaled = math.hypot(sw, sx, sy, sz)
+    vector_scaled = math.hypot(sx, sy, sz)
+    real = math.log(scale) + math.log(norm_scaled)
     if vector_scaled == 0.0:
         if sw < 0.0:
-            return _math.pi, 0.0, 0.0, real
+            return math.pi, 0.0, 0.0, real
         return 0.0, 0.0, 0.0, real
-    angle = _math.atan2(vector_scaled, sw)
+    angle = math.atan2(vector_scaled, sw)
     factor = angle / vector_scaled
     return _checked((sx * factor, sy * factor, sz * factor, real))  # type: ignore[return-value]
 
 
-def sin(q: _Iterable[_FloatT]) -> Quaternion:
+def sin(q: Iterable[FloatT]) -> Quaternion:
     """Return the algebraic quaternion sine in JPL xyzw order."""
     x, y, z, w = _quaternion(q)
-    radius = _math.hypot(x, y, z)
+    radius = math.hypot(x, y, z)
     try:
-        scalar = _math.sin(w) * _math.cosh(radius)
-        ratio = 1.0 if radius == 0.0 else _math.sinh(radius) / radius
+        scalar = math.sin(w) * math.cosh(radius)
+        ratio = 1.0 if radius == 0.0 else math.sinh(radius) / radius
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion sine is outside the float range") from exc
-    vector_scale = _math.cos(w) * ratio
+    vector_scale = math.cos(w) * ratio
     return _checked((x * vector_scale, y * vector_scale, z * vector_scale,
                      scalar))  # type: ignore[return-value]
 
 
-def cos(q: _Iterable[_FloatT]) -> Quaternion:
+def cos(q: Iterable[FloatT]) -> Quaternion:
     """Return the algebraic quaternion cosine in JPL xyzw order."""
     x, y, z, w = _quaternion(q)
-    radius = _math.hypot(x, y, z)
+    radius = math.hypot(x, y, z)
     try:
-        scalar = _math.cos(w) * _math.cosh(radius)
-        ratio = 1.0 if radius == 0.0 else _math.sinh(radius) / radius
+        scalar = math.cos(w) * math.cosh(radius)
+        ratio = 1.0 if radius == 0.0 else math.sinh(radius) / radius
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion cosine is outside the float range") from exc
-    vector_scale = -_math.sin(w) * ratio
+    vector_scale = -math.sin(w) * ratio
     return _checked((x * vector_scale, y * vector_scale, z * vector_scale,
                      scalar))  # type: ignore[return-value]
 
 
-def sinh(q: _Iterable[_FloatT]) -> Quaternion:
+def sinh(q: Iterable[FloatT]) -> Quaternion:
     """Return quaternion hyperbolic sine in JPL xyzw order."""
     x, y, z, w = _quaternion(q)
-    radius = _math.hypot(x, y, z)
+    radius = math.hypot(x, y, z)
     try:
-        scalar = _math.sinh(w) * _math.cos(radius)
-        ratio = 1.0 if radius == 0.0 else _math.sin(radius) / radius
-        vector_scale = _math.cosh(w) * ratio
+        scalar = math.sinh(w) * math.cos(radius)
+        ratio = 1.0 if radius == 0.0 else math.sin(radius) / radius
+        vector_scale = math.cosh(w) * ratio
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion hyperbolic sine is outside the float range") from exc
     return _checked((x * vector_scale, y * vector_scale, z * vector_scale,
                      scalar))  # type: ignore[return-value]
 
 
-def cosh(q: _Iterable[_FloatT]) -> Quaternion:
+def cosh(q: Iterable[FloatT]) -> Quaternion:
     """Return quaternion hyperbolic cosine in JPL xyzw order."""
     x, y, z, w = _quaternion(q)
-    radius = _math.hypot(x, y, z)
+    radius = math.hypot(x, y, z)
     try:
-        scalar = _math.cosh(w) * _math.cos(radius)
-        ratio = 1.0 if radius == 0.0 else _math.sin(radius) / radius
-        vector_scale = _math.sinh(w) * ratio
+        scalar = math.cosh(w) * math.cos(radius)
+        ratio = 1.0 if radius == 0.0 else math.sin(radius) / radius
+        vector_scale = math.sinh(w) * ratio
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion hyperbolic cosine is outside the float range") from exc
     return _checked((x * vector_scale, y * vector_scale, z * vector_scale,
                      scalar))  # type: ignore[return-value]
 
 
-def tanh(q: _Iterable[_FloatT]) -> Quaternion:
+def tanh(q: Iterable[FloatT]) -> Quaternion:
     """Return quaternion hyperbolic tangent in JPL xyzw order."""
     return divide(sinh(q), cosh(q))
 
 
-def tan(q: _Iterable[_FloatT]) -> Quaternion:
+def tan(q: Iterable[FloatT]) -> Quaternion:
     """Return the algebraic quaternion tangent in JPL xyzw order."""
     return divide(sin(q), cos(q))
 
 
-def power(q: _Iterable[_FloatT], exponent: _FloatLike) -> Quaternion:
+def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
     """Raise a JPL quaternion to a real power on the principal branch.
 
     Algebraic powers preserve the coefficient branch used by ``log``; they do
     not convert the quaternion's rotation convention.
     """
-    if not isinstance(exponent, _FloatLike):
+    if not isinstance(exponent, FloatLike):
         raise ValueError("exponent must be a finite real number")  # noqa: TRY004
     x, y, z, w = _quaternion(q)
-    if isinstance(exponent, _Integral):
+    if isinstance(exponent, Integral):
         n = int(exponent)
         if n == 0:
             return 0.0, 0.0, 0.0, 1.0
@@ -182,14 +180,14 @@ def power(q: _Iterable[_FloatT], exponent: _FloatLike) -> Quaternion:
         return result
     if type(exponent) is float:
         value = exponent
-        if not _math.isfinite(value):
+        if not math.isfinite(value):
             raise ValueError("exponent must be a finite real number")
     else:
         try:
             value = float(exponent)
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("exponent must be a finite real number") from exc
-        if not _math.isfinite(value):
+        if not math.isfinite(value):
             raise ValueError("exponent must be a finite real number")
     if not any((x, y, z, w)):
         if value == 0.0:
@@ -200,26 +198,26 @@ def power(q: _Iterable[_FloatT], exponent: _FloatLike) -> Quaternion:
     return exp(scale(log((x, y, z, w)), value))
 
 
-def pow_real(q: _Iterable[_FloatT], exponent: _FloatLike) -> Quaternion:
+def pow_real(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
     """Alias for the principal real power of a JPL quaternion."""
     return power(q, exponent)
 
 
-def sqrt(q: _Iterable[_FloatT]) -> Quaternion:
+def sqrt(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL quaternion square root."""
     return power(q, 0.5)
 
 
-def slerp(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT], t: _FloatLike,
+def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
           shortest: bool = True) -> Quaternion:
     """Interpolate JPL attitudes by shortest-path spherical interpolation."""
     amount = t if type(t) is float else _real_scalar(t, "t")
-    if not _math.isfinite(amount):
+    if not math.isfinite(amount):
         raise ValueError("t must be a finite real number")
     if not isinstance(shortest, bool):
         raise ValueError("shortest must be a bool")  # noqa: TRY004
     a, b = normalize(q0), normalize(q1)
-    dot = _math.fsum(x * y for x, y in zip(a, b))
+    dot = math.fsum(x * y for x, y in zip(a, b))
     if shortest and dot < 0.0:
         b = tuple(-value for value in b)  # type: ignore[assignment]
         dot = -dot
@@ -227,22 +225,22 @@ def slerp(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT], t: _FloatLike,
     if dot > 1.0 - 1e-12:
         blended = tuple((1.0 - amount) * x + amount * y for x, y in zip(a, b))
         return normalize(blended)
-    angle = _math.acos(dot)
-    sine = _math.sin(angle)
+    angle = math.acos(dot)
+    sine = math.sin(angle)
     if abs(sine) <= 1e-15:
         raise ValueError("interpolation path is not unique for antipodal endpoints")
-    wa = _math.sin((1.0 - amount) * angle) / sine
-    wb = _math.sin(amount * angle) / sine
+    wa = math.sin((1.0 - amount) * angle) / sine
+    wb = math.sin(amount * angle) / sine
     return normalize(tuple(wa * x + wb * y for x, y in zip(a, b)))
 
 
-def integrate_angular_velocity(q: _Iterable[_FloatT], omega: _Iterable[_FloatT], dt: _FloatLike,
+def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt: FloatLike,
                                frame: str = "body") -> Quaternion:
     """Integrate constant physical angular velocity in the requested frame."""
     if frame not in ("body", "world"):
         raise ValueError("frame must be 'body' or 'world'")
     step = dt if type(dt) is float else _real_scalar(dt, "dt")
-    if not _math.isfinite(step):
+    if not math.isfinite(step):
         raise ValueError("dt must be a finite real number")
     vector = _vector(omega)
     increment_vector = _checked(tuple(component * step for component in vector))
@@ -259,70 +257,70 @@ def _scaled(q: Quaternion) -> tuple[float, Quaternion]:
     return scale, tuple(value / scale for value in q)  # type: ignore[return-value]
 
 
-def from_xyzw(q: _Iterable[_FloatT]) -> Quaternion:
+def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
     """Validate scalar-last layout; this only reorders, never changes algebra."""
     return _quaternion(q)
 
 
-def to_xyzw(q: _Iterable[_FloatT]) -> Quaternion:
+def to_xyzw(q: Iterable[FloatT]) -> Quaternion:
     """Return scalar-last components without changing convention."""
     return _quaternion(q)
 
 
-def from_wxyz(q: _Iterable[_FloatT]) -> Quaternion:
+def from_wxyz(q: Iterable[FloatT]) -> Quaternion:
     """Reorder scalar-first components into JPL scalar-last layout."""
     w, x, y, z = _quaternion(q)
     return x, y, z, w
 
 
-def to_wxyz(q: _Iterable[_FloatT]) -> Quaternion:
+def to_wxyz(q: Iterable[FloatT]) -> Quaternion:
     """Reorder JPL components into scalar-first layout without changing algebra."""
     x, y, z, w = _quaternion(q)
     return w, x, y, z
 
 
-def from_hamilton(q: _Iterable[_FloatT]) -> Quaternion:
+def from_hamilton(q: Iterable[FloatT]) -> Quaternion:
     """Convert physical Hamilton wxyz to JPL xyzw, preserving magnitude."""
     w, x, y, z = _quaternion(q)
     return -x, -y, -z, w
 
 
-def to_hamilton(q: _Iterable[_FloatT]) -> Quaternion:
+def to_hamilton(q: Iterable[FloatT]) -> Quaternion:
     """Convert JPL xyzw to physical Hamilton wxyz, preserving magnitude."""
     x, y, z, w = _quaternion(q)
     return w, -x, -y, -z
 
 
-def conjugate(q: _Iterable[_FloatT]) -> Quaternion:
+def conjugate(q: Iterable[FloatT]) -> Quaternion:
     """Return the conjugate without normalization."""
     x, y, z, w = _quaternion(q)
     return -x, -y, -z, w
 
 
-def add(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Add JPL quaternion components independently."""
     x, y, z, w = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
     return _checked((x + a, y + b, z + c, w + d))  # type: ignore[return-value]
 
 
-def subtract(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def subtract(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Subtract JPL quaternion components independently."""
     x, y, z, w = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
     return _checked((x - a, y - b, z - c, w - d))  # type: ignore[return-value]
 
 
-def negate(q: _Iterable[_FloatT]) -> Quaternion:
+def negate(q: Iterable[FloatT]) -> Quaternion:
     """Negate every JPL quaternion component."""
     return tuple(-value for value in _quaternion(q))  # type: ignore[return-value]
 
 
-def scale(q: _Iterable[_FloatT], factor: _FloatLike) -> Quaternion:
+def scale(q: Iterable[FloatT], factor: FloatLike) -> Quaternion:
     """Scale every JPL quaternion component by a finite real number."""
     if type(factor) is float:
         value = factor
-        if not _math.isfinite(value):
+        if not math.isfinite(value):
             raise ValueError("factor must be a finite real number")
     else:
         value = _real_scalar(factor, "factor")
@@ -330,7 +328,7 @@ def scale(q: _Iterable[_FloatT], factor: _FloatLike) -> Quaternion:
     return _checked((value*x, value*y, value*z, value*w))  # type: ignore[return-value]
 
 
-def multiply(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the negative-cross JPL product; ``rhs`` acts first."""
     x, y, z, w = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
@@ -340,22 +338,22 @@ def multiply(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
                      w*d - x*a - y*b - z*c))  # type: ignore[return-value]
 
 
-def norm(q: _Iterable[_FloatT]) -> float:
+def norm(q: Iterable[FloatT]) -> float:
     """Return the Euclidean quaternion norm."""
-    result = _math.hypot(*_quaternion(q))
-    if not _math.isfinite(result):
+    result = math.hypot(*_quaternion(q))
+    if not math.isfinite(result):
         raise OverflowError("quaternion norm is too large for a float")
     return result
 
 
-def normalize(q: _Iterable[_FloatT]) -> Quaternion:
+def normalize(q: Iterable[FloatT]) -> Quaternion:
     """Return a unit quaternion, rejecting zero."""
     _, parts = _scaled(_quaternion(q))
-    length = _math.hypot(*parts)
+    length = math.hypot(*parts)
     return tuple(value / length for value in parts)  # type: ignore[return-value]
 
 
-def inverse(q: _Iterable[_FloatT]) -> Quaternion:
+def inverse(q: Iterable[FloatT]) -> Quaternion:
     """Return the multiplicative inverse of a nonzero quaternion."""
     scale, parts = _scaled(_quaternion(q))
     x, y, z, w = parts
@@ -363,31 +361,31 @@ def inverse(q: _Iterable[_FloatT]) -> Quaternion:
     return _checked(tuple((v / denominator) / scale for v in (-x, -y, -z, w)))  # type: ignore[return-value]
 
 
-def divide(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the right quotient ``lhs * inverse(rhs)`` in JPL algebra."""
     return multiply(lhs, inverse(rhs))
 
 
-def right_divide(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def right_divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the right quotient ``lhs * inverse(rhs)`` in JPL algebra."""
     return divide(lhs, rhs)
 
 
-def left_divide(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def left_divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the left quotient ``inverse(lhs) * rhs`` in JPL algebra."""
     return multiply(inverse(lhs), rhs)
 
 
-def rotation_distance(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT]) -> float:
+def rotation_distance(q0: Iterable[FloatT], q1: Iterable[FloatT]) -> float:
     """Return the shortest physical attitude distance in radians."""
     a, b = normalize(q0), normalize(q1)
     relative = normalize(multiply(inverse(a), b))
     x, y, z, w = relative
-    return 2.0 * _math.atan2(_math.hypot(x, y, z), abs(w))
+    return 2.0 * math.atan2(math.hypot(x, y, z), abs(w))
 
 
-def rotations_equivalent(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT],
-                         atol: _FloatLike = 1e-12) -> bool:
+def rotations_equivalent(q0: Iterable[FloatT], q1: Iterable[FloatT],
+                         atol: FloatLike = 1e-12) -> bool:
     """Return whether two JPL rotations differ by at most ``atol`` radians."""
     tolerance = _real_scalar(atol, "atol")
     if tolerance < 0.0:
@@ -395,12 +393,12 @@ def rotations_equivalent(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT],
     return rotation_distance(q0, q1) <= tolerance
 
 
-def canonicalize(q: _Iterable[_FloatT]) -> Quaternion:
+def canonicalize(q: Iterable[FloatT]) -> Quaternion:
     """Choose a deterministic sign while preserving JPL quaternion magnitude."""
     return _canonical(_quaternion(q))
 
 
-def rotate(q: _Iterable[_FloatT], v: _Iterable[_FloatT]) -> Vector:
+def rotate(q: Iterable[FloatT], v: Iterable[FloatT]) -> Vector:
     """Return the active right-handed rotation ``q ⊙ (v,0) ⊙ inverse(q)``."""
     _, (x, y, z, w) = _scaled(_quaternion(q))
     vx, vy, vz = _vector(v)
@@ -420,7 +418,7 @@ def rotate(q: _Iterable[_FloatT], v: _Iterable[_FloatT]) -> Vector:
                      _dot3(m20, m21, m22, vx, vy, vz)))  # type: ignore[return-value]
 
 
-def to_rotation_matrix(q: _Iterable[_FloatT]) -> tuple[tuple[float, ...], ...]:
+def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
     """Return the norm-aware 3x3 active JPL rotation matrix."""
     _, (x, y, z, w) = _scaled(_quaternion(q))
     d = w*w + x*x + y*y + z*z
@@ -431,7 +429,7 @@ def to_rotation_matrix(q: _Iterable[_FloatT]) -> tuple[tuple[float, ...], ...]:
 
 
 def from_rotation_matrix(
-    matrix: _Iterable[_Iterable[_FloatT]], atol: _FloatLike = 1e-8
+    matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8
 ) -> Quaternion:
     """Convert an active right-handed matrix to a canonical unit JPL q."""
     tolerance = _real_scalar(atol, "atol")
@@ -447,11 +445,11 @@ def from_rotation_matrix(
     if max(abs(value) for row in r for value in row) > 1.0 + tolerance:
         raise ValueError("matrix must be a proper orthonormal rotation")
     errors = [
-        abs(_math.fsum(r[k][i] * r[k][j] for k in range(3))
+        abs(math.fsum(r[k][i] * r[k][j] for k in range(3))
             - (1.0 if i == j else 0.0))
         for i in range(3) for j in range(3)
     ]
-    determinant = _math.fsum((
+    determinant = math.fsum((
         r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]),
         -r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0]),
         r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]),
@@ -461,31 +459,31 @@ def from_rotation_matrix(
 
     trace = r[0][0] + r[1][1] + r[2][2]
     if trace > 0.0:
-        s = 2.0 * _math.sqrt(trace + 1.0)
+        s = 2.0 * math.sqrt(trace + 1.0)
         w, x, y, z = (0.25 * s, (r[2][1] - r[1][2]) / s,
                       (r[0][2] - r[2][0]) / s, (r[1][0] - r[0][1]) / s)
     elif r[0][0] >= r[1][1] and r[0][0] >= r[2][2]:
-        s = 2.0 * _math.sqrt(1.0 + r[0][0] - r[1][1] - r[2][2])
+        s = 2.0 * math.sqrt(1.0 + r[0][0] - r[1][1] - r[2][2])
         w, x, y, z = ((r[2][1] - r[1][2]) / s, 0.25 * s,
                       (r[0][1] + r[1][0]) / s, (r[0][2] + r[2][0]) / s)
     elif r[1][1] >= r[2][2]:
-        s = 2.0 * _math.sqrt(1.0 + r[1][1] - r[0][0] - r[2][2])
+        s = 2.0 * math.sqrt(1.0 + r[1][1] - r[0][0] - r[2][2])
         w, x, y, z = ((r[0][2] - r[2][0]) / s, (r[0][1] + r[1][0]) / s,
                       0.25 * s, (r[1][2] + r[2][1]) / s)
     else:
-        s = 2.0 * _math.sqrt(1.0 + r[2][2] - r[0][0] - r[1][1])
+        s = 2.0 * math.sqrt(1.0 + r[2][2] - r[0][0] - r[1][1])
         w, x, y, z = ((r[1][0] - r[0][1]) / s, (r[0][2] + r[2][0]) / s,
                       (r[1][2] + r[2][1]) / s, 0.25 * s)
     return _canonical(normalize((-x, -y, -z, w)))
 
 
-def to_left_matrix(q: _Iterable[_FloatT]) -> tuple[tuple[float, ...], ...]:
+def to_left_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
     """Return the 4x4 matrix L(q) satisfying L(q) r = q⊙r (xyzw order)."""
     x, y, z, w = _quaternion(q)
     return ((w,z,-y,x),(-z,w,x,y),(y,-x,w,z),(-x,-y,-z,w))
 
 
-def to_right_matrix(q: _Iterable[_FloatT]) -> tuple[tuple[float, ...], ...]:
+def to_right_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
     """Return the 4x4 matrix P(q) satisfying P(q) r = r⊙q (xyzw order)."""
     x, y, z, w = _quaternion(q)
     return ((w,-z,y,x),(z,w,-x,y),(-y,x,w,z),(-x,-y,-z,w))
@@ -504,13 +502,13 @@ def _canonical(q: Quaternion) -> Quaternion:
 def _from_unit_axis(axis: Vector, angle: float) -> Quaternion:
     """Create a canonical JPL quaternion from a physical axis and radians."""
     half = angle * 0.5
-    sine = _math.sin(half)
-    cosine = 0.0 if abs(angle) == _math.pi else _math.cos(half)
+    sine = math.sin(half)
+    cosine = 0.0 if abs(angle) == math.pi else math.cos(half)
     x, y, z = axis
     return _canonical((-x*sine, -y*sine, -z*sine, cosine))
 
 
-def _axis_angle_from_q(q: _Iterable[_FloatT]) -> tuple[Vector, float]:
+def _axis_angle_from_q(q: Iterable[FloatT]) -> tuple[Vector, float]:
     """Extract canonical physical axis and angle without rounding a unit q."""
     x, y, z, w = _canonical(_quaternion(q))
     x, y, z = -x, -y, -z
@@ -520,67 +518,67 @@ def _axis_angle_from_q(q: _Iterable[_FloatT]) -> tuple[Vector, float]:
             raise ValueError("zero quaternion has no rotation")
         return (1.0, 0.0, 0.0), 0.0
     a, b, c = x / scale, y / scale, z / scale
-    length = _math.hypot(a, b, c)
+    length = math.hypot(a, b, c)
     axis = tuple(_h._positive_zero(v / length) for v in (a, b, c))
     if w > 0 and scale < w * 1e-8:
-        vm, ve = _math.frexp(scale)
-        wm, we = _math.frexp(w)
-        angle = _math.ldexp((2.0 * (vm / wm)) * length, ve - we)
+        vm, ve = math.frexp(scale)
+        wm, we = math.frexp(w)
+        angle = math.ldexp((2.0 * (vm / wm)) * length, ve - we)
     else:
         base = max(w, scale)
-        angle = 2.0 * _math.atan2((scale / base) * length, w / base)
+        angle = 2.0 * math.atan2((scale / base) * length, w / base)
     if angle == 0:
         return (1.0, 0.0, 0.0), 0.0
     return axis, angle  # type: ignore[return-value]
 
 
-def _rotvec_from_q(q: _Iterable[_FloatT]) -> RotVec:
+def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
     x, y, z, w = _canonical(_quaternion(q))
     x, y, z = -x, -y, -z
     scale = max(abs(x), abs(y), abs(z))
     if w > 0 and scale < w * 1e-8:
-        wm, we = _math.frexp(w)
-        def component(value: _FloatLike) -> float:
+        wm, we = math.frexp(w)
+        def component(value: FloatLike) -> float:
             if value == 0:
                 return 0.0
-            m, e = _math.frexp(value)
-            return _h._positive_zero(_math.ldexp(2.0 * (m / wm), e - we))
+            m, e = math.frexp(value)
+            return _h._positive_zero(math.ldexp(2.0 * (m / wm), e - we))
         return component(x), component(y), component(z)
     axis, angle = _axis_angle_from_q((-x, -y, -z, w))
     return tuple(_h._positive_zero(a * angle) for a in axis)  # type: ignore[return-value]
 
 
-def from_axis_angle(a: _Iterable[_FloatT]) -> Quaternion:
+def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:
     """Explicitly normalize a nonzero axis and convert radians to JPL."""
     x, y, z, angle = _h._components(a, 4, "axis-angle")
     return _from_unit_axis(_axis((x, y, z)), angle)
 
 
-def to_axis_angle(q: _Iterable[_FloatT]) -> AxisAngle:
+def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
     """Return canonical physical axis and principal angle in radians."""
     axis, angle = _axis_angle_from_q(q)
     return (*axis, angle)
 
 
-def from_rotvec(r: _Iterable[_FloatT]) -> Quaternion:
+def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
     """Convert axis-times-angle radians to a canonical JPL quaternion."""
     v = _vector(r)
     if max(abs(x) for x in v) == 0.0:
         return (0.0, 0.0, 0.0, 1.0)
-    magnitude = _math.hypot(*v)
-    if not _math.isfinite(magnitude):
+    magnitude = math.hypot(*v)
+    if not math.isfinite(magnitude):
         raise OverflowError("rotation-vector norm is too large for a float")
     return _from_unit_axis(_axis(v), magnitude)
 
 
-def from_two_vectors(source: _Iterable[_FloatT], target: _Iterable[_FloatT]) -> Quaternion:
+def from_two_vectors(source: Iterable[FloatT], target: Iterable[FloatT]) -> Quaternion:
     """Return the shortest active JPL rotation mapping source onto target."""
     a, b = _axis(_vector(source)), _axis(_vector(target))
     cross = (a[1] * b[2] - a[2] * b[1],
              a[2] * b[0] - a[0] * b[2],
              a[0] * b[1] - a[1] * b[0])
     summed = tuple(x + y for x, y in zip(a, b))
-    sum_norm = _math.hypot(*summed)
+    sum_norm = math.hypot(*summed)
     if sum_norm == 0.0:
         basis_index = min(range(3), key=lambda index: abs(a[index]))
         basis = tuple(1.0 if index == basis_index else 0.0 for index in range(3))
@@ -599,56 +597,56 @@ def from_two_vectors(source: _Iterable[_FloatT], target: _Iterable[_FloatT]) -> 
     return canonicalize(normalize(quaternion))
 
 
-def to_rotvec(q: _Iterable[_FloatT]) -> RotVec:
+def to_rotvec(q: Iterable[FloatT]) -> RotVec:
     """Extract canonical physical rotation vector in radians."""
     return _rotvec_from_q(q)
 
 
-def from_rotation_vector(r: _Iterable[_FloatT]) -> Quaternion:
+def from_rotation_vector(r: Iterable[FloatT]) -> Quaternion:
     """Convert a physical rotation vector in radians to canonical JPL xyzw."""
     return from_rotvec(r)
 
 
-def to_rotation_vector(q: _Iterable[_FloatT]) -> RotVec:
+def to_rotation_vector(q: Iterable[FloatT]) -> RotVec:
     """Extract the canonical physical rotation vector in radians from JPL xyzw."""
     return to_rotvec(q)
 
 
-def asin(q: _Iterable[_FloatT]) -> Quaternion:
+def asin(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL coefficient arcsine."""
-    return _complex_slice(q, _cmath.asin)
+    return _complex_slice(q, cmath.asin)
 
 
-def acos(q: _Iterable[_FloatT]) -> Quaternion:
+def acos(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL coefficient arccosine."""
-    return _complex_slice(q, _cmath.acos)
+    return _complex_slice(q, cmath.acos)
 
 
-def atan(q: _Iterable[_FloatT]) -> Quaternion:
+def atan(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL coefficient arctangent."""
-    return _complex_slice(q, _cmath.atan)
+    return _complex_slice(q, cmath.atan)
 
 
-def asinh(q: _Iterable[_FloatT]) -> Quaternion:
+def asinh(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL coefficient inverse hyperbolic sine."""
-    return _complex_slice(q, _cmath.asinh)
+    return _complex_slice(q, cmath.asinh)
 
 
-def acosh(q: _Iterable[_FloatT]) -> Quaternion:
+def acosh(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL coefficient inverse hyperbolic cosine."""
-    return _complex_slice(q, _cmath.acosh)
+    return _complex_slice(q, cmath.acosh)
 
 
-def atanh(q: _Iterable[_FloatT]) -> Quaternion:
+def atanh(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL coefficient inverse hyperbolic tangent."""
-    return _complex_slice(q, _cmath.atanh)
+    return _complex_slice(q, cmath.atanh)
 
 
-def _complex_slice(q: _Iterable[_FloatT],
-                   function: _Callable[[complex], complex]) -> Quaternion:
+def _complex_slice(q: Iterable[FloatT],
+                   function: Callable[[complex], complex]) -> Quaternion:
     """Lift a complex function along the JPL coefficient-vector direction."""
     x, y, z, w = _quaternion(q)
-    radius = _math.hypot(x, y, z)
+    radius = math.hypot(x, y, z)
     try:
         value = function(complex(w, radius))
     except ValueError as exc:
@@ -660,7 +658,7 @@ def _complex_slice(q: _Iterable[_FloatT],
     return _checked((factor * x, factor * y, factor * z, value.real))  # type: ignore[return-value]
 
 
-def expm1(q: _Iterable[_FloatT]) -> Quaternion:
+def expm1(q: Iterable[FloatT]) -> Quaternion:
     """Return ``exp(q)-1``, using a convergent series near zero."""
     value = _quaternion(q)
     if max(map(abs, value)) >= 0.5:
@@ -677,7 +675,7 @@ def expm1(q: _Iterable[_FloatT]) -> Quaternion:
     return _checked(tuple(total))  # type: ignore[return-value]
 
 
-def log1p(q: _Iterable[_FloatT]) -> Quaternion:
+def log1p(q: Iterable[FloatT]) -> Quaternion:
     """Return ``log(1+q)``, using a convergent series near zero."""
     value = _quaternion(q)
     if max(map(abs, value)) >= 0.25:
@@ -694,17 +692,17 @@ def log1p(q: _Iterable[_FloatT]) -> Quaternion:
     return _checked(tuple(total))  # type: ignore[return-value]
 
 
-def log2(q: _Iterable[_FloatT]) -> Quaternion:
+def log2(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL quaternion logarithm to base two."""
-    return scale(log(q), 1.0 / _math.log(2.0))
+    return scale(log(q), 1.0 / math.log(2.0))
 
 
-def log10(q: _Iterable[_FloatT]) -> Quaternion:
+def log10(q: Iterable[FloatT]) -> Quaternion:
     """Return the principal JPL quaternion logarithm to base ten."""
-    return scale(log(q), 1.0 / _math.log(10.0))
+    return scale(log(q), 1.0 / math.log(10.0))
 
 
-def power_quaternion(q: _Iterable[_FloatT], exponent: _Iterable[_FloatT]) -> Quaternion:
+def power_quaternion(q: Iterable[FloatT], exponent: Iterable[FloatT]) -> Quaternion:
     """Raise ``q`` to a quaternion exponent as ``exp(exponent ⊙ log(q))``."""
     base, power_value = _quaternion(q), _quaternion(exponent)
     if not any(power_value):
@@ -714,22 +712,22 @@ def power_quaternion(q: _Iterable[_FloatT], exponent: _Iterable[_FloatT]) -> Qua
     return exp(multiply(power_value, log(base)))
 
 
-def commutator(lhs: _Iterable[_FloatT], rhs: _Iterable[_FloatT]) -> Quaternion:
+def commutator(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the JPL algebra commutator ``lhs⊙rhs - rhs⊙lhs``."""
     return subtract(multiply(lhs, rhs), multiply(rhs, lhs))
 
 
-def scalar_part(q: _Iterable[_FloatT]) -> float:
+def scalar_part(q: Iterable[FloatT]) -> float:
     """Return the real/scalar coefficient of a Hamilton ``wxyz`` value."""
     return _quaternion(q)[3]
 
 
-def vector_part(q: _Iterable[_FloatT]) -> Vector:
+def vector_part(q: Iterable[FloatT]) -> Vector:
     """Return the three imaginary coefficients of a Hamilton ``wxyz`` value."""
     return _quaternion(q)[:3]
 
 
-def quaternion_derivative(q: _Iterable[_FloatT], omega: _Iterable[_FloatT],
+def quaternion_derivative(q: Iterable[FloatT], omega: Iterable[FloatT],
                           frame: str = "body") -> Quaternion:
     """Return ``dq/dt`` for a right-handed physical angular rate."""
     side = _frame(frame)
@@ -741,7 +739,7 @@ def quaternion_derivative(q: _Iterable[_FloatT], omega: _Iterable[_FloatT],
 
 
 def integrate_angular_velocity_samples(
-    q: _Iterable[_FloatT], omegas: _Iterable[_Iterable[_FloatT]], times: _Iterable[_FloatT],
+    q: Iterable[FloatT], omegas: Iterable[Iterable[FloatT]], times: Iterable[FloatT],
     frame: str = "body", method: str = "midpoint",
 ) -> Quaternion:
     """Integrate sampled rates with exact constant-rate increments."""
@@ -768,7 +766,7 @@ def integrate_angular_velocity_samples(
     return normalize(result)
 
 
-def boxplus(q: _Iterable[_FloatT], delta: _Iterable[_FloatT], frame: str = "body") -> Quaternion:
+def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -> Quaternion:
     """Apply a local physical rotation-vector increment to an attitude."""
     side = _frame(frame)
     base = normalize(q)
@@ -778,7 +776,7 @@ def boxplus(q: _Iterable[_FloatT], delta: _Iterable[_FloatT], frame: str = "body
     return normalize(result)
 
 
-def boxminus(q: _Iterable[_FloatT], reference: _Iterable[_FloatT],
+def boxminus(q: Iterable[FloatT], reference: Iterable[FloatT],
              frame: str = "body") -> RotVec:
     """Return the physical local rotation vector from ``reference`` to ``q``."""
     side = _frame(frame)
@@ -788,7 +786,7 @@ def boxminus(q: _Iterable[_FloatT], reference: _Iterable[_FloatT],
     return to_rotvec(relative)
 
 
-def nlerp(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT], t: _FloatLike,
+def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
           shortest: bool = True) -> Quaternion:
     """Normalized linear interpolation of JPL rotations."""
     amount = _real_scalar(t, "t")
@@ -801,8 +799,8 @@ def nlerp(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT], t: _FloatLike,
                            for x, y in zip(a, b)))  # type: ignore[return-value]
 
 
-def squad(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT], a: _Iterable[_FloatT],
-          b: _Iterable[_FloatT], t: _FloatLike) -> Quaternion:
+def squad(q0: Iterable[FloatT], q1: Iterable[FloatT], a: Iterable[FloatT],
+          b: Iterable[FloatT], t: FloatLike) -> Quaternion:
     """Evaluate JPL SQUAD from endpoints and their control quaternions."""
     amount = _real_scalar(t, "t")
     first = slerp(q0, q1, amount)
@@ -811,7 +809,7 @@ def squad(q0: _Iterable[_FloatT], q1: _Iterable[_FloatT], a: _Iterable[_FloatT],
 
 
 def from_euler(
-    angles: _Iterable[_FloatT], sequence: str = "xyz", *, degrees: bool = False
+    angles: Iterable[FloatT], sequence: str = "xyz", *, degrees: bool = False
 ) -> Quaternion:
     """Construct a JPL rotation from extrinsic or intrinsic Euler angles."""
     values = _vector(angles)
@@ -819,7 +817,7 @@ def from_euler(
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
     if degrees:
-        values = tuple(_math.radians(value) for value in values)  # type: ignore[assignment]
+        values = tuple(math.radians(value) for value in values)  # type: ignore[assignment]
     if not intrinsic:
         values = tuple(reversed(values))  # type: ignore[assignment]
     first, second, third = values
@@ -830,8 +828,8 @@ def from_euler(
 
 
 def to_euler(
-    q: _Iterable[_FloatT], sequence: str = "xyz",
-    gimbal_tolerance: _FloatLike = 1e-12, *, degrees: bool = False,
+    q: Iterable[FloatT], sequence: str = "xyz",
+    gimbal_tolerance: FloatLike = 1e-12, *, degrees: bool = False,
 ) -> RotVec:
     """Extract principal Euler angles from an active JPL rotation."""
     if not isinstance(degrees, bool):
@@ -840,13 +838,13 @@ def to_euler(
     angles = _advanced._euler_from_components(w, -x, -y, -z, sequence,
                                                gimbal_tolerance)
     if degrees:
-        return tuple(_math.degrees(value) for value in angles)  # type: ignore[arg-type,return-value]
+        return tuple(math.degrees(value) for value in angles)  # type: ignore[arg-type,return-value]
     return angles  # type: ignore[return-value]
 
 
 def to_euler_with_status(
-    q: _Iterable[_FloatT], sequence: str = "xyz", *, degrees: bool = False,
-    gimbal_tolerance: _FloatLike = 1e-12,
+    q: Iterable[FloatT], sequence: str = "xyz", *, degrees: bool = False,
+    gimbal_tolerance: FloatLike = 1e-12,
 ) -> EulerResult:
     """Extract Euler angles and the gimbal-lock flag from an active JPL rotation."""
     if not isinstance(degrees, bool):
@@ -859,11 +857,11 @@ def to_euler_with_status(
     if not degrees:
         return result
     return EulerResult(
-        tuple(_math.degrees(value) for value in result.angles), result.gimbal_lock
+        tuple(math.degrees(value) for value in result.angles), result.gimbal_lock
     )
 
 
-def from_mrp(sigma: _Iterable[_FloatT]) -> Quaternion:
+def from_mrp(sigma: Iterable[FloatT]) -> Quaternion:
     """Convert modified Rodrigues parameters to a unit JPL quaternion."""
     x, y, z = _vector(sigma)
     scale_value = max(abs(x), abs(y), abs(z))
@@ -887,7 +885,7 @@ def from_mrp(sigma: _Iterable[_FloatT]) -> Quaternion:
     )))
 
 
-def to_mrp(q: _Iterable[_FloatT]) -> RotVec:
+def to_mrp(q: Iterable[FloatT]) -> RotVec:
     """Convert a JPL attitude to principal modified Rodrigues parameters."""
     x, y, z, w = canonicalize(normalize(q))
     denominator = 1.0 + w
@@ -896,7 +894,7 @@ def to_mrp(q: _Iterable[_FloatT]) -> RotVec:
     return -x / denominator, -y / denominator, -z / denominator
 
 
-def swing_twist(q: _Iterable[_FloatT], axis: _Iterable[_FloatT]) -> tuple[Quaternion, Quaternion]:
+def swing_twist(q: Iterable[FloatT], axis: Iterable[FloatT]) -> tuple[Quaternion, Quaternion]:
     """Decompose a JPL attitude as ``swing ⊙ twist`` about an axis."""
     value = normalize(q)
     direction = _axis(_vector(axis))
@@ -911,9 +909,9 @@ def swing_twist(q: _Iterable[_FloatT], axis: _Iterable[_FloatT]) -> tuple[Quater
     return swing, twist
 
 
-def rotation_mean(quaternions: _Iterable[_Iterable[_FloatT]],
-                  weights: _Iterable[_FloatT] | None = None, method: str = "markley",
-                  tolerance: _FloatLike = 1e-12, max_iterations: int = 100) -> Quaternion:
+def rotation_mean(quaternions: Iterable[Iterable[FloatT]],
+                  weights: Iterable[FloatT] | None = None, method: str = "markley",
+                  tolerance: FloatLike = 1e-12, max_iterations: int = 100) -> Quaternion:
     """Average JPL rotations by weighted Markley or intrinsic Karcher mean."""
     samples = tuple(normalize(q) for q in quaternions)
     if not samples:
@@ -921,7 +919,7 @@ def rotation_mean(quaternions: _Iterable[_Iterable[_FloatT]],
     sample_weights = _weights(weights, len(samples))
     if method not in ("markley", "intrinsic"):
         raise ValueError("method must be 'markley' or 'intrinsic'")
-    scatter = [[_math.fsum(weight * sample[i] * sample[j]
+    scatter = [[math.fsum(weight * sample[i] * sample[j]
                           for sample, weight in zip(samples, sample_weights))
                 for j in range(4)] for i in range(4)]
     _, eigenvector, _ = _jacobi_largest(scatter)
@@ -933,18 +931,18 @@ def rotation_mean(quaternions: _Iterable[_Iterable[_FloatT]],
         raise ValueError("tolerance and max_iterations must be positive")
     for _ in range(max_iterations):
         errors = tuple(to_rotvec(multiply(inverse(mean), sample)) for sample in samples)
-        delta = tuple(_math.fsum(weight * error[i]
+        delta = tuple(math.fsum(weight * error[i]
                                 for error, weight in zip(errors, sample_weights))
                       for i in range(3))
-        if _math.hypot(*delta) <= tol:
+        if math.hypot(*delta) <= tol:
             return mean
         mean = boxplus(mean, delta, frame="body")
     raise RuntimeError("intrinsic rotation mean did not converge")
 
 
-def rotation_covariance(quaternions: _Iterable[_Iterable[_FloatT]],
-                        mean: _Iterable[_FloatT] | None = None,
-                        weights: _Iterable[_FloatT] | None = None,
+def rotation_covariance(quaternions: Iterable[Iterable[FloatT]],
+                        mean: Iterable[FloatT] | None = None,
+                        weights: Iterable[FloatT] | None = None,
                         frame: str = "body") -> tuple[tuple[float, ...], ...]:
     """Return weighted population covariance in a JPL local tangent frame."""
     side = _frame(frame)
@@ -954,13 +952,13 @@ def rotation_covariance(quaternions: _Iterable[_Iterable[_FloatT]],
     sample_weights = _weights(weights, len(samples))
     center = normalize(mean) if mean is not None else rotation_mean(samples, sample_weights)
     errors = tuple(boxminus(sample, center, frame=side) for sample in samples)
-    return tuple(tuple(_math.fsum(weight * error[i] * error[j]
+    return tuple(tuple(math.fsum(weight * error[i] * error[j]
                                  for error, weight in zip(errors, sample_weights))
                        for j in range(3)) for i in range(3))
 
 
-def align_vectors(source: _Iterable[_Iterable[_FloatT]], target: _Iterable[_Iterable[_FloatT]],
-                  weights: _Iterable[_FloatT] | None = None) -> Quaternion:
+def align_vectors(source: Iterable[Iterable[FloatT]], target: Iterable[Iterable[FloatT]],
+                  weights: Iterable[FloatT] | None = None) -> Quaternion:
     """Solve the weighted Wahba problem with a native JPL quaternion result."""
     raw_sources = tuple(_vector(value) for value in source)
     raw_targets = tuple(_vector(value) for value in target)
@@ -976,7 +974,7 @@ def align_vectors(source: _Iterable[_Iterable[_FloatT]], target: _Iterable[_Iter
                            for vector in raw_sources)
     target_vectors = tuple(tuple(value / target_scale for value in vector)
                            for vector in raw_targets)
-    b = [[_math.fsum(weight * src[i] * dst[j]
+    b = [[math.fsum(weight * src[i] * dst[j]
                     for src, dst, weight in zip(source_vectors, target_vectors, sample_weights))
           for j in range(3)] for i in range(3)]
     sigma = b[0][0] + b[1][1] + b[2][2]
@@ -1001,18 +999,18 @@ def align_vectors(source: _Iterable[_Iterable[_FloatT]], target: _Iterable[_Iter
 
 def random_quaternion(rng: object | None = None) -> Quaternion:
     """Draw a uniform unit JPL quaternion on S3 using Shoemake's method."""
-    source = _random if rng is None else rng
+    source = random if rng is None else rng
     draw = getattr(source, "random", None)
     if not callable(draw):
         raise ValueError("rng must provide random()")  # noqa: TRY004
-    draw_float: _Callable[[], _FloatLike] = draw  # type: ignore[assignment]
+    draw_float: Callable[[], FloatLike] = draw  # type: ignore[assignment]
     u1, u2, u3 = (float(draw_float()) for _ in range(3))
-    if any(not _math.isfinite(u) or not 0.0 <= u < 1.0 for u in (u1, u2, u3)):
+    if any(not math.isfinite(u) or not 0.0 <= u < 1.0 for u in (u1, u2, u3)):
         raise ValueError("rng.random() must return values in [0, 1)")
-    x = _math.sqrt(1.0 - u1) * _math.sin(2.0 * _math.pi * u2)
-    y = _math.sqrt(1.0 - u1) * _math.cos(2.0 * _math.pi * u2)
-    z = _math.sqrt(u1) * _math.sin(2.0 * _math.pi * u3)
-    w = _math.sqrt(u1) * _math.cos(2.0 * _math.pi * u3)
+    x = math.sqrt(1.0 - u1) * math.sin(2.0 * math.pi * u2)
+    y = math.sqrt(1.0 - u1) * math.cos(2.0 * math.pi * u2)
+    z = math.sqrt(u1) * math.sin(2.0 * math.pi * u3)
+    w = math.sqrt(u1) * math.cos(2.0 * math.pi * u3)
     return -x, -y, -z, w
 
 
@@ -1020,7 +1018,7 @@ random_rotation = random_quaternion
 
 
 def to_homogeneous_matrix(
-    q: _Iterable[_FloatT], translation: _Iterable[_FloatT] = (0.0, 0.0, 0.0)
+    q: Iterable[FloatT], translation: Iterable[FloatT] = (0.0, 0.0, 0.0)
 ) -> tuple[tuple[float, ...], ...]:
     """Return a 4x4 homogeneous matrix for a JPL attitude and translation."""
     rotation = to_rotation_matrix(q)
@@ -1031,7 +1029,7 @@ def to_homogeneous_matrix(
 
 
 def from_homogeneous_matrix(
-    matrix: _Iterable[_Iterable[_FloatT]], atol: _FloatLike = 1e-8
+    matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8
 ) -> Quaternion:
     """Validate a rigid 4x4 transform and return its native JPL rotation."""
     tolerance = _real_scalar(atol, "atol")

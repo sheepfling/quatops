@@ -1,13 +1,11 @@
 """Adapters for NumPy APIs whose quaternion component axis is leading."""
 
-from functools import wraps as _wraps
-from inspect import Signature as _Signature
-from inspect import signature as _signature
-from types import ModuleType as _ModuleType
-from typing import Any as _Any
-from typing import Callable as _Callable
+from functools import wraps
+from inspect import Signature, signature
+from types import ModuleType
+from typing import Any, Callable
 
-import numpy as _np
+import numpy as np
 
 _OPERATIONS = (
     "acosh", "acos", "add", "align_sign", "align_vectors", "asin", "asinh", "atan",
@@ -144,54 +142,54 @@ _MATRIX_RESULTS = {
 }
 
 
-def _move_input_to_last(value: _Any, name: str) -> _np.ndarray:
+def _move_input_to_last(value: Any, name: str) -> np.ndarray:
     try:
-        array = _np.asarray(value)
+        array = np.asarray(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} must have its component axis first") from exc
     if array.ndim == 0:
         raise ValueError(f"{name} must have its component axis first")
-    return _np.moveaxis(array, 0, -1)
+    return np.moveaxis(array, 0, -1)
 
 
-def _move_matrix_to_last(value: _Any, name: str) -> _np.ndarray:
+def _move_matrix_to_last(value: Any, name: str) -> np.ndarray:
     try:
-        array = _np.asarray(value)
+        array = np.asarray(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} must have its matrix axes first") from exc
     if array.ndim < 2:
         raise ValueError(f"{name} must have its matrix axes first")
-    return _np.moveaxis(array, (0, 1), (-2, -1))
+    return np.moveaxis(array, (0, 1), (-2, -1))
 
 
-def _move_output_to_first(operation: str, result: _Any) -> _Any:
+def _move_output_to_first(operation: str, result: Any) -> Any:
     if operation == "swing_twist":
-        return tuple(_np.moveaxis(item, -1, 0) for item in result)
+        return tuple(np.moveaxis(item, -1, 0) for item in result)
     if operation in _MATRIX_RESULTS:
-        return _np.moveaxis(result, (-2, -1), (0, 1))
+        return np.moveaxis(result, (-2, -1), (0, 1))
     if operation in _VECTOR_RESULTS:
-        return _np.moveaxis(result, -1, 0)
+        return np.moveaxis(result, -1, 0)
     if operation in _QUATERNION_RESULTS:
-        return _np.moveaxis(result, -1, 0)
+        return np.moveaxis(result, -1, 0)
     return result
 
 
-def bind_component_first(backend: _ModuleType, module_name: str) -> dict[str, _Any]:
+def bind_component_first(backend: ModuleType, module_name: str) -> dict[str, Any]:
     """Wrap one trailing-component NumPy module with leading-axis adapters."""
-    exports: dict[str, _Any] = {}
+    exports: dict[str, Any] = {}
     for name in _OPERATIONS:
         if not hasattr(backend, name):
             continue
         implementation = getattr(backend, name)
-        operation_signature = _signature(implementation)
+        operation_signature = signature(implementation)
         component_arguments = _COMPONENT_ARGUMENTS.get(name, set())
 
         def make_adapter(
-            fn: _Callable[..., _Any],
-            fn_signature: _Signature,
+            fn: Callable[..., Any],
+            fn_signature: Signature,
             operation: str,
             inputs: set[str],
-        ) -> _Callable[..., _Any]:
+        ) -> Callable[..., Any]:
             operation_doc = fn.__doc__ or ""
             for trailing_shape, leading_shape in (
                 ("(..., 4, 4)", "(4, 4, ...)"),
@@ -210,49 +208,49 @@ def bind_component_first(backend: _ModuleType, module_name: str) -> dict[str, _A
                     for parameter in fn_signature.parameters.values()
                 ])
 
-            adapted: _Any
+            adapted: Any
             if operation == "from_euler":
-                @_wraps(fn)
+                @wraps(fn)
                 def from_euler_adapter(
-                    angles: _Any,
+                    angles: Any,
                     sequence: str = "xyz",
                     *,
                     degrees: bool = False,
                     angle_axis: int = 0,
                     component_axis: int = 0,
-                ) -> _Any:
+                ) -> Any:
                     return fn(
                         angles, sequence, degrees=degrees, angle_axis=angle_axis,
                         component_axis=component_axis,
                     )
                 adapted = from_euler_adapter
             elif operation == "to_euler":
-                @_wraps(fn)
+                @wraps(fn)
                 def to_euler_adapter(
-                    q: _Any,
+                    q: Any,
                     sequence: str = "xyz",
                     gimbal_tolerance: float = 1e-12,
                     *,
                     degrees: bool = False,
                     component_axis: int = 0,
                     angle_axis: int = 0,
-                ) -> _Any:
+                ) -> Any:
                     return fn(
                         q, sequence, gimbal_tolerance, degrees=degrees,
                         component_axis=component_axis, angle_axis=angle_axis,
                     )
                 adapted = to_euler_adapter
             elif operation == "to_euler_with_status":
-                @_wraps(fn)
+                @wraps(fn)
                 def to_euler_with_status_adapter(
-                    q: _Any,
+                    q: Any,
                     sequence: str = "xyz",
                     *,
                     degrees: bool = False,
                     gimbal_tolerance: float = 1e-12,
                     component_axis: int = 0,
                     angle_axis: int = 0,
-                ) -> _Any:
+                ) -> Any:
                     return fn(
                         q, sequence, degrees=degrees,
                         gimbal_tolerance=gimbal_tolerance,
@@ -260,8 +258,8 @@ def bind_component_first(backend: _ModuleType, module_name: str) -> dict[str, _A
                     )
                 adapted = to_euler_with_status_adapter
             else:
-                @_wraps(fn)
-                def generic_adapter(*args: _Any, **kwargs: _Any) -> _Any:
+                @wraps(fn)
+                def generic_adapter(*args: Any, **kwargs: Any) -> Any:
                     bound = fn_signature.bind(*args, **kwargs)
                     for parameter in inputs:
                         if parameter in bound.arguments:

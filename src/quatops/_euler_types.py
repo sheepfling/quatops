@@ -1,14 +1,13 @@
 """Shared result record for Euler extraction APIs."""
 
-from typing import Any as _Any
-from typing import NamedTuple as _NamedTuple
+from typing import Any, NamedTuple
 
 
-class EulerResult(_NamedTuple):
+class EulerResult(NamedTuple):
     """Euler angles and a flag identifying singular or tolerance-snapped input."""
 
-    angles: _Any
-    gimbal_lock: _Any
+    angles: Any
+    gimbal_lock: Any
 
 
 __all__ = ["EulerResult"]

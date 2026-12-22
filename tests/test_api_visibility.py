@@ -7,7 +7,6 @@ import importlib
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
@@ -38,13 +37,6 @@ def test_module_visibility(name: str) -> None:
     for key in exports:
         assert key == "__version__" or not key.startswith("_"), key
         assert hasattr(module, key), key
-    for key, value in vars(module).items():
-        if key.startswith("_") or key in exports:
-            continue
-        # Python binds imported children on their parent, regardless of __all__.
-        if isinstance(value, ModuleType) and value.__name__ == f"{name}.{key}":
-            continue
-        pytest.fail(f"{name}.{key} must be exported or prefixed with an underscore")
 
 
 @pytest.mark.parametrize("name", MODULES)

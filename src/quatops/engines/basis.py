@@ -1,9 +1,8 @@
 """Precomputed signed-axis maps for Hamilton and JPL quaternion values."""
 
-from __future__ import annotations as _annotations
+from __future__ import annotations
 
-from collections.abc import Iterable as _Iterable
-from collections.abc import Sequence as _Sequence
+from collections.abc import Iterable, Sequence
 
 _AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
 
@@ -42,7 +41,7 @@ class SignedAxisMap:
             raise AttributeError("SignedAxisMap instances are immutable")
         object.__setattr__(self, name, value)
 
-    def __init__(self, destination_axes: _Sequence[str]) -> None:
+    def __init__(self, destination_axes: Sequence[str]) -> None:
         """Compile a map such as ``SignedAxisMap(("x", "y", "-z"))``."""
         axes = tuple(destination_axes)
         if len(axes) != 3:
@@ -86,13 +85,13 @@ class SignedAxisMap:
         self.determinant = determinant
 
     @staticmethod
-    def _four(q: _Iterable[float]) -> tuple[float, float, float, float]:
+    def _four(q: Iterable[float]) -> tuple[float, float, float, float]:
         values = tuple(q)
         if len(values) != 4:
             raise ValueError("a quaternion must contain exactly four components")
         return values  # type: ignore[return-value]
 
-    def vector(self, v: _Iterable[float]) -> tuple[float, float, float]:
+    def vector(self, v: Iterable[float]) -> tuple[float, float, float]:
         """Map a three-vector from source to destination component axes."""
         x, y, z = v
         source = (x, y, z)
@@ -105,7 +104,7 @@ class SignedAxisMap:
         )
 
     def map_hamilton_xyzw(
-        self, q: _Iterable[float]
+        self, q: Iterable[float]
     ) -> tuple[float, float, float, float]:
         """Map active Hamilton ``xyzw`` coefficients to engine ``xyzw``."""
         x, y, z, w = self._four(q)
@@ -120,7 +119,7 @@ class SignedAxisMap:
         )
 
     def map_hamilton_wxyz(
-        self, q: _Iterable[float]
+        self, q: Iterable[float]
     ) -> tuple[float, float, float, float]:
         """Map active Hamilton ``wxyz`` coefficients to engine ``xyzw``."""
         w, x, y, z = self._four(q)
@@ -135,7 +134,7 @@ class SignedAxisMap:
         )
 
     def map_jpl_xyzw(
-        self, q: _Iterable[float]
+        self, q: Iterable[float]
     ) -> tuple[float, float, float, float]:
         """Map active JPL ``xyzw`` values directly to engine Hamilton ``xyzw``."""
         x, y, z, w = self._four(q)
@@ -150,7 +149,7 @@ class SignedAxisMap:
         )
 
     def map_jpl_wxyz(
-        self, q: _Iterable[float]
+        self, q: Iterable[float]
     ) -> tuple[float, float, float, float]:
         """Map active JPL ``wxyz`` values directly to engine Hamilton ``xyzw``."""
         w, x, y, z = self._four(q)

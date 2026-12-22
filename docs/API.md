@@ -18,10 +18,10 @@ re-exports. For example, `quatops.python.hamilton.rotate` is public.
 Namespace packages can leave the choice of backend to the caller.
 
 A single leading underscore marks an internal module or helper.
-QuatOps also uses leading underscores for imports kept for implementation
-use. These conventions describe compatibility guarantees. Python still
-allows explicit access to internal names. Use public entry points when
-calling other packages.
+Dependencies use conventional imports such as `import numpy as np` and
+`from math import hypot`. An imported name can be accessible as a module
+attribute without being part of the supported API. Import dependencies
+directly from their public modules.
 
 ## Terminology
 
