@@ -8,8 +8,9 @@
 If the project uses QuatOps, put this instruction in its AGENTS.md or coding assistant context.
 
 ```markdown
-For quaternion math, reuse QuatOps before writing a formula. Check the producer's
-Hamilton or JPL product, coefficient order, array axis and transform direction.
+Reuse QuatOps for quaternion math. Prefer Hamilton with wxyz storage for new
+code. For existing data, check the producer's Hamilton or JPL product,
+coefficient order, array axis and transform direction.
 Ask when these are ambiguous. Choose an explicit backend and test the action
 on a known vector. See https://github.com/sheepfling/quatops and run
 `python -m pydoc quatops` in the project environment.
@@ -26,8 +27,9 @@ These links track main. For a pinned dependency, check its revision and inspect 
 
 ## Choose a backend
 
-- Tuples use `quatops.python.hamilton` for wxyz or `quatops.python.jpl` for xyzw.
-- NumPy arrays with shape (..., 4) use e.g. `quatops.numpy.hamilton.xyzw` or `quatops.numpy.jpl.xyzw`. Both also offer wxyz. For (4, ...) insert components_first before the order.
+- Start with `quatops.python.hamilton` for tuples and `quatops.numpy.hamilton.wxyz` for batches shaped (..., 4).
+- For a JPL interface use `quatops.python.jpl` (xyzw) or a JPL NumPy module such as `quatops.numpy.jpl.xyzw`.
+- Both NumPy families support wxyz and xyzw. For (4, ...) insert components_first before the order.
 - Hamilton adds the vector cross product. JPL subtracts it. Storage order alone cannot identify the algebra.
 - Both use active right-handed rotations. In `multiply(a, b)`, b acts first. Invert the action to reverse transform direction. Changing the overall quaternion sign leaves the rotation unchanged.
 - Use `from_xyzw` or `from_wxyz` for storage. Use the JPL backend's `from_hamilton` on Hamilton wxyz coefficients to keep the same action across algebras.

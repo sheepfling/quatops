@@ -1,21 +1,22 @@
-# Shared API contract
+# QuatOps API contract
+
+**Use Hamilton for new code** unless the system you are working with
+requires JPL. Choose `quatops.python.hamilton` for ordinary tuples or
+`quatops.numpy.hamilton.wxyz` for batches with shape `(..., 4)`. Both store
+the real component first. See the [quick start](../README.md#quick-start).
+
+For existing data, confirm the algebra and transform direction with the
+producer. A Hamilton source with scalar-last storage can use
+`quatops.numpy.hamilton.xyzw` directly. For a JPL source, select a JPL
+module or explicitly convert at the boundary.
 
 ## Terminology
 
-The *scalar coefficient* is the real quaternion component, conventionally
-written `w`. `wxyz` puts it first; `xyzw` puts it last. These names describe
-coefficient order, not the container type. Here, *tuple backend* means the
-Python API that accepts and returns ordinary tuples. The top-level
-`quatops.scalar` module is the Hamilton tuple backend, with `wxyz` coefficient
-order; it is not a NumPy scalar API. NamedTuple, dataclass, and NumPy are
-distinct value representations.
-
-This document defines the current behavior of the explicit Hamilton and JPL
-modules. Choose a convention and representation at import time; there is no
-common runtime quaternion wrapper, convention flag, or automatic dispatch.
-The import name is `quatops`. `plainquat` appeared in early design drafts and
-is not a supported import. For an introduction, see the
-[README](../README.md).
+The *scalar coefficient* is the real quaternion component `w`. The labels
+`wxyz` and `xyzw` place it first and last respectively. The *tuple backend*
+accepts and returns ordinary Python tuples. NamedTuple, dataclass and
+NumPy are separate representations. The compatibility import
+`quatops.scalar` uses Hamilton tuples in `wxyz` order.
 
 ## Convention, storage, and rotation
 
@@ -116,8 +117,8 @@ module.
 | NumPy `xyzw` | `quatops.numpy.hamilton.xyzw` | `quatops.numpy.jpl.xyzw` |
 
 `quatops.python` and `quatops.numpy` are namespaces without default operations.
-Import a leaf module such as `quatops.python.jpl` or
-`quatops.numpy.jpl.xyzw`; neither namespace chooses a convention for you.
+Select a leaf module such as `quatops.python.hamilton` or
+`quatops.numpy.hamilton.wxyz` explicitly at import time.
 `quatops.types.HamiltonQuaternion` and `quatops.types.JPLQuaternion` alias the
 respective frozen dataclass classes; `quatops.types` has no bare default
 `Quaternion`.

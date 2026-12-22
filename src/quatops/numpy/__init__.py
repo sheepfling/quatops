@@ -1,5 +1,5 @@
 """Namespace for NumPy kernels with explicit convention and component order.
 
-Import a fully specified module such as ``quatops.numpy.hamilton.xyzw`` or
-``quatops.numpy.jpl.wxyz``. Importing this namespace does not import NumPy.
+Prefer ``quatops.numpy.hamilton.wxyz`` for new code. Both Hamilton and JPL
+support wxyz and xyzw. Importing this namespace does not import NumPy.
 """

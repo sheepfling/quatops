@@ -1,5 +1,9 @@
 # Quaternion operations
 
+For new code, start with `quatops.python.hamilton` for Python tuples or
+`quatops.numpy.hamilton.wxyz` for NumPy batches. When an interface requires
+the JPL product, choose a JPL module explicitly.
+
 Pick a task, then call the listed function on your
 [selected module](API.md#representations-and-construction). The tables mark
 JPL-only conversions explicitly. Choose Python tuples, NamedTuples, frozen

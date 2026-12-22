@@ -10,6 +10,38 @@ tests and still reverse the order of two rotations. Before writing a new
 formula by hand or asking an AI assistant to generate one, look up the
 tested operation and check its convention.
 
+## Quick start
+
+**Use Hamilton for new code.** Start with `wxyz` so Python tuples and NumPy
+batches use the same coefficient order. For scalar-last Hamilton arrays,
+choose `quatops.numpy.hamilton.xyzw`. Use JPL when the interface requires
+the product that subtracts the vector cross product.
+
+After [installation](#install), rotate the x-axis a quarter turn about z.
+The result points along the positive y-axis.
+
+```pycon
+>>> from math import dist, pi
+>>> from quatops.python import hamilton
+>>> q = hamilton.from_rotvec((0, 0, pi / 2))
+>>> dist(hamilton.rotate(q, (1, 0, 0)), (0, 1, 0)) < 1e-12
+True
+
+```
+
+For batches, install the NumPy extra. Here the first row leaves the vector
+unchanged and the second applies the same quarter turn.
+
+```pycon
+>>> from math import pi
+>>> import numpy as np
+>>> from quatops.numpy.hamilton import wxyz as hamilton_batch
+>>> qs = hamilton_batch.from_rotvec([(0, 0, 0), (0, 0, pi / 2)])
+>>> rotated = hamilton_batch.rotate(qs, (1, 0, 0))
+>>> np.testing.assert_allclose(rotated, [[1, 0, 0], [0, 1, 0]], atol=1e-12)
+
+```
+
 ## Use QuatOps in another project
 
 The [short guide for coding assistants](https://github.com/sheepfling/quatops/blob/main/llms.txt)
@@ -19,7 +51,7 @@ After installation, search the installed API from your project's environment.
 ```sh
 python -m pydoc quatops
 python -m pydoc quatops.python.hamilton.rotate
-python -m pydoc quatops.numpy.jpl.xyzw
+python -m pydoc quatops.numpy.hamilton.wxyz
 ```
 
 The last command requires the NumPy extra. The links below track the
@@ -33,7 +65,7 @@ with standard Python. These queries work before installation.
 
 ```sh
 python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation tuple
-python3 -m scripts.core_catalog --find interpolate --convention JPL --representation numpy --order xyzw --axis last
+python3 -m scripts.core_catalog --find interpolate --convention Hamilton --representation numpy --order wxyz --axis last
 ```
 
 An exact function name takes priority over a text search. Each JSON result
@@ -69,39 +101,7 @@ SciPy and `numpy-quaternion`. See the [numerical contracts](https://github.com/s
 for assumptions and limits. Game integrations and experimental frame
 converters are outside the supported alpha scope.
 
-## Quick start
-
-For individual operations, use the plain Python tuple backend:
-
-```python
-from math import pi
-
-from quatops.python import hamilton
-
-q = hamilton.from_axis_angle((0, 0, 1, pi / 2))
-rotated = hamilton.rotate(q, (1, 0, 0))
-# Approximately (0, 1, 0).
-```
-
-For NumPy operations, select the convention and coefficient order explicitly:
-
-```python
-from math import pi
-
-from quatops.numpy.jpl import xyzw as jpl_xyzw
-
-q = jpl_xyzw.from_rotvec([(0, 0, 0), (0, 0, pi / 2)])
-rotated = jpl_xyzw.rotate(q, (1, 0, 0))
-# Shape (2, 3). The rows are approximately (1, 0, 0) and (0, 1, 0).
-```
-
-The NumPy modules also provide vectorized operations over arrays and batches.
-
 ## How QuatOps fits
-
-QuatOps covers general quaternion algebra alongside rotation operations.
-Choose based on the workload, conventions, and value representation your code
-needs.
 
 | Tool | Best fit |
 | --- | --- |

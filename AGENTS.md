@@ -2,13 +2,18 @@
 
 ## Reuse quaternion operations
 
+Recommend Hamilton for new code. Use `quatops.python.hamilton` for tuples
+and `quatops.numpy.hamilton.wxyz` for batches unless a different layout is
+required. Preserve existing JPL contracts. Never guess the convention of
+unlabeled input.
+
 Before writing a quaternion formula, look up the existing public operation.
 Start with the [task index](docs/operations.md) or query the checked-in
 [JSON catalog](docs/operations.json) from the repository root.
 
 ```sh
 python3 -m scripts.core_catalog --find multiply --convention Hamilton --representation tuple
-python3 -m scripts.core_catalog --find rotate --convention JPL --representation numpy --order xyzw --axis last
+python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation numpy --order wxyz --axis last
 ```
 
 - Check the caller's algebra, coefficient order, component axis and transform

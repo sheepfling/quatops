@@ -1,4 +1,5 @@
 """Namespace for dependency-free Python kernels.
 
-Choose ``quatops.python.hamilton`` or ``quatops.python.jpl`` explicitly.
+Prefer ``quatops.python.hamilton`` (wxyz) for new code.
+Use ``quatops.python.jpl`` (xyzw) for interfaces requiring JPL.
 """

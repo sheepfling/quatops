@@ -88,7 +88,7 @@ class BackendFirstTests:
                 for name in ("Quaternion", "AxisAngle", "RotVec"):
                     assert getattr(alias, name) is getattr(target, name)
 
-    def test_scalar_backend_first_imports_do_not_load_numpy_or_plainquat(self) -> None:
+    def test_scalar_backend_first_imports_do_not_load_numpy(self) -> None:
         script = """\
 import sys
 from quatops import python, types
@@ -99,7 +99,8 @@ assert not hasattr(python, 'multiply')
 assert not hasattr(numpy_namespace, 'multiply')
 assert jpl.rotate((0, 0, 0, 1), (1, 2, 3)) == (1, 2, 3)
 assert 'numpy' not in sys.modules
-assert not any(name == 'plainquat' or name.startswith('plainquat.') for name in sys.modules)
+assert hamilton.__name__ == 'quatops.python.hamilton'
+assert jpl.__name__ == 'quatops.python.jpl'
 """
         result = subprocess.run(
             [sys.executable, "-c", script], capture_output=True, text=True, check=False

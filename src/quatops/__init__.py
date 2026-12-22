@@ -1,10 +1,10 @@
 """Tested Hamilton and JPL quaternion operations for Python and NumPy.
 
-For tuples, import quatops.python.hamilton (wxyz) or quatops.python.jpl
-(xyzw). For NumPy batches, select both algebra and order, for example
-quatops.numpy.hamilton.xyzw or quatops.numpy.jpl.xyzw. Add components_first
-before the order for arrays shaped (4, ...). Importing quatops alone does
-not load NumPy.
+Prefer Hamilton for new code. Use quatops.python.hamilton for tuples and
+quatops.numpy.hamilton.wxyz for NumPy batches. Both store (w, x, y, z).
+Use quatops.python.jpl (x, y, z, w) for a JPL tuple interface. Both NumPy
+families support wxyz and xyzw. Add components_first before the order for
+arrays shaped (4, ...). Importing quatops alone does not load NumPy.
 
 Use help on the selected module to find functions such as multiply, rotate,
 from_rotvec and slerp. Both families use active right-handed rotations.

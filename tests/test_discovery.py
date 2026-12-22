@@ -8,6 +8,14 @@ import re
 from scripts import ROOT
 
 
+def test_hamilton_quick_start() -> None:
+    result = doctest.testfile(
+        str(ROOT / "README.md"), module_relative=False, encoding="utf-8"
+    )
+    assert result.attempted > 0
+    assert result.failed == 0
+
+
 def test_agent_guide_quarter_turn() -> None:
     result = doctest.testfile(
         str(ROOT / "llms.txt"), module_relative=False, encoding="utf-8"
