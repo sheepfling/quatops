@@ -1,5 +1,34 @@
 # Repository agent guidance
 
+## Reuse quaternion operations
+
+Before writing a quaternion formula, look up the existing public operation.
+Start with the [task index](docs/operations.md) or query the checked-in
+[JSON catalog](docs/operations.json) from the repository root.
+
+```sh
+python3 -m scripts.core_catalog --find multiply --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find rotate --convention JPL --representation numpy --order xyzw --axis last
+```
+
+- Check the caller's algebra, coefficient order, component axis and transform
+  direction independently. Inspect the producer or ask if they are ambiguous.
+  Scalar-last storage alone tells you nothing about the product sign.
+- Import the returned `module` and call its `operation`. Prefer a vectorized
+  backend for batches. Keep conversions at the boundary. Follow the
+  [API contract](docs/API.md#convention-storage-and-rotation) for composition,
+  inversion and conversion between Hamilton and JPL.
+- Check `limit` and `expected_test`. The catalog describes intended coverage.
+  Run `python3 -m scripts.ci coverage` for evidence on this checkout.
+  For a convention change, check a known vector action and two noncommuting
+  rotations. See [the convention tests](tests/test_convention_products.py).
+- If a query returns `[]`, broaden the search and check the task index.
+  For a genuinely missing operation, add an independent reference test and
+  update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
+  Run `python3 -m scripts.ci` before submitting changes.
+
+## Engine integrations
+
 When working on engine coordinate conversions, game-library adapters, or
 rotation trajectories, read
 [`docs/contributing/ENGINE_AGENT_GUIDE.md`](docs/contributing/ENGINE_AGENT_GUIDE.md)

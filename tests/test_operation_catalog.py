@@ -6,6 +6,7 @@ import csv
 import importlib
 import inspect
 import io
+import json
 import re
 import subprocess
 import sys
@@ -216,3 +217,47 @@ def test_sola_requires_matching_successful_call_per_backend() -> None:
             and link["operation"] == pair[1]
             and module == pair[0]
         ]
+
+
+@pytest.mark.parametrize(
+    "query, module, operations",
+    [
+        (
+            "--find rotate --convention Hamilton --representation tuple",
+            "quatops.python.hamilton",
+            {"rotate"},
+        ),
+        (
+            "--find interpolate --convention JPL --representation numpy --order xyzw --axis last",
+            "quatops.numpy.jpl.xyzw",
+            {"nlerp", "slerp", "squad"},
+        ),
+        (
+            "--find MULTIPLY --convention hamilton --order xyzw --axis first",
+            "quatops.numpy.hamilton.components_first.xyzw",
+            {"multiply"},
+        ),
+        ("--find from_hamilton --convention Hamilton", "", set()),
+        (
+            "--find rotate --convention jpl --representation tuple --order wxyz",
+            "",
+            set(),
+        ),
+    ],
+)
+def test_find_canonical_operations(
+    query: str, module: str, operations: set[str]
+) -> None:
+    result = subprocess.check_output(
+        [sys.executable, "-S", "-m", "scripts.core_catalog", *query.split()],
+        cwd=ROOT,
+        text=True,
+    )
+    matches = json.loads(result)
+    assert {row["operation"] for row in matches} == operations
+    assert len(matches) == len(operations)
+    for row in matches:
+        assert row["module"] == module
+        assert row["path"] == "canonical"
+        assert row["expected_test"] and "limit" in row and "status" not in row
+        assert callable(getattr(importlib.import_module(module), row["operation"]))

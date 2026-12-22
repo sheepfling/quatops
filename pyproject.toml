@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quatops"
 dynamic = ["version"]
-description = "Small, explicit scalar and NumPy quaternion operations"
+description = "Tested Hamilton and JPL quaternion algebra and rotations for Python tuples and NumPy batches"
+keywords = ["quaternion", "Hamilton", "JPL", "rotation", "SLERP", "NumPy"]
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

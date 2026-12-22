@@ -1,7 +1,8 @@
-"""Export the expected operation matrix as CSV using only the standard library."""
+"""Find canonical quaternion APIs as JSON or export the complete catalog as CSV."""
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
@@ -80,5 +81,50 @@ def write_report(report: Mapping[str, Any], output: Path) -> None:
             write_csv(stream, report[name])
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="With no options, export CSV including aliases. Filters return canonical JSON rows. An empty list means no match.",
+    )
+    parser.add_argument(
+        "--find",
+        metavar="TEXT",
+        help="Look up an exact name or search names, tasks, categories and rules.",
+    )
+    catalog = load_catalog()
+    fields = ("convention", "representation", "order", "axis")
+    for field in fields:
+        choices = sorted({b[field].lower() for b in catalog["backends"].values()})
+        parser.add_argument(f"--{field}", type=str.lower, choices=choices)
+    args = vars(parser.parse_args())
+    query = args.pop("find")
+    filters = {k: v for k, v in args.items() if v}
+    if query is None and not filters:
+        write_csv(sys.stdout, list(matrix(catalog)))
+        return
+
+    term = (query or "").strip().casefold()
+    if query is not None and not term:
+        parser.error("--find needs a function name or task")
+    # An exact name must never fall through to a different operation when
+    # the requested convention or layout cannot provide it.
+    exact = term in catalog["operations"]
+    matches = []
+    for row in matrix(catalog):
+        if row["path"] != "canonical" or any(
+            row[k].lower() != v for k, v in filters.items()
+        ):
+            continue
+        if exact:
+            if row["operation"] != term:
+                continue
+        elif not any(
+            term in row[k].casefold() for k in ("operation", "task", "rule", "category")
+        ):
+            continue
+        matches.append(row)
+    print(json.dumps(matches, indent=2))
+
+
 if __name__ == "__main__":
-    write_csv(sys.stdout, list(matrix(load_catalog())))
+    main()

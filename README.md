@@ -1,46 +1,57 @@
 # QuatOps
 
-QuatOps provides verified quaternion algebra and rotation operations through
-lightweight Python functions for individual quaternions and vectorized NumPy
-APIs for large batches.
+QuatOps provides **tested Hamilton and JPL quaternion operations** for
+Python tuples and NumPy batches. Choose the algebra and layout at import
+time, then reuse the library for composition, vector rotation, interpolation,
+conversions and attitude estimation.
 
-## Alpha scope
+A quaternion product fits in a few lines. A sign error can pass identity
+tests and still reverse the order of two rotations. Before writing a new
+formula by hand or asking an AI assistant to generate one, look up the
+tested operation and check its convention.
 
-Browse the [operation catalog](docs/operations.md) for 87 shared function
-names and two JPL conversions. It groups scalar and NumPy operations by task
-and links to their numerical contracts. The [JSON catalog](docs/operations.json)
-lists supported backends and expected tests. Game integrations and experimental
-frame converters are outside the supported alpha scope.
+## Find the right operation
 
-## Why QuatOps?
+Start with the [task index](docs/operations.md) or search from a checkout
+with standard Python. These queries work before installation.
 
-AI coding agents often rewrite small quaternion operations instead of using a
-library. The formulas are short, but every copy becomes another implementation
-to verify, with its own assumptions about multiplication, coefficient order,
-rotation behavior, and numerical edge cases.
+```sh
+python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find interpolate --convention JPL --representation numpy --order xyzw --axis last
+```
 
-The performance needs also differ by workload. For individual operations,
-direct Python arithmetic can avoid the object construction and conversion
-overhead of a broader API such as SciPy's `Rotation`. For large batches,
-vectorized NumPy operations avoid a Python loop over every quaternion.
+An exact function name takes priority over a text search. Each JSON result
+gives the canonical module to import, function name, layout, rule,
+known limit and designated test. An empty list means no catalog match.
+For example, the first query gives `quatops.python.hamilton` and `rotate`.
 
-QuatOps brings both approaches into one tested library:
+| Input | Hamilton (positive cross term) | JPL (negative cross term) |
+| --- | --- | --- |
+| Python tuple | `quatops.python.hamilton` (wxyz) | `quatops.python.jpl` (xyzw) |
+| NumPy (..., 4), wxyz | `quatops.numpy.hamilton.wxyz` | `quatops.numpy.jpl.wxyz` |
+| NumPy (..., 4), xyzw | `quatops.numpy.hamilton.xyzw` | `quatops.numpy.jpl.xyzw` |
 
-- **Lightweight Python operations.** Ordinary four-tuples, no quaternion wrapper
-  class, no third-party runtime dependency, and no per-call convention dispatch.
-- **Vectorized NumPy operations.** Array and batch processing with explicit
-  coefficient order and component-axis placement.
-- **Explicit conventions.** Choose Hamilton or JPL at import time and use the
-  selected module throughout your code.
-- **Independent verification.** Public operations are checked against
-  independent references, including SciPy and `numpy-quaternion`, alongside
-  separately derived invariants.
+**An xyzw array can use either algebra.** Check the producer's convention
+and transform direction. Both QuatOps families apply active right-handed
+rotations. In `multiply(a, b)`, the rotation of `b` acts first. Use
+`from_xyzw` to load coefficients in the selected algebra. To preserve a
+Hamilton rotation when switching to JPL, use the JPL module's
+`from_hamilton` with Hamilton **wxyz** input.
+See the [convention contract](docs/API.md#convention-storage-and-rotation)
+for passive transforms. For (4, ...) arrays, use `--axis first`.
 
-The aim is to make the lightweight implementation reusable and tested, while
-providing a consistent approach when the workload calls for NumPy.
+## Verification and scope
 
-If an operation you need is missing, add it to QuatOps with oracle coverage
-rather than copying an unverified quaternion kernel into an application.
+The [JSON catalog](docs/operations.json) links each operation to its
+designated test. The [convention tests](tests/test_convention_products.py)
+show how to distinguish a storage change from a change of algebra.
+
+The Python tuple modules have no third-party runtime dependency. NumPy
+modules operate on batches without an application-level loop. Both expose
+the convention in the import path. We test against independent formulas,
+SciPy and `numpy-quaternion`. See the [numerical contracts](docs/API.md)
+for assumptions and limits. Game integrations and experimental frame
+converters are outside the supported alpha scope.
 
 ## Quick start
 
@@ -53,6 +64,7 @@ from quatops.python import hamilton
 
 q = hamilton.from_axis_angle((0, 0, 1, pi / 2))
 rotated = hamilton.rotate(q, (1, 0, 0))
+# Approximately (0, 1, 0).
 ```
 
 For NumPy operations, select the convention and coefficient order explicitly:
@@ -68,13 +80,6 @@ rotated = jpl_xyzw.rotate(q, (1, 0, 0))
 ```
 
 The NumPy modules also provide vectorized operations over arrays and batches.
-
-## Choose an API
-
-Select Hamilton or JPL convention, value representation, and component layout
-at import time. The canonical module paths, compatibility aliases, conversion
-rules, and representation tradeoffs are documented in the
-[API contract](docs/API.md).
 
 ## How QuatOps fits
 
