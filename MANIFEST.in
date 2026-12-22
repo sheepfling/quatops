@@ -14,4 +14,3 @@ include scripts/__init__.py
 include scripts/behavior_contracts.py scripts/verify_core.py
 include scripts/core_catalog.py
 prune references
-include docs/sola_equations.csv scripts/sola.py

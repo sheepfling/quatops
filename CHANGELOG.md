@@ -11,10 +11,7 @@ Game integrations and experimental converters remain outside the alpha.
 
 - Declares supported names and intentional re-exports in `__all__`.
   Quaternion operations and their public import paths are unchanged.
-- Adds direct numerical checks for 55 [Solà equation groups](docs/sola_equations.csv)
-  across 34 operations. The checks cover selected identities in sections 1–4.
-  Ambient coefficient derivatives, right-endpoint sampled integration and
-  the changing-axis correction remain proposals.
+- Adds numerical tests for quaternion identities from Solà §§1–4.
 - Adds `python3 -m scripts.ci numba` for isolated Python 3.12 and 3.15
   checks of accelerated and fallback behavior.
 

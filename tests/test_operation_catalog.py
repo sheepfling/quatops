@@ -15,7 +15,7 @@ from types import ModuleType
 
 import pytest
 
-from scripts import ROOT, SOLA_EQUATIONS, sola
+from scripts import ROOT
 from scripts.core_catalog import load_catalog, matrix, rows, write_csv
 from tests.oracle_support import BACKENDS
 
@@ -154,69 +154,6 @@ def test_expected_csv_round_trip() -> None:
     write_csv(stream, entries)
     assert list(csv.DictReader(io.StringIO(stream.getvalue()))) == entries
     assert all("status" not in entry for entry in entries)
-
-
-def test_sola_groups_match_oracle_sources() -> None:
-    groups = list(sola.groups(load_catalog()))
-    assert {g["kind"] for g in groups} == {
-        "context",
-        "candidate",
-        "identity",
-    }
-    checks = {
-        f"tests/{path.name}::{test}"
-        for path in (ROOT / "tests").glob("test_*_oracle.py")
-        for test in re.findall(
-            r"^def (test_sola_\w+)\(", path.read_text(encoding="utf-8"), re.MULTILINE
-        )
-    }
-    assert {g["check"] for g in groups if g["kind"] == "identity"} == checks
-
-
-@pytest.mark.parametrize(
-    "old,new",
-    [
-        ("1,8,", "2,8,"),
-        ("228,229,", "228,228,"),
-        ("scalar_part ", "unknown_operation "),
-        ("candidate,,,", "candidate,rotate,primary,"),
-        (
-            "identity,add,tests/test_sola_oracle.py::test_sola_components,",
-            "related,add,primary,",
-        ),
-        (
-            "identity,add,tests/test_sola_oracle.py::test_sola_components,",
-            "identity,add,primary,",
-        ),
-    ],
-)
-def test_invalid_sola_group_fails(tmp_path: Path, old: str, new: str) -> None:
-    path = tmp_path / "invalid.csv"
-    source = SOLA_EQUATIONS.read_text(encoding="utf-8")
-    assert old in source
-    path.write_text(source.replace(old, new, 1), encoding="utf-8")
-    with pytest.raises(ValueError, match="Solà"):
-        list(sola.groups(load_catalog(), path))
-
-
-def test_sola_requires_matching_successful_call_per_backend() -> None:
-    catalog = load_catalog()
-    entries = list(rows(catalog, {}))
-    links = list(sola.results(catalog, entries))
-    assert all(link["status"] == "gap" for link in links)
-    sample = next(link for link in links if link["kind"] == "identity")
-    pair = sample["module"], sample["operation"]
-    for module in ("wrong.backend", sample["module"]):
-        calls = {pair: {sample["check"]: f"{sample['check']}[{module}]"}}
-        measured = sola.results(catalog, rows(catalog, calls))
-        passed = [link for link in measured if link["status"] == "passed"]
-        assert passed == [
-            {**link, "status": "passed"}
-            for link in links
-            if link["nodeid"] == sample["nodeid"]
-            and link["operation"] == pair[1]
-            and module == pair[0]
-        ]
 
 
 @pytest.mark.parametrize(

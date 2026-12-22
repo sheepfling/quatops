@@ -9,4 +9,3 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 CATALOG = DOCS / "operations.json"
 REGISTRY = DOCS / "behavior_contracts.json"
-SOLA_EQUATIONS = DOCS / "sola_equations.csv"

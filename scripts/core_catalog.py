@@ -76,9 +76,8 @@ def write_report(report: Mapping[str, Any], output: Path) -> None:
                 for row in report["rows"]
             ],
         )
-    for name in ("behaviors", "sola"):
-        with (output / f"{name}.csv").open("w", encoding="utf-8", newline="") as stream:
-            write_csv(stream, report[name])
+    with (output / "behaviors.csv").open("w", encoding="utf-8", newline="") as stream:
+        write_csv(stream, report["behaviors"])
 
 
 def main() -> None:
