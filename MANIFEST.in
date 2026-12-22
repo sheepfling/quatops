@@ -1,11 +1,11 @@
-include README.md
+include README.md llms.txt
 include LICENSE
 graft src
 graft tests
 prune docs
 prune experiments
 global-exclude *.py[cod] *.nbc *.nbi
-include docs/API.md docs/operations.md docs/operations.json
+include docs/README.md docs/API.md docs/operations.md docs/operations.json
 include docs/contributing/VERIFICATION.md docs/contributing/ORACLE_COVERAGE.md
 include docs/behavior_contracts.json
 include scripts/__init__.py

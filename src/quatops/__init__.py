@@ -10,6 +10,9 @@ Use help on the selected module to find functions such as multiply, rotate,
 from_rotvec and slerp. Both families use active right-handed rotations.
 multiply(a, b) applies b first. To convert a Hamilton wxyz rotation to JPL,
 call the chosen JPL module's from_hamilton.
+
+Source and usage guide: https://github.com/sheepfling/quatops
+Machine-readable catalog: https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json
 """
 
 from importlib.metadata import PackageNotFoundError

@@ -25,6 +25,13 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.urls]
+Repository = "https://github.com/sheepfling/quatops"
+Documentation = "https://github.com/sheepfling/quatops/blob/main/docs/API.md"
+Issues = "https://github.com/sheepfling/quatops/issues"
+"Operation catalog" = "https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json"
+"Agent guide" = "https://raw.githubusercontent.com/sheepfling/quatops/main/llms.txt"
+
 [project.optional-dependencies]
 numpy = ["numpy>=1.20"]
 experiments = ["numpy>=1.20", "scipy>=1.7"]

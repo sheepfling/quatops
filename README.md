@@ -10,9 +10,25 @@ tests and still reverse the order of two rotations. Before writing a new
 formula by hand or asking an AI assistant to generate one, look up the
 tested operation and check its convention.
 
+## Use QuatOps in another project
+
+The [short guide for coding assistants](https://github.com/sheepfling/quatops/blob/main/llms.txt)
+includes a reusable `AGENTS.md` instruction and a known rotation to test.
+After installation, search the installed API from your project's environment.
+
+```sh
+python -m pydoc quatops
+python -m pydoc quatops.python.hamilton.rotate
+python -m pydoc quatops.numpy.jpl.xyzw
+```
+
+The last command requires the NumPy extra. The links below track the
+[repository](https://github.com/sheepfling/quatops) on `main`. Check the
+installed version when working with a pinned dependency.
+
 ## Find the right operation
 
-Start with the [task index](docs/operations.md) or search from a checkout
+Start with the [task index](https://github.com/sheepfling/quatops/blob/main/docs/operations.md) or search from a checkout
 with standard Python. These queries work before installation.
 
 ```sh
@@ -37,19 +53,19 @@ rotations. In `multiply(a, b)`, the rotation of `b` acts first. Use
 `from_xyzw` to load coefficients in the selected algebra. To preserve a
 Hamilton rotation when switching to JPL, use the JPL module's
 `from_hamilton` with Hamilton **wxyz** input.
-See the [convention contract](docs/API.md#convention-storage-and-rotation)
+See the [convention contract](https://github.com/sheepfling/quatops/blob/main/docs/API.md#convention-storage-and-rotation)
 for passive transforms. For (4, ...) arrays, use `--axis first`.
 
 ## Verification and scope
 
-The [JSON catalog](docs/operations.json) links each operation to its
-designated test. The [convention tests](tests/test_convention_products.py)
+The [JSON catalog](https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json) links each operation to its
+designated test. The [convention tests](https://github.com/sheepfling/quatops/blob/main/tests/test_convention_products.py)
 show how to distinguish a storage change from a change of algebra.
 
 The Python tuple modules have no third-party runtime dependency. NumPy
 modules operate on batches without an application-level loop. Both expose
 the convention in the import path. We test against independent formulas,
-SciPy and `numpy-quaternion`. See the [numerical contracts](docs/API.md)
+SciPy and `numpy-quaternion`. See the [numerical contracts](https://github.com/sheepfling/quatops/blob/main/docs/API.md)
 for assumptions and limits. Game integrations and experimental frame
 converters are outside the supported alpha scope.
 
@@ -95,17 +111,18 @@ needs.
 
 ## Install
 
-From a source checkout, install the dependency-free Python backends:
+For a source install from another project, choose one command. Replace
+`main` with a reviewed commit SHA to pin the dependency.
 
-```bash
-python -m pip install .
+```sh
+# Python tuples
+python -m pip install "quatops @ git+https://github.com/sheepfling/quatops.git@main"
+# Python tuples and NumPy batches
+python -m pip install "quatops[numpy] @ git+https://github.com/sheepfling/quatops.git@main"
 ```
 
-To include NumPy operations:
-
-```bash
-python -m pip install '.[numpy]'
-```
+From a local QuatOps checkout, use `python -m pip install .` or
+`python -m pip install '.[numpy]'` respectively.
 
 ## Local CI
 
@@ -118,11 +135,11 @@ python3 -m scripts.ci
 
 The first run creates `.venv` and installs development tools. Later runs
 reuse it. Look for `PASS` after lint, type checks, strict catalog verification
-and tests. See [checkout and troubleshooting](docs/contributing/VERIFICATION.md)
+and tests. See [checkout and troubleshooting](https://github.com/sheepfling/quatops/blob/main/docs/contributing/VERIFICATION.md)
 for the clone command, individual checks and failure recovery.
 
 To check Numba on **both Python 3.12 and 3.15**, install both interpreters
-and run the [two-version check](docs/contributing/VERIFICATION.md#check-numba-on-python-312-and-315).
+and run the [two-version check](https://github.com/sheepfling/quatops/blob/main/docs/contributing/VERIFICATION.md#check-numba-on-python-312-and-315).
 
 ```sh
 python3 -m scripts.ci numba
@@ -130,9 +147,9 @@ python3 -m scripts.ci numba
 
 ## Documentation and compatibility
 
-The [API contract](docs/API.md) covers storage rules, available operations,
+The [API contract](https://github.com/sheepfling/quatops/blob/main/docs/API.md) covers storage rules, available operations,
 validation behavior, and numerical limits. The
-[documentation map](docs/README.md) separates user guides from contributor
+[documentation map](https://github.com/sheepfling/quatops/blob/main/docs/README.md) separates user guides from contributor
 verification and benchmark tools.
 
 The package retains alternative import paths for compatibility. Use the

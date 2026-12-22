@@ -1,0 +1,49 @@
+# QuatOps
+
+> Tested Python quaternion algebra and 3D rotations for Hamilton and JPL conventions.
+> Use plain tuples for individual values or NumPy for batches.
+
+## Using QuatOps in another project
+
+If the project uses QuatOps, put this instruction in its AGENTS.md or coding assistant context.
+
+```markdown
+For quaternion math, reuse QuatOps before writing a formula. Check the producer's
+Hamilton or JPL product, coefficient order, array axis and transform direction.
+Ask when these are ambiguous. Choose an explicit backend and test the action
+on a known vector. See https://github.com/sheepfling/quatops and run
+`python -m pydoc quatops` in the project environment.
+```
+
+## Find an operation
+
+- [Task index](https://github.com/sheepfling/quatops/blob/main/docs/operations.md) covers products, rotation vectors, matrices, Euler angles, SLERP, Jacobians, angular velocity and attitude statistics.
+- [Machine-readable catalog](https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json) lists backends, supported conventions, rules, limits and designated tests. Select a canonical backend whose convention the operation supports.
+- [API and numerical limits](https://github.com/sheepfling/quatops/blob/main/docs/API.md) defines signatures and conversion rules.
+- [Verification](https://github.com/sheepfling/quatops/blob/main/docs/contributing/VERIFICATION.md) explains how to reproduce test evidence.
+
+These links track main. For a pinned dependency, check its revision and inspect installed functions with `python -m pydoc quatops.python.hamilton.rotate`.
+
+## Choose a backend
+
+- Tuples use `quatops.python.hamilton` for wxyz or `quatops.python.jpl` for xyzw.
+- NumPy arrays with shape (..., 4) use e.g. `quatops.numpy.hamilton.xyzw` or `quatops.numpy.jpl.xyzw`. Both also offer wxyz. For (4, ...) insert components_first before the order.
+- Hamilton adds the vector cross product. JPL subtracts it. Storage order alone cannot identify the algebra.
+- Both use active right-handed rotations. In `multiply(a, b)`, b acts first. Invert the action to reverse transform direction. Changing the overall quaternion sign leaves the rotation unchanged.
+- Use `from_xyzw` or `from_wxyz` for storage. Use the JPL backend's `from_hamilton` on Hamilton wxyz coefficients to keep the same action across algebras.
+
+## Check the result
+
+A positive quarter turn about z takes x to y in either representation.
+
+```pycon
+>>> from math import pi, dist
+>>> from quatops.python import hamilton, jpl
+>>> h = hamilton.from_rotvec((0, 0, pi / 2))
+>>> j = jpl.from_hamilton(h)
+>>> dist(hamilton.rotate(h, (1, 0, 0)), (0, 1, 0)) < 1e-12
+True
+>>> dist(jpl.rotate(j, (1, 0, 0)), (0, 1, 0)) < 1e-12
+True
+
+```
