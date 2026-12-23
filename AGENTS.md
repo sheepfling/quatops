@@ -23,6 +23,9 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   backend for batches. Keep conversions at the boundary. Follow the
   [API contract](docs/API.md#convention-storage-and-rotation) for composition,
   inversion and conversion between Hamilton and JPL.
+- Add `--references` to `--find` to trace a formula to Solà and its test.
+  Read `scope`, `derivation` and `quatops_note` before attributing behavior
+  to the paper. An empty `sola` list means no direct equation mapping.
 - Check `limit` and `expected_test`. The catalog describes intended coverage.
   Run `python3 -m scripts.ci coverage` for evidence on this checkout.
   For a convention change, check a known vector action and two noncommuting

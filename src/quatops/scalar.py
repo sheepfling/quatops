@@ -104,7 +104,10 @@ def _checked(values: tuple) -> tuple:
 
 
 def exp(q: Iterable[FloatT]) -> Quaternion:
-    """Return the algebraic quaternion exponential in scalar-first order."""
+    """Return the algebraic quaternion exponential in scalar-first order.
+
+    See Solà (2017), Eqs. 45–46.
+    """
     w, x, y, z = _quaternion(q)
     radius = hypot(x, y, z)
     try:
@@ -122,6 +125,8 @@ def log(q: Iterable[FloatT]) -> Quaternion:
 
     A negative real quaternion has no unique logarithm direction; this API
     chooses +X, so ``log((-a, 0, 0, 0)) == (log(a), pi, 0, 0)`` for ``a > 0``.
+
+    See Solà (2017), Eq. 51.
     """
     w, x, y, z = _quaternion(q)
     scale = max(abs(w), abs(x), abs(y), abs(z))
@@ -213,6 +218,8 @@ def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
     ``exp(exponent * log(q))``; the logarithm chooses +X for negative reals.
     Zero to a positive power is zero, zero to zero is identity, and a negative
     power of zero is undefined.
+
+    See Solà (2017), Eqs. 52–53.
     """
     if not isinstance(exponent, FloatLike):
         raise ValueError("exponent must be a finite real number")  # noqa: TRY004
@@ -251,7 +258,10 @@ def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
 
 
 def pow_real(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
-    """Alias for the principal real power of a quaternion."""
+    """Alias for the principal real power of a quaternion.
+
+    See Solà (2017), Eqs. 52–53.
+    """
     return power(q, exponent)
 
 
@@ -266,6 +276,8 @@ def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
 
     Endpoints are normalized. By default, the sign of ``q1`` is selected to
     take the shortest path; ``shortest=False`` preserves both input signs.
+
+    See Solà (2017), Eqs. 124–135.
     """
     if type(t) is float:
         amount = t
@@ -294,7 +306,10 @@ def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
 
 
 def skew_matrix(v: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
-    """Return the 3x3 cross-product matrix for a three-vector."""
+    """Return the 3x3 cross-product matrix for a three-vector.
+
+    See Solà (2017), Eqs. 20–21.
+    """
     x, y, z = _vector(v)
     return ((0.0, -z, y), (z, 0.0, -x), (-y, x, 0.0))
 
@@ -343,7 +358,10 @@ def so3_left_jacobian(r: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
 
 
 def so3_right_jacobian(r: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
-    """Return the SO(3) right Jacobian for a physical rotation vector."""
+    """Return the SO(3) right Jacobian for a physical rotation vector.
+
+    See Solà (2017), Eqs. 181–187.
+    """
     return _so3_jacobian(r, -1)
 
 
@@ -353,7 +371,10 @@ def so3_left_jacobian_inverse(r: Iterable[FloatT]) -> tuple[tuple[float, ...], .
 
 
 def so3_right_jacobian_inverse(r: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
-    """Return the inverse SO(3) right Jacobian; reject its 2*pi singularities."""
+    """Return the inverse SO(3) right Jacobian; reject its 2*pi singularities.
+
+    See Solà (2017), Eqs. 181–187.
+    """
     return _so3_jacobian(r, -1, True)
 
 
@@ -364,6 +385,8 @@ def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt:
     ``omega`` is a right-handed physical angular-velocity vector in radians
     per second. ``frame='body'`` applies the increment on the right; ``'world'``
     applies it on the left. The result is normalized.
+
+    See Solà (2017), Eq. 215.
     """
     if frame not in ("body", "world"):
         raise ValueError("frame must be 'body' or 'world'")
@@ -394,23 +417,35 @@ def to_xyzw(q: Iterable[FloatT]) -> Quaternion:
 
 
 def from_wxyz(q: Iterable[FloatT]) -> Quaternion:
-    """Validate and copy scalar-first values; no convention conversion."""
+    """Validate and copy scalar-first values; no convention conversion.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _quaternion(q)
 
 
 def to_wxyz(q: Iterable[FloatT]) -> Quaternion:
-    """Return scalar-first values as a tuple; no convention conversion."""
+    """Return scalar-first values as a tuple; no convention conversion.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _quaternion(q)
 
 
 def conjugate(q: Iterable[FloatT]) -> Quaternion:
-    """Return the conjugate, preserving the quaternion's magnitude."""
+    """Return the conjugate, preserving the quaternion's magnitude.
+
+    See Solà (2017), Eqs. 23–25.
+    """
     w, x, y, z = _quaternion(q)
     return w, -x, -y, -z
 
 
 def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
-    """Add quaternion components independently."""
+    """Add quaternion components independently.
+
+    See Solà (2017), Eqs. 9–11.
+    """
     w, x, y, z = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
     return _checked((w + a, x + b, y + c, z + d))  # type: ignore[return-value]
@@ -441,7 +476,10 @@ def scale(q: Iterable[FloatT], factor: FloatLike) -> Quaternion:
 
 
 def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
-    """Return the Hamilton product ``lhs * rhs`` (``rhs`` acts first)."""
+    """Return the Hamilton product ``lhs * rhs`` (``rhs`` acts first).
+
+    See Solà (2017), Eqs. 12–16.
+    """
     w, x, y, z = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
     return _checked((
@@ -453,7 +491,10 @@ def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
 
 
 def norm(q: Iterable[FloatT]) -> float:
-    """Return the Euclidean norm, using a scaled hypotenuse calculation."""
+    """Return the Euclidean norm, using a scaled hypotenuse calculation.
+
+    See Solà (2017), Eqs. 26–27.
+    """
     result = hypot(*_quaternion(q))
     if not isfinite(result):
         raise OverflowError("quaternion norm is too large for a float")
@@ -496,7 +537,10 @@ def dot(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> float:
 
 
 def norm_squared(q: Iterable[FloatT]) -> float:
-    """Return the squared Euclidean coefficient norm."""
+    """Return the squared Euclidean coefficient norm.
+
+    See Solà (2017), Eqs. 26–27.
+    """
     value = _quaternion(q)
     return dot(value, value)
 
@@ -510,14 +554,20 @@ def _scaled(q: Quaternion) -> tuple:
 
 
 def normalize(q: Iterable[FloatT]) -> Quaternion:
-    """Return a unit quaternion; reject zero, NaN, and infinity."""
+    """Return a unit quaternion; reject zero, NaN, and infinity.
+
+    See Solà (2017), Eq. 31.
+    """
     _, parts = _scaled(_quaternion(q))
     length = hypot(*parts)
     return tuple(value / length for value in parts)  # type: ignore[return-value]
 
 
 def inverse(q: Iterable[FloatT]) -> Quaternion:
-    """Return the multiplicative inverse of a nonzero quaternion."""
+    """Return the multiplicative inverse of a nonzero quaternion.
+
+    See Solà (2017), Eqs. 28–30.
+    """
     scale, parts = _scaled(_quaternion(q))
     w, x, y, z = parts
     denominator = sum(value * value for value in parts)
@@ -574,6 +624,8 @@ def rotate(q: Iterable[FloatT], v: Iterable[FloatT]) -> Vector:
 
     Any nonzero quaternion is valid; its magnitude has no effect. No input is
     normalized. Internally scaling its components avoids unnecessary overflow.
+
+    See Solà (2017), Eqs. 107–109.
     """
     _, parts = _scaled(_quaternion(q))
     w, x, y, z = parts
@@ -597,7 +649,10 @@ def rotate(q: Iterable[FloatT], v: Iterable[FloatT]) -> Vector:
 
 
 def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
-    """Return the norm-aware 3x3 active Hamilton rotation matrix."""
+    """Return the norm-aware 3x3 active Hamilton rotation matrix.
+
+    See Solà (2017), Eqs. 117–118.
+    """
     _, (w, x, y, z) = _scaled(_quaternion(q))
     d = w*w + x*x + y*y + z*z
     rows = (((w*w+x*x-y*y-z*z)/d, 2*(x*y-w*z)/d, 2*(x*z+w*y)/d),
@@ -612,6 +667,8 @@ def from_rotation_matrix(
     """Convert a proper active 3x3 rotation matrix to a canonical unit q.
 
     Orthogonality and determinant +1 are checked within the absolute tolerance.
+
+    For the rotation constraints see Solà (2017), Eqs. 58–62.
     """
     tolerance = _real_scalar(atol, "atol")
     if tolerance < 0.0 or tolerance >= 1.0:
@@ -658,13 +715,19 @@ def from_rotation_matrix(
 
 
 def to_left_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
-    """Return the 4x4 matrix L(q) satisfying L(q) r = q*r (wxyz order)."""
+    """Return the 4x4 matrix L(q) satisfying L(q) r = q*r (wxyz order).
+
+    See Solà (2017), Eqs. 17–19.
+    """
     w, x, y, z = _quaternion(q)
     return ((w,-x,-y,-z),(x,w,-z,y),(y,z,w,-x),(z,-y,x,w))
 
 
 def to_right_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
-    """Return the 4x4 matrix P(q) satisfying P(q) r = r*q (wxyz order)."""
+    """Return the 4x4 matrix P(q) satisfying P(q) r = r*q (wxyz order).
+
+    See Solà (2017), Eqs. 17–19.
+    """
     w, x, y, z = _quaternion(q)
     return ((w,-x,-y,-z),(x,w,z,-y),(y,-z,w,x),(z,y,-x,w))
 
@@ -752,7 +815,10 @@ def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
 
 
 def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
-    """Convert an axis-times-angle vector in radians to a unit quaternion."""
+    """Convert an axis-times-angle vector in radians to a unit quaternion.
+
+    See Solà (2017), Eqs. 97–98.
+    """
     xyz = _vector(r)
     scale = max(abs(v) for v in xyz)
     if scale == 0.0:
@@ -811,7 +877,10 @@ def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
 
 
 def to_rotvec(q: Iterable[FloatT]) -> RotVec:
-    """Convert a nonzero quaternion to a canonical rotation vector in radians."""
+    """Convert a nonzero quaternion to a canonical rotation vector in radians.
+
+    See Solà (2017), Eqs. 102–104.
+    """
     return _rotvec_from_q(q)
 
 

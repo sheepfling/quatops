@@ -58,12 +58,18 @@ from ..._numpy import (
 _SCALAR_LAST = False
 
 def exp(q: Any) -> np.ndarray:
-    """Return the algebraic quaternion exponential in this storage order."""
+    """Return the algebraic quaternion exponential in this storage order.
+
+    See Solà (2017), Eqs. 45–46.
+    """
     return _algebraic(q, _SCALAR_LAST, "exp")
 
 
 def log(q: Any) -> np.ndarray:
-    """Return the principal algebraic quaternion logarithm in this order."""
+    """Return the principal algebraic quaternion logarithm in this order.
+
+    See Solà (2017), Eq. 51.
+    """
     return _algebraic(q, _SCALAR_LAST, "log")
 
 
@@ -88,22 +94,34 @@ def to_xyzw(q: Any) -> np.ndarray:
 
 
 def from_wxyz(q: Any) -> np.ndarray:
-    """Validate and copy scalar-first values; no convention conversion."""
+    """Validate and copy scalar-first values; no convention conversion.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _component_transform(q, False, False)
 
 
 def to_wxyz(q: Any) -> np.ndarray:
-    """Validate and copy scalar-first values; no convention conversion."""
+    """Validate and copy scalar-first values; no convention conversion.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _component_transform(q, False, False)
 
 
 def conjugate(q: Any) -> np.ndarray:
-    """Return the quaternion conjugate; preserve its magnitude."""
+    """Return the quaternion conjugate; preserve its magnitude.
+
+    See Solà (2017), Eqs. 23–25.
+    """
     return _conjugate_samples(q, _SCALAR_LAST)
 
 
 def add(lhs: Any, rhs: Any) -> np.ndarray:
-    """Add quaternion components with leading-axis broadcasting."""
+    """Add quaternion components with leading-axis broadcasting.
+
+    See Solà (2017), Eqs. 9–11.
+    """
     return _binary(lhs, rhs, np.add)
 
 
@@ -123,22 +141,34 @@ def scale(q: Any, factor: Any) -> np.ndarray:
 
 
 def multiply(lhs: Any, rhs: Any) -> np.ndarray:
-    """Return Hamilton product ``lhs * rhs``; in rotations, rhs acts first."""
+    """Return Hamilton product ``lhs * rhs``; in rotations, rhs acts first.
+
+    See Solà (2017), Eqs. 12–16.
+    """
     return _multiply(lhs, rhs, _SCALAR_LAST, 1)
 
 
 def norm(q: Any) -> Any:
-    """Return the norm as a float64 scalar or array of leading shape."""
+    """Return the norm as a float64 scalar or array of leading shape.
+
+    See Solà (2017), Eqs. 26–27.
+    """
     return _norm_samples(q)
 
 
 def normalize(q: Any) -> np.ndarray:
-    """Return unit quaternions; raise ValueError if any norm is zero."""
+    """Return unit quaternions; raise ValueError if any norm is zero.
+
+    See Solà (2017), Eq. 31.
+    """
     return _normalize_samples(q)
 
 
 def inverse(q: Any) -> np.ndarray:
-    """Return multiplicative inverses; raise ValueError for any zero norm."""
+    """Return multiplicative inverses; raise ValueError for any zero norm.
+
+    See Solà (2017), Eqs. 28–30.
+    """
     return _inverse_samples(q, _SCALAR_LAST)
 
 
@@ -152,6 +182,8 @@ def rotate(q: Any, v: Any) -> np.ndarray:
 
     Leading quaternion and vector axes broadcast. A scaled cross-product
     calculation rotates without normalizing or mutating the input values.
+
+    See Solà (2017), Eqs. 107–109.
     """
     return _rotate(q, v, scalar_last=False, epsilon=1)
 
@@ -189,7 +221,10 @@ def from_axis_angle(a: Any) -> np.ndarray:
 
 
 def from_rotvec(r: Any) -> np.ndarray:
-    """Convert (..., 3) axis-times-radians vectors to unit quaternions."""
+    """Convert (..., 3) axis-times-radians vectors to unit quaternions.
+
+    See Solà (2017), Eqs. 97–98.
+    """
     return _from_rotvec_samples(
         _advanced_scalar.from_rotvec, r, 1, _SCALAR_LAST, False
     )
@@ -234,24 +269,36 @@ def to_axis_angle(q: Any) -> np.ndarray:
 
 
 def to_rotvec(q: Any) -> np.ndarray:
-    """Return (..., 3) canonical axis-times-principal-radians vectors."""
+    """Return (..., 3) canonical axis-times-principal-radians vectors.
+
+    See Solà (2017), Eqs. 102–104.
+    """
     return _to_rotvec_samples(
         _advanced_scalar.to_rotvec, q, 1, _SCALAR_LAST, False
     )
 
 
 def to_rotation_matrix(q: Any) -> np.ndarray:
-    """Return active rotation matrices with shape (..., 3, 3)."""
+    """Return active rotation matrices with shape (..., 3, 3).
+
+    See Solà (2017), Eqs. 117–118.
+    """
     return _matrix_components(q, 1, False, "rotation")
 
 
 def to_left_matrix(q: Any) -> np.ndarray:
-    """Return left multiplication matrices with shape (..., 4, 4)."""
+    """Return left multiplication matrices with shape (..., 4, 4).
+
+    See Solà (2017), Eqs. 17–19.
+    """
     return _matrix_components(q, 1, False, "left")
 
 
 def to_right_matrix(q: Any) -> np.ndarray:
-    """Return right multiplication matrices with shape (..., 4, 4)."""
+    """Return right multiplication matrices with shape (..., 4, 4).
+
+    See Solà (2017), Eqs. 17–19.
+    """
     return _matrix_components(q, 1, False, "right")
 
 
@@ -281,12 +328,18 @@ def tanh(q: Any) -> np.ndarray:
 
 
 def power(q: Any, exponent: Any) -> np.ndarray:
-    """Raise quaternions to an integer or principal real power."""
+    """Raise quaternions to an integer or principal real power.
+
+    See Solà (2017), Eqs. 52–53.
+    """
     return _power(q, exponent, _SCALAR_LAST, epsilon=1)
 
 
 def pow_real(q: Any, exponent: Any) -> np.ndarray:
-    """Raise quaternions to a principal real power."""
+    """Raise quaternions to a principal real power.
+
+    See Solà (2017), Eqs. 52–53.
+    """
     return power(q, exponent)
 
 
@@ -296,14 +349,20 @@ def sqrt(q: Any) -> np.ndarray:
 
 
 def slerp(q0: Any, q1: Any, t: Any, shortest: bool = True) -> np.ndarray:
-    """Spherically interpolate rotations, preserving batch dimensions."""
+    """Spherically interpolate rotations, preserving batch dimensions.
+
+    See Solà (2017), Eqs. 124–135.
+    """
     if not isinstance(shortest, bool):
         raise ValueError("shortest must be a bool")  # noqa: TRY004
     return _slerp_samples(q0, q1, t, _SCALAR_LAST, shortest)
 
 
 def skew_matrix(v: Any) -> np.ndarray:
-    """Return batched 3x3 cross-product matrices."""
+    """Return batched 3x3 cross-product matrices.
+
+    See Solà (2017), Eqs. 20–21.
+    """
     return _skew(v)
 
 
@@ -313,7 +372,10 @@ def so3_left_jacobian(r: Any) -> np.ndarray:
 
 
 def so3_right_jacobian(r: Any) -> np.ndarray:
-    """Return batched SO(3) right Jacobians."""
+    """Return batched SO(3) right Jacobians.
+
+    See Solà (2017), Eqs. 181–187.
+    """
     return _so3_jacobian(r, -1)
 
 
@@ -323,12 +385,18 @@ def so3_left_jacobian_inverse(r: Any) -> np.ndarray:
 
 
 def so3_right_jacobian_inverse(r: Any) -> np.ndarray:
-    """Return batched inverse SO(3) right Jacobians."""
+    """Return batched inverse SO(3) right Jacobians.
+
+    See Solà (2017), Eqs. 181–187.
+    """
     return _so3_jacobian(r, -1, True)
 
 
 def integrate_angular_velocity(q: Any, omega: Any, dt: Any, frame: str = "body") -> np.ndarray:
-    """Integrate constant physical angular velocity in body or world frame."""
+    """Integrate constant physical angular velocity in body or world frame.
+
+    See Solà (2017), Eq. 215.
+    """
     if frame not in ("body", "world"):
         raise ValueError("frame must be 'body' or 'world'")
     step = _factor(dt, "dt")
@@ -352,7 +420,10 @@ def dot(lhs: Any, rhs: Any) -> np.ndarray:
 
 
 def norm_squared(q: Any) -> np.ndarray:
-    """Return the squared Euclidean quaternion norm."""
+    """Return the squared Euclidean quaternion norm.
+
+    See Solà (2017), Eqs. 26–27.
+    """
     return _norm_squared(q)
 
 
@@ -382,7 +453,10 @@ def canonicalize(q: Any) -> np.ndarray:
 
 
 def from_rotation_matrix(matrix: Any, atol: Any = 1e-8) -> np.ndarray:
-    """Convert proper active 3x3 rotation matrices to canonical unit quaternions."""
+    """Convert proper active 3x3 rotation matrices to canonical unit quaternions.
+
+    For the rotation constraints see Solà (2017), Eqs. 58–62.
+    """
     return _from_rotation_matrix(matrix, 1, _SCALAR_LAST, atol)
 
 
@@ -499,28 +573,40 @@ NumPy inputs preserve batch axes; compatible leading axes broadcast."""
 def commutator(lhs: Any, rhs: Any) -> np.ndarray:
     """Return the Hamilton algebra commutator ``lhs*rhs - rhs*lhs``.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 32–33.
+    """
     return _commutator_samples(lhs, rhs, 1, _SCALAR_LAST)
 
 
 def scalar_part(q: Any) -> np.ndarray:
     """Return the real/scalar coefficient of a Hamilton ``wxyz`` value.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _scalar_part(q, _SCALAR_LAST)
 
 
 def vector_part(q: Any) -> np.ndarray:
     """Return the three imaginary coefficients of a Hamilton ``wxyz`` value.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _vector_part(q, _SCALAR_LAST)
 
 
 def quaternion_derivative(q: Any, omega: Any, frame: str = "body") -> np.ndarray:
     """Return ``dq/dt`` for a right-handed physical angular rate.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 196–199.
+    """
     return _quaternion_derivative_samples(q, omega, frame, 1, _SCALAR_LAST)
 
 
@@ -529,7 +615,10 @@ def integrate_angular_velocity_samples(
 ) -> np.ndarray:
     """Integrate sampled rates with exact constant-rate increments.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 218–219.
+    """
     return _integrate_angular_velocity_samples(
         _advanced_scalar.integrate_angular_velocity_samples, q, omegas, times, frame, method
     )
@@ -538,7 +627,10 @@ NumPy inputs preserve batch axes; compatible leading axes broadcast."""
 def boxplus(q: Any, delta: Any, frame: str = "body") -> np.ndarray:
     """Apply a local physical rotation-vector increment to an attitude.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 157–162.
+    """
     return _boxplus_samples(
         _advanced_scalar.from_rotvec, q, delta, frame, 1, _SCALAR_LAST, False
     )
@@ -547,7 +639,10 @@ NumPy inputs preserve batch axes; compatible leading axes broadcast."""
 def boxminus(q: Any, reference: Any, frame: str = "body") -> np.ndarray:
     """Return the physical local rotation vector from ``reference`` to ``q``.
 
-NumPy inputs preserve batch axes; compatible leading axes broadcast."""
+    NumPy inputs preserve batch axes; compatible leading axes broadcast.
+
+    See Solà (2017), Eqs. 157–162.
+    """
     return _boxminus_samples(
         _advanced_scalar.to_rotvec, q, reference, frame, 1, _SCALAR_LAST, False
     )

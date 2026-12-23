@@ -19,7 +19,8 @@ def groups(
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != [
-            "first", "last", "section", "page", "kind", "operations", "check", "scope"
+            "first", "last", "section", "page", "kind", "operations", "check", "scope",
+            "derivation", "quatops_note",
         ]:
             raise ValueError(f"Invalid Solà columns: {reader.fieldnames}")
         for row in reader:
@@ -56,6 +57,19 @@ def groups(
             yield row
     if next_number != 230:
         raise ValueError(f"Missing Solà equations starting at {next_number}")
+
+
+def references(catalog: Mapping[str, Any]) -> dict[str, list[dict[str, str]]]:
+    """Index intended evidence without loading a backend or reading test results."""
+    index: dict[str, list[dict[str, str]]] = {}
+    for group in groups(catalog):
+        for operation in group["operations"].split():
+            index.setdefault(operation, []).append({
+                **group,
+                "source": "Solà (2017), arXiv:1711.02508v1",
+                "url": f"https://arxiv.org/pdf/1711.02508v1#page={group['page']}",
+            })
+    return index
 
 
 def results(

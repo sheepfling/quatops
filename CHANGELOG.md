@@ -11,6 +11,8 @@ Game integrations and experimental converters remain outside the alpha.
 
 - Declares supported names and intentional re-exports in `__all__`.
   Quaternion operations and their public import paths are unchanged.
+- Links scalar and NumPy docstrings to Solà. Use `--references` with
+  `python3 -m scripts.core_catalog --find` to inspect sources and expected tests.
 - Adds direct numerical checks for 56 [Solà equation groups](docs/sola_equations.csv)
   across 34 operations. The checks cover selected identities in sections 1–4.
   Ambient coefficient derivatives, right-endpoint sampled integration and

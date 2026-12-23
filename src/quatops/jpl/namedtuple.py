@@ -72,37 +72,59 @@ def to_xyzw(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
 
 
 def from_wxyz(q: Iterable[FloatT]) -> Quaternion:
-    """Reorder scalar-first components to JPL scalar-last layout."""
+    """Reorder scalar-first components to JPL scalar-last layout.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     w, x, y, z = _s._quaternion(q)
     return Quaternion(x, y, z, w)
 
 
 def to_wxyz(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
-    """Reorder to scalar-first without changing convention."""
+    """Reorder to scalar-first without changing convention.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     x, y, z, w = _s._quaternion(q)
     return w, x, y, z
 
 
 def from_hamilton(q: Iterable[FloatT]) -> Quaternion:
-    """Convert Hamilton wxyz to JPL xyzw without normalization."""
+    """Convert Hamilton wxyz to JPL xyzw without normalization.
+
+    See Solà (2017), Eq. 146 for fixed direction.
+    Solà (2017), Eq. 156 also reverses the map direction.
+    See NAIF qxq_c for the engineering-to-SPICE coefficient convention.
+    """
     w, x, y, z = _s._quaternion(q)
     return Quaternion(-x, -y, -z, w)
 
 
 def to_hamilton(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
-    """Convert JPL xyzw to Hamilton wxyz without normalization."""
+    """Convert JPL xyzw to Hamilton wxyz without normalization.
+
+    See Solà (2017), Eq. 146 for fixed direction.
+    Solà (2017), Eq. 156 also reverses the map direction.
+    See NAIF qxq_c for the engineering-to-SPICE coefficient convention.
+    """
     x, y, z, w = _s._quaternion(q)
     return w, -x, -y, -z
 
 
 def conjugate(q: Iterable[FloatT]) -> Quaternion:
-    """Return the conjugate, preserving magnitude."""
+    """Return the conjugate, preserving magnitude.
+
+    See Solà (2017), Eqs. 23–25.
+    """
     x, y, z, w = _s._quaternion(q)
     return Quaternion(-x, -y, -z, w)
 
 
 def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
-    """Add JPL components and return a namedtuple Quaternion."""
+    """Add JPL components and return a namedtuple Quaternion.
+
+    See Solà (2017), Eqs. 9–11.
+    """
     x, y, z, w = _s._quaternion(lhs)
     a, b, c, d = _s._quaternion(rhs)
     return Quaternion(*_s._checked((x + a, y + b, z + c, w + d)))
@@ -129,7 +151,11 @@ def scale(q: Iterable[FloatT], factor: FloatLike) -> Quaternion:
 
 
 def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
-    """Return the negative-cross JPL product; ``rhs`` acts first."""
+    """Return the negative-cross JPL product; ``rhs`` acts first.
+
+    See Solà (2017), Eqs. 144–145 and Sommer et al. (2018), Eq. 2.
+    For the scalar-last product matrix see Trawny and Roumeliotis (2005), Eq. 9.
+    """
     x, y, z, w = _s._quaternion(lhs)
     a, b, c, d = _s._quaternion(rhs)
     values = (
@@ -142,7 +168,10 @@ def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
 
 
 def norm(q: Iterable[FloatT]) -> float:
-    """Return Euclidean norm."""
+    """Return Euclidean norm.
+
+    See Solà (2017), Eqs. 26–27.
+    """
     value = hypot(*_s._quaternion(q))
     if not isfinite(value):
         raise OverflowError("quaternion norm is too large for a float")
@@ -150,14 +179,20 @@ def norm(q: Iterable[FloatT]) -> float:
 
 
 def normalize(q: Iterable[FloatT]) -> Quaternion:
-    """Return a unit quaternion, rejecting zero."""
+    """Return a unit quaternion, rejecting zero.
+
+    See Solà (2017), Eq. 31.
+    """
     _, p = _s._scaled(_s._quaternion(q))
     length = hypot(*p)
     return Quaternion(*(value / length for value in p))
 
 
 def inverse(q: Iterable[FloatT]) -> Quaternion:
-    """Return the multiplicative inverse, rejecting zero."""
+    """Return the multiplicative inverse, rejecting zero.
+
+    See Solà (2017), Eqs. 28–30.
+    """
     scale, p = _s._scaled(_s._quaternion(q))
     den = sum(value * value for value in p)
     x, y, z, w = p
@@ -193,12 +228,18 @@ def tanh(q: Iterable[FloatT]) -> Quaternion:
 
 
 def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
-    """Raise a JPL quaternion to an integer or principal real power."""
+    """Raise a JPL quaternion to an integer or principal real power.
+
+    See Solà (2017), Eqs. 52–53.
+    """
     return Quaternion(*_s.power(q, exponent))
 
 
 def pow_real(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
-    """Raise a JPL quaternion to a principal real power."""
+    """Raise a JPL quaternion to a principal real power.
+
+    See Solà (2017), Eqs. 52–53.
+    """
     return Quaternion(*_s.pow_real(q, exponent))
 
 
@@ -209,7 +250,10 @@ def sqrt(q: Iterable[FloatT]) -> Quaternion:
 
 def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
           shortest: bool = True) -> Quaternion:
-    """Interpolate JPL attitudes by shortest-path spherical interpolation."""
+    """Interpolate JPL attitudes by shortest-path spherical interpolation.
+
+    See Solà (2017), Eqs. 124–135.
+    """
     return Quaternion(*_s.slerp(q0, q1, t, shortest=shortest))
 
 
@@ -222,7 +266,10 @@ so3_right_jacobian_inverse = _s.so3_right_jacobian_inverse
 
 def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt: FloatLike,
                                frame: str = "body") -> Quaternion:
-    """Integrate JPL attitude using the specified angular-velocity frame."""
+    """Integrate JPL attitude using the specified angular-velocity frame.
+
+    See Solà (2017), Eq. 215.
+    """
     return Quaternion(*_s.integrate_angular_velocity(q, omega, dt, frame=frame))
 
 
@@ -239,7 +286,10 @@ def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
 
 
 def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
-    """Convert a physical rotation vector in radians to JPL."""
+    """Convert a physical rotation vector in radians to JPL.
+
+    See Solà (2017), Eqs. 97–98.
+    """
     v = _s._vector(r)
     if max(abs(value) for value in v) == 0:
         return Quaternion(0.0, 0.0, 0.0, 1.0)
@@ -250,17 +300,26 @@ def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
 
 
 def to_rotvec(q: Iterable[FloatT]) -> RotVec:
-    """Extract the canonical physical rotation vector in radians."""
+    """Extract the canonical physical rotation vector in radians.
+
+    See Solà (2017), Eqs. 102–104.
+    """
     return RotVec(*_s._rotvec_from_q(q))
 
 
 def exp(q: Iterable[FloatT]) -> Quaternion:
-    """Return the algebraic quaternion exponential as a JPL value."""
+    """Return the algebraic quaternion exponential as a JPL value.
+
+    See Solà (2017), Eqs. 45–46.
+    """
     return Quaternion(*_s.exp(q))
 
 
 def log(q: Iterable[FloatT]) -> Quaternion:
-    """Return the principal algebraic quaternion logarithm as a JPL value."""
+    """Return the principal algebraic quaternion logarithm as a JPL value.
+
+    See Solà (2017), Eq. 51.
+    """
     return Quaternion(*_s.log(q))
 
 
@@ -315,7 +374,10 @@ def canonicalize(q: Iterable[FloatT]) -> Quaternion:
 def from_rotation_matrix(matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8) -> Quaternion:
     """Convert a proper active 3x3 rotation matrix to a canonical unit q.
 
-Orthogonality and determinant +1 are checked within the absolute tolerance."""
+    Orthogonality and determinant +1 are checked within the absolute tolerance.
+
+    For the rotation constraints see Solà (2017), Eqs. 58–62.
+    """
     return Quaternion(*_s.from_rotation_matrix(matrix, atol))
 
 
@@ -385,7 +447,10 @@ def power_quaternion(q: Iterable[FloatT], exponent: Iterable[FloatT]) -> Quatern
 
 
 def commutator(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
-    """Return lhs*rhs - rhs*lhs."""
+    """Return lhs*rhs - rhs*lhs.
+
+    See Solà (2017), Eqs. 32–33.
+    """
     return Quaternion(*_s.commutator(lhs, rhs))
 
 
@@ -393,13 +458,19 @@ scalar_part = _s.scalar_part
 
 
 def vector_part(q: Iterable[FloatT]) -> RotVec:
-    """Return the three vector coefficients."""
+    """Return the three vector coefficients.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return RotVec(*_s.vector_part(q))
 
 
 def quaternion_derivative(q: Iterable[FloatT], omega: Iterable[FloatT],
                           frame: str = "body") -> Quaternion:
-    """Return dq/dt for angular velocity in radians per second."""
+    """Return dq/dt for angular velocity in radians per second.
+
+    See Solà (2017), Eqs. 196–199.
+    """
     return Quaternion(*_s.quaternion_derivative(q, omega, frame))
 
 
@@ -407,18 +478,27 @@ def integrate_angular_velocity_samples(
     q: Iterable[FloatT], omegas: Iterable[Iterable[FloatT]], times: Iterable[FloatT],
     frame: str = "body", method: str = "midpoint",
 ) -> Quaternion:
-    """Integrate timestamped angular-rate samples to a final attitude."""
+    """Integrate timestamped angular-rate samples to a final attitude.
+
+    See Solà (2017), Eqs. 218–219.
+    """
     return Quaternion(*_s.integrate_angular_velocity_samples(q, omegas, times, frame, method))
 
 
 def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -> Quaternion:
-    """Apply a local radians increment in the body or world frame."""
+    """Apply a local radians increment in the body or world frame.
+
+    See Solà (2017), Eqs. 157–162.
+    """
     return Quaternion(*_s.boxplus(q, delta, frame))
 
 
 def boxminus(q: Iterable[FloatT], reference: Iterable[FloatT],
              frame: str = "body") -> RotVec:
-    """Return the local radians increment from reference to q."""
+    """Return the local radians increment from reference to q.
+
+    See Solà (2017), Eqs. 157–162.
+    """
     return RotVec(*_s.boxminus(q, reference, frame))
 
 

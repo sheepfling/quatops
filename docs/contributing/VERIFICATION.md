@@ -124,6 +124,26 @@ Lettered parts share the base number. The page is where the group starts.
 Filter this source by `candidate` for possible extensions or `context` for
 background. Neither receives test credit.
 
+For the reverse lookup, run this without installing NumPy or running tests.
+
+```sh
+python3 -m scripts.core_catalog --find to_hamilton --representation numpy --order xyzw --axis first --references
+```
+
+- `source`, `url`, `first`, `last`, `section` and `page` locate the published
+  equations. `scope` describes the property exercised by QuatOps.
+- `derivation` records extra reasoning when a check uses a consequence of the
+  printed relation. `quatops_note` records implementation choices or extensions.
+  Neither field attributes these additions to the author.
+- `nodeid` names the expected test. Check the measured report for pass status.
+  An operation with no mapping can still have independent primary tests.
+
+When editing a mapped implementation, cite at least one relevant CSV group
+in its docstring, for example `Solà (2017), Eqs. 144–145`. CI compares
+each citation with the exact group for that operation on every backend.
+A direct alias shares a docstring, but only a measured call under its own
+operation name counts toward the report.
+
 The generated `sola.csv` and JSON `sola` rows expand the remaining groups.
 Each `identity` row names a dedicated numerical test. A general API test
 cannot satisfy it. The verifier requires the exact backend test ID and

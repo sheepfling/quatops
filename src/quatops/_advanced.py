@@ -287,17 +287,26 @@ def to_euler_with_status(
 
 
 def scalar_part(q: Iterable[FloatT]) -> float:
-    """Return the real/scalar coefficient of a Hamilton ``wxyz`` value."""
+    """Return the real/scalar coefficient of a Hamilton ``wxyz`` value.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _h._quaternion(q)[0]
 
 
 def vector_part(q: Iterable[FloatT]) -> _Vector:
-    """Return the three imaginary coefficients of a Hamilton ``wxyz`` value."""
+    """Return the three imaginary coefficients of a Hamilton ``wxyz`` value.
+
+    See Solà (2017), Eqs. 1–8.
+    """
     return _h._quaternion(q)[1:]
 
 
 def commutator(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> _Quaternion:
-    """Return the algebra commutator ``lhs*rhs - rhs*lhs``."""
+    """Return the algebra commutator ``lhs*rhs - rhs*lhs``.
+
+    See Solà (2017), Eqs. 32–33.
+    """
     return _h.subtract(_h.multiply(lhs, rhs), _h.multiply(rhs, lhs))
 
 
@@ -308,6 +317,8 @@ def quaternion_derivative(
 
     For body-frame rates this is ``0.5*q*(0, omega)``; for world-frame rates
     it is ``0.5*(0, omega)*q``. The input quaternion is not normalized.
+
+    See Solà (2017), Eqs. 196–199.
     """
     side = _frame(frame)
     pure_rate = (0.0, *_h._vector(omega))
@@ -328,6 +339,8 @@ def integrate_angular_velocity_samples(
     ``method='left'`` holds each interval's first rate. ``method='midpoint'``
     uses the average of adjacent samples, giving a second-order quadrature for
     smooth rates. Timestamps must be finite and strictly increasing.
+
+    See Solà (2017), Eqs. 218–219.
     """
     side = _frame(frame)
     if method not in ("left", "midpoint"):
@@ -355,6 +368,8 @@ def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -
 
     Body increments compose on the right; world increments compose on the
     left. ``delta`` is a three-vector in radians.
+
+    See Solà (2017), Eqs. 157–162.
     """
     side = _frame(frame)
     base = _h.normalize(q)
@@ -367,7 +382,10 @@ def boxplus(q: Iterable[FloatT], delta: Iterable[FloatT], frame: str = "body") -
 
 def boxminus(q: Iterable[FloatT], reference: Iterable[FloatT],
              frame: str = "body") -> _Vector:
-    """Return the local radians vector taking ``reference`` to ``q``."""
+    """Return the local radians vector taking ``reference`` to ``q``.
+
+    See Solà (2017), Eqs. 157–162.
+    """
     side = _frame(frame)
     target, base = _h.normalize(q), _h.normalize(reference)
     relative = (_h.multiply(_h.inverse(base), target) if side == "body"

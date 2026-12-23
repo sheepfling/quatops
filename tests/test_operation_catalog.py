@@ -263,3 +263,57 @@ def test_find_canonical_operations(
         assert row["path"] == "canonical"
         assert row["expected_test"] and "limit" in row and "status" not in row
         assert callable(getattr(importlib.import_module(module), row["operation"]))
+
+
+@pytest.mark.parametrize("name", [row[0] for row in BACKENDS])
+def test_public_equation_citations(name: str) -> None:
+    """Every mapped operation cites at least one of its own exact equation groups."""
+    catalog = load_catalog()
+    index = sola.references(catalog)
+    module = importlib.import_module(name)
+    for operation in set(module.__all__) & catalog["operations"].keys():
+        function = getattr(module, operation)
+        assert inspect.isfunction(function)
+        doc = inspect.getdoc(function) or ""
+        citations = re.findall(r"Solà \(2017\), Eqs?\. (\d+)(?:–(\d+))?\b", doc)
+        # A direct alias shares the original docstring, but receives no test credit.
+        owner = operation
+        original = function.__name__
+        if operation not in index and getattr(module, original, None) is function:
+            owner = original
+        allowed = {(item["first"], item["last"]) for item in index.get(owner, [])}
+        assert bool(citations) == bool(allowed), (name, operation)
+        assert len(citations) == doc.count("Solà"), (name, operation)
+        for first, last in citations:
+            assert (first, last or first) in allowed, (name, operation, first, last)
+
+
+@pytest.mark.parametrize(
+    "operation,representation,groups",
+    [
+        ("to_hamilton", "tuple", ["146", "156"]),
+        ("slerp", "numpy", ["124"]),
+        ("from_mrp", "tuple", []),
+    ],
+)
+def test_offline_reference_lookup(
+    operation: str, representation: str, groups: list[str]
+) -> None:
+    result = subprocess.check_output(
+        [
+            sys.executable, "-S", "-m", "scripts.core_catalog",
+            "--find", operation, "--references", "--convention", "JPL",
+            "--representation", representation,
+        ],
+        cwd=ROOT,
+        text=True,
+    )
+    matches = json.loads(result)
+    assert matches
+    for row in matches:
+        assert row["operation"] == operation
+        assert [ref["first"] for ref in row["sola"]] == groups
+        for ref in row["sola"]:
+            assert ref["url"] == f"https://arxiv.org/pdf/1711.02508v1#page={ref['page']}"
+            assert ref["nodeid"] == f"{ref['check']}[{row['module']}]"
+            assert "status" not in ref

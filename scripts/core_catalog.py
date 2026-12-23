@@ -91,6 +91,10 @@ def main() -> None:
         metavar="TEXT",
         help="Look up an exact name or search names, tasks, categories and rules.",
     )
+    parser.add_argument(
+        "--references", action="store_true",
+        help="Include Solà equation groups, provenance and expected tests with --find.",
+    )
     catalog = load_catalog()
     fields = ("convention", "representation", "order", "axis")
     for field in fields:
@@ -98,6 +102,9 @@ def main() -> None:
         parser.add_argument(f"--{field}", type=str.lower, choices=choices)
     args = vars(parser.parse_args())
     query = args.pop("find")
+    include_references = args.pop("references")
+    if include_references and query is None:
+        parser.error("--references requires --find")
     filters = {k: v for k, v in args.items() if v}
     if query is None and not filters:
         write_csv(sys.stdout, list(matrix(catalog)))
@@ -123,6 +130,15 @@ def main() -> None:
         ):
             continue
         matches.append(row)
+    if include_references:
+        from scripts.sola import references
+
+        index = references(catalog)
+        for row in matches:
+            row["sola"] = [
+                {**group, "nodeid": f"{group['check']}[{row['module']}]"}
+                for group in index.get(row["operation"], [])
+            ]
     print(json.dumps(matches, indent=2))
 
 

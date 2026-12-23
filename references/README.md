@@ -4,6 +4,24 @@ Choose Hamilton for new code. When importing an attitude, identify the
 product, storage order, action and map direction separately. Start with
 the [QuatOps contract](../docs/API.md#convention-storage-and-rotation).
 
+## Trace an implementation
+
+Open the docstring of [JPL multiply](../src/quatops/jpl/scalar.py) for
+the basis products in (144–145). To find every mapped identity, including
+the ordered composition check, run this from the checkout root.
+
+```sh
+python3 -m scripts.core_catalog --find multiply --convention JPL --representation tuple --references
+```
+
+Each `sola` entry identifies the source page, equation range and expected
+pytest invocation. For (189), the paper gives the ordered product and the
+test checks its local derivatives too. The `derivation` field explains that
+step. For (124–135), `quatops_note` separates the interpolation formula
+from the library's sign and extrapolation options. See the
+[verification guide](../docs/contributing/VERIFICATION.md#check-a-solà-equation)
+for measured results.
+
 ## Rebuild the illustrated notes
 
 [conventions.tex](conventions.tex) is an original two-page QuatOps companion.
