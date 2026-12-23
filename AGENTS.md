@@ -31,7 +31,7 @@ Start with the [task index](docs/operations.md) or query the checked-in
 [JSON catalog](docs/operations.json) from the repository root.
 
 ```sh
-python3 -m scripts.core_catalog --find multiply --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find "compose rotations" --convention Hamilton --representation tuple
 python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation numpy --order wxyz --axis last
 ```
 
@@ -49,7 +49,9 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   Run `python3 -m scripts.ci coverage` for evidence on this checkout.
   For a convention change, check a known vector action and two noncommuting
   rotations. See [the convention tests](tests/test_convention_products.py).
-- If a query returns `[]`, broaden the search and check the task index.
+- Search by exact name or task. Treat result order as guidance for new code.
+  If a query returns `[]`, check the task index and the selected filters.
+  Keep known convention and layout constraints when choosing an operation.
   For a genuinely missing operation, add an independent reference test and
   update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
   Run `python3 -m scripts.ci` before submitting changes.
