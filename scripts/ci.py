@@ -4,7 +4,9 @@ import argparse
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Optional, Union
 
 from scripts import ROOT
 
@@ -30,12 +32,12 @@ CHECKS = {
 }
 
 
-def run(python, *args):
+def run(python: Union[str, Path], *args: str) -> None:
     print(f"\n> {python} -m {' '.join(args)}", flush=True)
     subprocess.run([str(python), "-m", *args], cwd=ROOT, check=True)
 
 
-def numba_python(version):
+def numba_python(version: str) -> Path:
     """Reuse only an environment built for the requested Python minor."""
     env = ROOT / f".venv-numba-{version}"
     python = env / VENV_PYTHON
@@ -60,7 +62,7 @@ def numba_python(version):
     return python
 
 
-def check_numba():
+def check_numba() -> None:
     suites = sorted(
         path.relative_to(ROOT).as_posix() for path in ROOT.glob("tests/test_numba_*.py")
     )
@@ -71,7 +73,7 @@ def check_numba():
         run(python, "pytest", "-q", *suites)
 
 
-def main(argv=None):
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "check",

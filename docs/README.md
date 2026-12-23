@@ -18,6 +18,8 @@ before choosing a module.
 
 ## For contributors
 
+- [Python engineering policy](contributing/PYTHON_ENGINEERING.md) records
+  the Python 3.9 compatibility decision, API rules and review checklist.
 - [Hamilton, JPL and Solà](../references/README.md) connects the original
   sources to numerical tests and a two-page LaTeX guide in the Git checkout.
 - [Verification](contributing/VERIFICATION.md): development setup, routine

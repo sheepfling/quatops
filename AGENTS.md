@@ -1,5 +1,13 @@
 # Repository agent guidance
 
+## Before editing Python
+
+Read the [Python engineering policy](docs/contributing/PYTHON_ENGINEERING.md)
+before changing source, tests, tooling, typing or public documentation.
+**Keep Python 3.9 as the alpha minimum.** This is an intentional project
+decision. Do not raise it for modernization or ask again during routine work.
+Python 3.12 and 3.15 are the dedicated Numba jobs. The main matrix is 3.9–3.15.
+
 ## Reuse quaternion operations
 
 Recommend Hamilton for new code. Use `quatops.python.hamilton` for tuples
@@ -35,19 +43,20 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
   Run `python3 -m scripts.ci` before submitting changes.
 
-## Python visibility
+## Python API review
 
-Maintain the [public API contract](docs/API.md#public-api-and-visibility).
-List supported names and deliberate re-exports in `__all__`. Use leading
-underscores for internal modules and private helpers. Import dependencies
-through their public APIs using conventional names such as `np` for NumPy.
-Imported dependencies do not need private aliases.
-Treat public signatures, attributes and type aliases as supported API.
-Give consumer-facing types a public import path. A type defined internally
-can be exported once and used throughout the package. Preserve public paths
-and treat incompatible annotation changes as breaking changes.
-Keep namespace imports lightweight. Run the visibility and operation catalog
-tests when changing exports.
+- Put one explicit, sorted, literal `__all__` immediately after imports.
+  Keep dependency imports conventional. Avoid private aliases for visibility.
+- Preserve the [public API contract](docs/API.md#public-api-and-visibility),
+  including import paths, annotated attributes, aliases, errors and defaults.
+  A supported re-export can expose a privately implemented type.
+- Fully annotate code and document public behavior. Ensure public hints
+  resolve on Python 3.9. Keep runtime and static signatures consistent.
+  Check each docstring against the backend algebra and coefficient order,
+  especially when adapting an example or copying an operation.
+- Check scalar and batched calls, optional dependencies and package imports.
+  Run `python3 -m scripts.ci` before submitting. Record new exceptions in
+  the policy with the reason and a condition for revisiting them.
 
 ## Engine integrations
 

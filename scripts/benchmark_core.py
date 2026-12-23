@@ -10,15 +10,34 @@ import sys
 import tempfile
 import time
 import timeit
+from collections.abc import Callable, Sequence
 from importlib.metadata import version
 from pathlib import Path
+from typing import TypedDict, Union
 
 REPETITIONS = 5
 SCALAR_CALLS = 5000
 BATCH_CALLS = 300
 
 
-def measure():
+class Comparison(TypedDict):
+    """Timing samples and summary statistics for both revisions."""
+
+    python: str
+    platform: str
+    numpy: str
+    numba: str
+    revisions: list[str]
+    rounds: int
+    repetitions: int
+    scalar_calls: int
+    batch_calls: int
+    layout: str
+    runs_ns: dict[str, list[dict[str, float]]]
+    min_median_max_ns: dict[str, dict[str, list[float]]]
+
+
+def measure() -> dict[str, float]:
     start = time.perf_counter_ns()
     from quatops.python import hamilton as scalar
 
@@ -32,18 +51,22 @@ def measure():
 
     source = Path(os.environ["PYTHONPATH"])
     for module in (scalar, batch):
-        if not Path(module.__file__).resolve().is_relative_to(source):
+        if not module.__file__ or not Path(module.__file__).resolve().is_relative_to(source):
             raise RuntimeError("Benchmark imported a different checkout")
     assert "scripts.behavior_contracts" not in sys.modules
     q, v = (1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0)
-    timings = {"scalar_import": imported - start, "numpy_import": ready - imported}
-    calls = {
+    timings: dict[str, float] = {"scalar_import": imported - start, "numpy_import": ready - imported}
+    calls: dict[str, tuple[Callable[[], Union[tuple[float, ...], np.ndarray]], int]] = {
         "scalar_rotate": (lambda: scalar.rotate(q, v), SCALAR_CALLS),
         "scalar_multiply": (lambda: scalar.multiply(q, q), SCALAR_CALLS),
     }
     for n in (32, 128, 4096):
         a, b = np.tile(q, (n, 1)), np.tile(v, (n, 1))
-        calls[f"rotate_{n}"] = (lambda a=a, b=b: batch.rotate(a, b), BATCH_CALLS)
+
+        def rotate_batch(a: np.ndarray = a, b: np.ndarray = b) -> np.ndarray:
+            return batch.rotate(a, b)
+
+        calls[f"rotate_{n}"] = (rotate_batch, BATCH_CALLS)
     for name, (fn, repeat) in calls.items():
         start = time.perf_counter_ns()
         value = fn()
@@ -62,7 +85,7 @@ def measure():
     return timings
 
 
-def compare(refs, rounds):
+def compare(refs: Sequence[str], rounds: int) -> Comparison:
     revisions = [
         subprocess.check_output(
             ["git", "rev-parse", "--verify", ref + "^{commit}"], text=True
@@ -71,7 +94,7 @@ def compare(refs, rounds):
     ]
     if revisions[0] == revisions[1]:
         raise ValueError("Choose two distinct revisions")
-    runs = {rev: [] for rev in revisions}
+    runs: dict[str, list[dict[str, float]]] = {rev: [] for rev in revisions}
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve()
         for rev in runs:

@@ -1,5 +1,8 @@
 # Checkout and local CI
 
+The [Python engineering policy](PYTHON_ENGINEERING.md) keeps the alpha
+minimum at Python 3.9. The Numba jobs cover a separate pair of interpreters.
+
 Use Git and Python 3.9–3.15 with `venv` and pip. Start with a checkout
 of the branch containing the changes you want to check. For an existing
 checkout, skip the first two commands. On Windows use `py` for `python3`.

@@ -7,6 +7,7 @@ from types import ModuleType
 
 import numpy as np
 import pytest
+from pydantic import BaseModel
 from scipy.spatial.transform import Rotation
 
 from tests.golden.engine_evidence import EngineEulerCase, EngineEulerEvidence
@@ -22,6 +23,14 @@ EVIDENCE = EngineEulerEvidence.model_validate_json(
     FIXTURE_PATH.read_text(encoding="utf-8")
 )
 FIXTURES = EVIDENCE.cases
+
+
+@pytest.mark.parametrize("model", [EngineEulerCase, EngineEulerEvidence])
+def test_evidence_fields_have_descriptions(
+    model: type[BaseModel],
+) -> None:
+    for name, field in model.model_fields.items():
+        assert field.description and field.description.strip(), name
 
 
 def _engine_sequence_and_angles(case: EngineEulerCase) -> tuple[str, tuple[float, ...]]:

@@ -1,0 +1,123 @@
+# Python engineering in QuatOps
+
+Use these rules for the installable package, checkout tools, tests and examples.
+The [API guide](../API.md) defines consumer guarantees. This guide records
+implementation decisions and the reasons for exceptions. A **must** is required.
+A **should** is the default unless the change explains a concrete reason to
+deviate. A **may** is optional.
+
+## Compatibility decisions
+
+**Python 3.9 is intentional for this alpha.** Preserve it during cleanup,
+typing and documentation work. The general Python 3.12 baseline and the
+3.12/3.15 Numba checks do not change the package minimum. Raising the floor
+requires an explicit breaking-change decision. Revisit these exceptions
+together when that happens.
+
+- The package metadata, Ruff target, Pyright target and oldest CI job must
+  agree. Keep the installer and checkout commands usable on 3.9. Run mypy
+  under each matrix interpreter. New mypy releases may no longer accept
+  a 3.9 target, so the 3.9 job uses a compatible release.
+- On 3.9, use built-in collection generics, assignment aliases and
+  `TypeVar`. Use `Optional` and `Union` where runtime evaluation requires
+  them. Postponing evaluation alone does not make `T | None` resolvable
+  by `get_type_hints` or Pydantic on 3.9. Ruff must preserve runtime typing.
+- Use explicit `__slots__` on frozen dataclasses when slots are needed.
+  The generated `slots=True` option arrived later. Keep positional
+  coefficient order, immutable record construction and pickle compatibility.
+  Existing records store supplied values. Operations validate their inputs.
+- Once the minimum permits, prefer native alias and type parameter syntax.
+  Check callers first. A modern `type` alias cannot serve as a constructor,
+  base class or `isinstance` target.
+
+## Public modules and types
+
+1. Put the module docstring first, then imports, then one literal, sorted
+   `__all__` list or tuple. Include intentional re-exports. Never assemble
+   the list from other modules, registries, globals or incremental updates.
+   Ruff orders numeric suffixes naturally. Empty initializers may stay empty.
+2. Keep imports conventional, including `numpy as np`. An accessible
+   dependency is outside the supported API unless exported. Prefix internal
+   modules and private helpers with an underscore. Use another package's
+   public interfaces. Don't add forwarding layers or replicate a type in
+   every module that mentions it.
+3. Consumers must be able to import every type they need through a supported
+   path. A type defined privately can have a public re-export. Check resolved
+   identities, including nested aliases, attributes, properties and methods.
+   Shared types belong in [quatops.typing](../../src/quatops/typing.py) only
+   when users need them. Preserve the scalar import path without NumPy.
+4. Annotate parameters, returns, model fields and public attributes. Infer
+   `self`, `cls` and obvious locals. Choose the least restrictive input that
+   supports the operations used. Prefer `Iterable` for traversal, `Sequence`
+   for indexing, `Mapping` for lookup and a protocol for structural behavior.
+   Require mutability only for actual mutation.
+5. Return the precise promised representation. Check both a single input
+   and a batch of length one. Preserve semantic record types. A return type
+   that adds a union member can break existing static callers. Avoid
+   `Any`, casts and suppressions as shortcuts. A dynamic callable proxy or
+   NumPy coercion boundary must explain why a narrower type would be wrong.
+6. Treat incompatible changes to names, import paths, annotations, defaults,
+   errors, validation or serialization as breaking. Document the effect and
+   migration in the changelog. Preserve supported behavior during refactors.
+
+## Domain and implementation decisions
+
+- Parse inputs once at the boundary. Preserve algebra, layout, component
+  axis and frame independently. Use the [operation catalog](../operations.md)
+  and existing validation helpers before adding a formula or invariant.
+  Keep catalog I/O, registration and expensive fallback work out of imports
+  and normal numerical paths.
+- Use `Literal` for short closed sets, enums for reusable closed domains
+  and validated values for extensible identifiers. Reject unsupported
+  values. Use `NewType` only for static distinctions. Introducing a
+  narrower input type to an existing signature requires compatibility review.
+- Keep dependent data and behavior together. Use a lookup table when it
+  removes duplicated decisions. Retain simple branches when order matters.
+  Do not create a registry or a wrapper for a single straightforward choice.
+- Prefer generated constructors and named alternatives. Use keyword-only
+  options for new ambiguous inputs. Avoid hand-written argument binding.
+  The component-first adapter preserves existing keyword calls and changes
+  only the relevant axes. Its typed bindings must agree with the trailing
+  functions and the public catalog. Lazy namespace imports keep NumPy
+  optional. Type-checking imports must reflect actual runtime paths.
+- Use `TypedDict` for a known dictionary schema, frozen dataclasses for
+  immutable values and explicit variants for mutually exclusive outcomes.
+  Use factories for mutable defaults. Frozen containers do not freeze their
+  contents. Preserve structured diagnostics until presentation.
+- Prefer built-in exceptions when sufficient. A public exception must be
+  importable, documented and annotated. Keep diagnostic data read-only
+  where practical, preserve exception chaining, and allow normal traceback,
+  cause and note updates.
+
+## Validated models
+
+Use Pydantic v2 where parsing, serialization or schema generation warrants
+it. Keep it outside the numerical runtime. Use typed fields, native
+constructors, `ConfigDict`, `model_validate` and `model_dump`. Prefer
+`extra="forbid"` for controlled schemas and `frozen=True` for immutable
+records. Choose strictness, default validation and validators according to
+the input contract. Never bypass validation on untrusted input.
+
+Document public fields with `Annotated[T, Field(description=...)]`.
+Omit defaults on required fields, including required nullable fields.
+Use actual assignment defaults or `Field(default_factory=...)` for optional
+inputs. Keep aliases, serialized names and requiredness stable. Prefer
+declarative constraints, then typed field or model validators for invariants
+that span values. Exclude private implementation details from schemas.
+
+## Documentation and review
+
+Public packages with an API, modules, classes, functions, properties and
+methods need Google-style docstrings. Document construction on the class
+or constructor. A concise sentence is sufficient when the contract is
+clear. Explain units, axes, branch choices, meaningful errors and side
+effects where relevant. Avoid restating annotations or copying a formula
+into each backend. Cite the exact Solà group when mapped.
+
+Before submitting, follow the [local verification guide](VERIFICATION.md).
+Run `python3 -m scripts.ci` and run `python3 -m scripts.ci numba` for kernel
+or dispatch changes. Check new APIs from an installed wheel, including
+typing consumers. Review exceptions to these rules beside the affected
+code or here, with the constraint and the condition for removal. Automated
+checks cannot decide whether a domain model or a compatibility tradeoff
+is appropriate.

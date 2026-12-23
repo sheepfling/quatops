@@ -60,6 +60,7 @@ dev = [
     "scipy>=1.7",
     "scipy-stubs; python_version >= '3.10'",
     "typing-extensions>=4.6",
+    "tomli>=2; python_version < '3.11'",
 ]
 typecheck = ["pyright[nodejs]==1.1.414"]
 
@@ -71,7 +72,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-quatops = ["py.typed", "**/*.pyi"]
+quatops = ["py.typed"]
 
 [tool.setuptools_scm]
 fallback_version = "0.1.0a0"
@@ -89,6 +90,7 @@ markers = [
 ]
 
 [tool.pyright]
+pythonVersion = "3.9"
 include = [
     "src",
     "tests/typing_tests/foundational_consumer.py",
@@ -96,21 +98,22 @@ include = [
     "tests/typing_tests/float32_consumer.py",
     "tests/typing_tests/numpy_consumer.py",
 ]
-# Package exports are assembled from runtime adapter tables and compatibility
-# modules. The namespace and component-axis tests assert the resulting exports.
-reportUnsupportedDunderAll = "none"
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint]
-# The package intentionally re-exports backend APIs with star imports.
-# Keep their targeted F403 suppressions active in ordinary Ruff runs.
 extend-select = [
-    "F403",
+    "F403", "RUF022", "D100", "D101", "D102", "D103", "D104", "D106", "D207", "D209",
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Require annotated parameters and returns throughout the test tree.
-"!tests/**" = ["ANN"]
+# Public docstrings are required on the installable package.
+"!src/quatops/**" = ["D"]
 
 [tool.ruff.lint.pyupgrade]
 # Public annotations must remain evaluable with get_type_hints on Python 3.9.
