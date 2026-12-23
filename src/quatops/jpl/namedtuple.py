@@ -13,6 +13,26 @@ from typing import NamedTuple, Optional, SupportsFloat
 from ..typing import EulerResult, FloatT
 from . import scalar as _s
 
+__all__ = [
+    "AxisAngle", "EulerResult", "Quaternion", "RotVec", "acos", "acosh", "add", "align_sign",
+    "align_vectors", "asin", "asinh", "atan", "atanh", "boxminus", "boxplus", "canonicalize",
+    "commutator", "conjugate", "cos", "cosh", "divide", "dot", "exp", "expm1",
+    "from_axis_angle", "from_euler", "from_hamilton", "from_homogeneous_matrix", "from_mrp",
+    "from_rotation_matrix", "from_rotation_vector", "from_rotvec", "from_two_vectors",
+    "from_wxyz", "from_xyzw", "integrate_angular_velocity",
+    "integrate_angular_velocity_samples", "inverse", "left_divide", "log", "log1p", "log2",
+    "log10", "make_sign_continuous", "multiply", "negate", "nlerp", "norm", "norm_squared",
+    "normalize", "pow_real", "power", "power_quaternion", "quaternion_derivative",
+    "random_quaternion", "random_rotation", "right_divide", "rotate", "rotation_covariance",
+    "rotation_distance", "rotation_mean", "rotations_equivalent", "scalar_part", "scale",
+    "sin", "sinh", "skew_matrix", "slerp", "so3_adjoint", "so3_left_jacobian",
+    "so3_left_jacobian_inverse", "so3_right_jacobian", "so3_right_jacobian_inverse", "sqrt",
+    "squad", "subtract", "swing_twist", "tan", "tanh", "to_axis_angle", "to_euler",
+    "to_euler_with_status", "to_hamilton", "to_homogeneous_matrix", "to_left_matrix",
+    "to_mrp", "to_right_matrix", "to_rotation_matrix", "to_rotation_vector", "to_rotvec",
+    "to_wxyz", "to_xyzw", "vector_part",
+]
+
 
 class Quaternion(NamedTuple):
     """Immutable JPL Quaternion values; construction is unchecked.
@@ -53,7 +73,6 @@ class RotVec(NamedTuple):
     x: float
     y: float
     z: float
-
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:
@@ -383,9 +402,10 @@ def from_rotation_matrix(matrix: Iterable[Iterable[FloatT]], atol: SupportsFloat
 def from_two_vectors(source: Iterable[FloatT], target: Iterable[FloatT]) -> Quaternion:
     """Return the shortest active rotation mapping ``source`` onto ``target``.
 
-Inputs must be nonzero. For antiparallel vectors, the half-turn axis is
-chosen deterministically by crossing the source with its least-aligned
-coordinate axis."""
+    Inputs must be nonzero. For antiparallel vectors, the half-turn axis is
+    chosen deterministically by crossing the source with its least-aligned
+    coordinate axis.
+    """
     return Quaternion(*_s.from_two_vectors(source, target))
 
 
@@ -540,6 +560,7 @@ def to_euler(q: Iterable[FloatT], sequence: str = "xyz",
 def to_euler_with_status(q: Iterable[FloatT], sequence: str = "xyz", *,
                          degrees: bool = False,
                          gimbal_tolerance: SupportsFloat = 1e-12) -> EulerResult:
+    """Return principal Euler angles and the gimbal-lock flag."""
     result = _s.to_euler_with_status(q, sequence, degrees=degrees,
                                     gimbal_tolerance=gimbal_tolerance)
     return EulerResult(RotVec(*result.angles), result.gimbal_lock)
@@ -598,100 +619,3 @@ def from_homogeneous_matrix(
 
 
 so3_adjoint = _s.so3_adjoint
-
-
-__all__ = [
-    "AxisAngle",
-    "EulerResult",
-    "Quaternion",
-    "RotVec",
-    "acos",
-    "acosh",
-    "add",
-    "align_sign",
-    "align_vectors",
-    "asin",
-    "asinh",
-    "atan",
-    "atanh",
-    "boxminus",
-    "boxplus",
-    "canonicalize",
-    "commutator",
-    "conjugate",
-    "cos",
-    "cosh",
-    "divide",
-    "dot",
-    "exp",
-    "expm1",
-    "from_axis_angle",
-    "from_euler",
-    "from_hamilton",
-    "from_homogeneous_matrix",
-    "from_mrp",
-    "from_rotation_matrix",
-    "from_rotation_vector",
-    "from_rotvec",
-    "from_two_vectors",
-    "from_wxyz",
-    "from_xyzw",
-    "integrate_angular_velocity",
-    "integrate_angular_velocity_samples",
-    "inverse",
-    "left_divide",
-    "log",
-    "log1p",
-    "log2",
-    "log10",
-    "make_sign_continuous",
-    "multiply",
-    "negate",
-    "nlerp",
-    "norm",
-    "norm_squared",
-    "normalize",
-    "pow_real",
-    "power",
-    "power_quaternion",
-    "quaternion_derivative",
-    "random_quaternion",
-    "random_rotation",
-    "right_divide",
-    "rotate",
-    "rotation_covariance",
-    "rotation_distance",
-    "rotation_mean",
-    "rotations_equivalent",
-    "scalar_part",
-    "scale",
-    "sin",
-    "sinh",
-    "skew_matrix",
-    "slerp",
-    "so3_adjoint",
-    "so3_left_jacobian",
-    "so3_left_jacobian_inverse",
-    "so3_right_jacobian",
-    "so3_right_jacobian_inverse",
-    "sqrt",
-    "squad",
-    "subtract",
-    "swing_twist",
-    "tan",
-    "tanh",
-    "to_axis_angle",
-    "to_euler",
-    "to_euler_with_status",
-    "to_hamilton",
-    "to_homogeneous_matrix",
-    "to_left_matrix",
-    "to_mrp",
-    "to_right_matrix",
-    "to_rotation_matrix",
-    "to_rotation_vector",
-    "to_rotvec",
-    "to_wxyz",
-    "to_xyzw",
-    "vector_part",
-]

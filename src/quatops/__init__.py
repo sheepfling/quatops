@@ -17,12 +17,11 @@ Machine-readable catalog: https://raw.githubusercontent.com/sheepfling/quatops/m
 
 from importlib.metadata import PackageNotFoundError, version
 
+__all__ = ["__version__"]
+
 # setuptools-scm supplies the installed distribution version at build time.
 try:
     __version__ = version("quatops")
 except PackageNotFoundError:
     # A source checkout may not have installed distribution metadata yet.
     __version__ = "0+unknown"
-
-
-__all__ = ["__version__"]

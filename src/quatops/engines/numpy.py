@@ -18,6 +18,8 @@ from .._numpy import (
 )
 from .basis import SignedAxisMap
 
+__all__ = ["map_hamilton_wxyz", "map_hamilton_xyzw", "map_jpl_wxyz", "map_jpl_xyzw"]
+
 
 def _map(
     q: Any,
@@ -100,11 +102,3 @@ def map_jpl_wxyz(q: Any, axis_map: SignedAxisMap,
                  component_axis: int = -1) -> np.ndarray:
     """Map active JPL WXYZ arrays directly to engine Hamilton XYZW."""
     return _map(q, axis_map, component_axis, True, True)
-
-
-__all__ = [
-    "map_hamilton_wxyz",
-    "map_hamilton_xyzw",
-    "map_jpl_wxyz",
-    "map_jpl_xyzw",
-]

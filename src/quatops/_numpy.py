@@ -2579,7 +2579,7 @@ def _from_rotation_matrix(matrix: Any, epsilon: int, scalar_last: bool,
         raise ValueError("atol must be in [0, 1)")
     from .scalar import from_rotation_matrix as _from_matrix_scalar
     flat = np.ascontiguousarray(a.reshape((-1, 3, 3)))
-    if flat.shape[0] >= 128:
+    if len(flat) >= 128:
         kernel = _numba_rotation_kernel("from_rotation_matrix")
         if kernel is not None:
             with np.errstate(all="ignore"):

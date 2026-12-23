@@ -1,32 +1,12 @@
 """Adapters for NumPy APIs whose quaternion component axis is leading."""
 
 from functools import wraps
-from inspect import Signature, signature
-from types import ModuleType
-from typing import Any, Callable
+from inspect import signature
+from typing import Any, Callable, TypeVar
 
 import numpy as np
 
-_OPERATIONS = (
-    "acosh", "acos", "add", "align_sign", "align_vectors", "asin", "asinh", "atan",
-    "atanh", "boxminus", "boxplus", "canonicalize", "commutator", "conjugate",
-    "cos", "cosh", "divide", "dot", "exp", "expm1", "from_axis_angle", "from_euler",
-    "from_hamilton", "from_homogeneous_matrix", "from_mrp", "from_rotation_matrix",
-    "from_rotation_vector", "from_rotvec", "from_two_vectors", "from_wxyz", "from_xyzw",
-    "integrate_angular_velocity", "integrate_angular_velocity_samples", "inverse",
-    "left_divide", "log", "log1p", "log10", "log2", "make_sign_continuous",
-    "multiply", "negate", "nlerp", "norm", "norm_squared", "normalize", "power",
-    "power_quaternion", "pow_real", "quaternion_derivative", "random_quaternion",
-    "random_rotation", "rotate", "rotation_covariance", "rotation_distance",
-    "rotation_mean", "rotations_equivalent", "right_divide", "scalar_part", "scale", "sin",
-    "sinh", "slerp", "so3_adjoint", "squad", "skew_matrix", "sqrt", "swing_twist",
-    "so3_left_jacobian",
-    "so3_left_jacobian_inverse", "so3_right_jacobian", "so3_right_jacobian_inverse",
-    "subtract", "tan", "tanh", "to_axis_angle", "to_euler", "to_euler_with_status",
-    "to_hamilton", "to_left_matrix",
-    "to_mrp", "to_right_matrix", "to_rotation_matrix", "to_rotation_vector", "to_rotvec",
-    "to_homogeneous_matrix", "to_wxyz", "to_xyzw", "vector_part",
-)
+_Function = TypeVar("_Function", bound=Callable[..., Any])
 
 _COMPONENT_ARGUMENTS = {
     "acosh": {"q"},
@@ -174,124 +154,105 @@ def _move_output_to_first(operation: str, result: Any) -> Any:
     return result
 
 
-def bind_component_first(backend: ModuleType, module_name: str) -> dict[str, Any]:
-    """Wrap one trailing-component NumPy module with leading-axis adapters."""
-    exports: dict[str, Any] = {}
-    for name in _OPERATIONS:
-        if not hasattr(backend, name):
-            continue
-        implementation = getattr(backend, name)
-        operation_signature = signature(implementation)
-        component_arguments = _COMPONENT_ARGUMENTS.get(name, set())
+def adapt(fn: _Function, module_name: str) -> _Function:
+    """Preserve a trailing-axis operation's signature while adapting array axes."""
+    operation = fn.__name__
+    fn_signature = signature(fn)
+    inputs = _COMPONENT_ARGUMENTS.get(operation, set())
+    operation_doc = fn.__doc__ or ""
+    for trailing_shape, leading_shape in (
+        ("(..., 4, 4)", "(4, 4, ...)"),
+        ("(..., 3, 3)", "(3, 3, ...)"),
+        ("(..., 4)", "(4, ...)"),
+        ("(..., 3)", "(3, ...)"),
+    ):
+        operation_doc = operation_doc.replace(trailing_shape, leading_shape)
 
-        def make_adapter(
-            fn: Callable[..., Any],
-            fn_signature: Signature,
-            operation: str,
-            inputs: set[str],
-        ) -> Callable[..., Any]:
-            operation_doc = fn.__doc__ or ""
-            for trailing_shape, leading_shape in (
-                ("(..., 4, 4)", "(4, 4, ...)"),
-                ("(..., 3, 3)", "(3, 3, ...)"),
-                ("(..., 4)", "(4, ...)"),
-                ("(..., 3)", "(3, ...)"),
-            ):
-                operation_doc = operation_doc.replace(trailing_shape, leading_shape)
+    adapter_signature = fn_signature
+    if operation in ("from_euler", "to_euler", "to_euler_with_status"):
+        adapter_signature = fn_signature.replace(parameters=[
+            parameter.replace(default=0)
+            if parameter.name in ("angle_axis", "component_axis")
+            else parameter
+            for parameter in fn_signature.parameters.values()
+        ])
 
-            adapter_signature = fn_signature
-            if operation in ("from_euler", "to_euler", "to_euler_with_status"):
-                adapter_signature = fn_signature.replace(parameters=[
-                    parameter.replace(default=0)
-                    if parameter.name in ("angle_axis", "component_axis")
-                    else parameter
-                    for parameter in fn_signature.parameters.values()
-                ])
-
-            adapted: Any
-            if operation == "from_euler":
-                @wraps(fn)
-                def from_euler_adapter(
-                    angles: Any,
-                    sequence: str = "xyz",
-                    *,
-                    degrees: bool = False,
-                    angle_axis: int = 0,
-                    component_axis: int = 0,
-                ) -> Any:
-                    return fn(
-                        angles, sequence, degrees=degrees, angle_axis=angle_axis,
-                        component_axis=component_axis,
-                    )
-                adapted = from_euler_adapter
-            elif operation == "to_euler":
-                @wraps(fn)
-                def to_euler_adapter(
-                    q: Any,
-                    sequence: str = "xyz",
-                    gimbal_tolerance: float = 1e-12,
-                    *,
-                    degrees: bool = False,
-                    component_axis: int = 0,
-                    angle_axis: int = 0,
-                ) -> Any:
-                    return fn(
-                        q, sequence, gimbal_tolerance, degrees=degrees,
-                        component_axis=component_axis, angle_axis=angle_axis,
-                    )
-                adapted = to_euler_adapter
-            elif operation == "to_euler_with_status":
-                @wraps(fn)
-                def to_euler_with_status_adapter(
-                    q: Any,
-                    sequence: str = "xyz",
-                    *,
-                    degrees: bool = False,
-                    gimbal_tolerance: float = 1e-12,
-                    component_axis: int = 0,
-                    angle_axis: int = 0,
-                ) -> Any:
-                    return fn(
-                        q, sequence, degrees=degrees,
-                        gimbal_tolerance=gimbal_tolerance,
-                        component_axis=component_axis, angle_axis=angle_axis,
-                    )
-                adapted = to_euler_with_status_adapter
-            else:
-                @wraps(fn)
-                def generic_adapter(*args: Any, **kwargs: Any) -> Any:
-                    bound = fn_signature.bind(*args, **kwargs)
-                    for parameter in inputs:
-                        if parameter in bound.arguments:
-                            mover = (
-                                _move_matrix_to_last
-                                if operation in ("from_rotation_matrix", "from_homogeneous_matrix")
-                                else _move_input_to_last
-                            )
-                            if bound.arguments[parameter] is not None:
-                                bound.arguments[parameter] = mover(
-                                    bound.arguments[parameter], parameter
-                                )
-                    result = fn(*bound.args, **bound.kwargs)
-                    return _move_output_to_first(operation, result)
-                adapted = generic_adapter
-
-            adapted.__module__ = module_name
-            adapted.__signature__ = adapter_signature
-            adapted.__doc__ = (
-                f"Run `{operation}` with the component axis first. Quaternion arrays "
-                "have shape `(4, ...)`, vector arrays have shape `(3, ...)`, and "
-                "matrix outputs put both matrix axes first. Scalar reductions return "
-                "their batch shape. Validation and numerical behavior match the "
-                "corresponding trailing-axis NumPy operation."
-                + (f"\n\n{operation_doc}" if operation_doc else "")
+    adapted: Any
+    if operation == "from_euler":
+        @wraps(fn)
+        def from_euler_adapter(
+            angles: Any,
+            sequence: str = "xyz",
+            *,
+            degrees: bool = False,
+            angle_axis: int = 0,
+            component_axis: int = 0,
+        ) -> Any:
+            return fn(
+                angles, sequence, degrees=degrees, angle_axis=angle_axis,
+                component_axis=component_axis,
             )
-            return adapted
+        adapted = from_euler_adapter
+    elif operation == "to_euler":
+        @wraps(fn)
+        def to_euler_adapter(
+            q: Any,
+            sequence: str = "xyz",
+            gimbal_tolerance: float = 1e-12,
+            *,
+            degrees: bool = False,
+            component_axis: int = 0,
+            angle_axis: int = 0,
+        ) -> Any:
+            return fn(
+                q, sequence, gimbal_tolerance, degrees=degrees,
+                component_axis=component_axis, angle_axis=angle_axis,
+            )
+        adapted = to_euler_adapter
+    elif operation == "to_euler_with_status":
+        @wraps(fn)
+        def to_euler_with_status_adapter(
+            q: Any,
+            sequence: str = "xyz",
+            *,
+            degrees: bool = False,
+            gimbal_tolerance: float = 1e-12,
+            component_axis: int = 0,
+            angle_axis: int = 0,
+        ) -> Any:
+            return fn(
+                q, sequence, degrees=degrees,
+                gimbal_tolerance=gimbal_tolerance,
+                component_axis=component_axis, angle_axis=angle_axis,
+            )
+        adapted = to_euler_with_status_adapter
+    else:
+        @wraps(fn)
+        def generic_adapter(*args: Any, **kwargs: Any) -> Any:
+            bound = fn_signature.bind(*args, **kwargs)
+            for parameter in inputs:
+                if parameter in bound.arguments:
+                    mover = (
+                        _move_matrix_to_last
+                        if operation in ("from_rotation_matrix", "from_homogeneous_matrix")
+                        else _move_input_to_last
+                    )
+                    if bound.arguments[parameter] is not None:
+                        bound.arguments[parameter] = mover(
+                            bound.arguments[parameter], parameter
+                        )
+            result = fn(*bound.args, **bound.kwargs)
+            return _move_output_to_first(operation, result)
+        adapted = generic_adapter
 
-        exports[name] = make_adapter(
-            implementation, operation_signature, name, component_arguments
-        )
-    return exports
-
-
-__all__ = ["bind_component_first"]
+    adapted.__module__ = module_name
+    adapted.__signature__ = adapter_signature
+    adapted.__doc__ = (
+        f"Run `{operation}` with the component axis first. Quaternion arrays "
+        "have shape `(4, ...)`, vector arrays have shape `(3, ...)`, and "
+        "matrix outputs put both matrix axes first. Scalar reductions return "
+        "their batch shape. Validation and numerical behavior match the "
+        "corresponding trailing-axis NumPy operation."
+        + (f"\n\n{operation_doc}" if operation_doc else "")
+    )
+    return adapted

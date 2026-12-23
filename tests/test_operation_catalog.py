@@ -49,6 +49,15 @@ def test_catalog_matches_exports(
         function = getattr(module, operation)
         assert inspect.isfunction(function)
         assert function.__module__.startswith("quatops.")
+        # Component-first adapters prepend layout help to the underlying summary.
+        doc = inspect.getdoc(inspect.unwrap(function)) or ""
+        summary = doc.split("\n\n", 1)[0]
+        labels = set(re.findall(r"\b(?:Hamilton|JPL)\b", summary))
+        if labels:
+            assert convention in labels, (name, operation, summary)
+        if operation in ("scalar_part", "vector_part"):
+            orders = set(re.findall(r"\b(?:wxyz|xyzw)\b", summary))
+            assert not orders or catalog["backends"][name]["order"] in orders, (name, summary)
     if not is_numpy:
         expected.update(("Quaternion", "AxisAngle", "RotVec", "EulerResult"))
         if representation == "tuple":

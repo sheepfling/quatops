@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
+__all__ = ["SignedAxisMap"]
+
 _AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
 
 
@@ -165,6 +167,3 @@ class SignedAxisMap:
 
     def __repr__(self) -> str:
         return f"SignedAxisMap({self.destination_axes!r})"
-
-
-__all__ = ["SignedAxisMap"]
