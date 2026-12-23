@@ -8,6 +8,11 @@ before changing source, tests, tooling, typing or public documentation.
 decision. Do not raise it for modernization or ask again during routine work.
 Python 3.12 and 3.15 are the dedicated Numba jobs. The main matrix is 3.9–3.15.
 
+Follow the [import architecture](docs/contributing/PYTHON_ENGINEERING.md#architecture-and-imports).
+Keep first-party dependencies acyclic. Import at module scope and document
+any operational exception. Never use a late import or a typing guard to
+hide a cycle. Run `tests/test_import_architecture.py` after import changes.
+
 Apply the [record and copying rules](docs/contributing/PYTHON_ENGINEERING.md#named-records-collections-and-copying)
 to nested data, test fixtures and scripts as well as return values. Name distinct
 roles. Preserve the mathematical tuple layouts and public unpacking contracts.

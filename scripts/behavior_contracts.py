@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from scripts import REGISTRY
 from scripts.core_catalog import load_catalog, matrix, write_csv
@@ -17,7 +18,8 @@ if TYPE_CHECKING:
 Registry = Mapping[str, Any]
 
 
-class Requirement(NamedTuple):
+@dataclass(frozen=True)
+class Requirement:
     identifier: str
     spec: Mapping[str, Any]
     parameter: str
@@ -58,7 +60,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
     """
     seen = set(registry["requirements"])
     for key, spec in registry["requirements"].items():
-        yield Requirement(key, spec, key.partition(".")[2])
+        yield Requirement(identifier=key, spec=spec, parameter=key.partition(".")[2])
     for group_id, group in registry.get("groups", {}).items():
         # Optional family prefixes let suites share variant names without
         # changing public operation.variant IDs.
@@ -72,7 +74,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
             if key in seen:
                 raise ValueError(f"Duplicate requirement: {key}")
             seen.add(key)
-            yield Requirement(key, spec, key)
+            yield Requirement(identifier=key, spec=spec, parameter=key)
 
     # Generate a retry case only for workloads with an acceleration path.
     # A layout-specific probe may still be NumPy-only for one order.
@@ -110,8 +112,8 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
                 raise ValueError(f"Duplicate requirement: {requirement}")
             seen.add(requirement)
             yield Requirement(
-                requirement,
-                {
+                identifier=requirement,
+                spec={
                     "mode": "vectorized",
                     "route": "fallback" if failure else "numpy",
                     "expectation": "Disable failed kernels and preserve results on retry"
@@ -122,7 +124,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
                     "kernels": kernels,
                     "on_failure": extra if failure else [],
                 },
-                requirement,
+                parameter=requirement,
             )
 
 
@@ -135,7 +137,8 @@ def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
     reviewed = registry["reviewed"]
     supported = [row for row in matrix(catalog) if row["path"] == "canonical"]
     covered = set()
-    for requirement, spec, parameter in requirements(registry):
+    for item in requirements(registry):
+        requirement, spec, parameter = item.identifier, item.spec, item.parameter
         op, _, variant = requirement.partition(".")
         if op not in reviewed or not variant.isidentifier():
             raise ValueError(f"Invalid requirement {requirement}")

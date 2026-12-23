@@ -30,6 +30,38 @@ together when that happens.
   Check callers first. A modern `type` alias cannot serve as a constructor,
   base class or `isinstance` target.
 
+## Architecture and imports
+
+Keep dependencies acyclic, including annotations and conditional imports.
+The public Hamilton tuple module assembles exports from `_scalar_core` and
+`_advanced`. Extended operations can depend on the core. Both depend on
+shared types. The core must never import its consumers. Keep checkout tools,
+test oracles and experiments out of the installed package's dependencies.
+[Import tests](../../tests/test_import_architecture.py) check static edges.
+Review dynamic selection and initialization side effects separately.
+
+Import eagerly at module scope by default. Resolve cycles by moving the
+responsibility or contract to its owner. Require a documented runtime need
+for each local import. Ruff enforces `PLC0415`. Limit conditional selection
+to application entry points and integration boundaries. Never hide a
+missing required dependency. Use dynamic imports only for runtime-selected
+modules behind a typed boundary.
+
+- For justified deferral use [PEP 810](https://peps.python.org/pep-0810/).
+  Put a literal, sorted `__lazy_modules__` list of fully qualified names
+  after future imports and before ordinary imports. Older interpreters
+  load them eagerly. Test both strategies. The exact dot fallback defers
+  `fractions` on 3.15. Switch to native lazy syntax only at a 3.15 floor.
+- Numba is optional even on older Python. Its imports belong at the first
+  eligible batch so failure can be handled by the existing NumPy fallback.
+  The benchmark worker measures cold imports and the standalone scalar
+  experiment must run without NumPy. Keep these exceptions local.
+- Prefer normal runtime imports. Review each `TYPE_CHECKING` guard and avoid
+  blanket `TC` fixes. The component-first namespaces describe optional
+  children without importing NumPy. The behavior registry references pytest
+  types while its CSV command runs without site packages. Preserve runtime
+  resolution of public annotations and framework fields.
+
 ## Public modules and types
 
 1. Put the module docstring first, then imports, then one literal, sorted
@@ -48,7 +80,9 @@ together when that happens.
    when users need them. Preserve the scalar import path without NumPy.
 4. Annotate parameters, returns, model fields and public attributes. Infer
    `self`, `cls` and obvious locals. Choose the least restrictive input that
-   supports the operations used. Prefer `Iterable` for traversal, `Sequence`
+   supports the operations used. Prefer `Iterable` for traversal, `Iterator`
+   for single-pass consumption, `Container` for membership, `Sized` for length,
+   `Collection` for all three capabilities, `Sequence`
    for indexing, `Mapping` for lookup and a protocol for structural behavior.
    Require mutability only for actual mutation.
 5. Return the precise promised representation. Check both a single input
@@ -59,6 +93,11 @@ together when that happens.
 6. Treat incompatible changes to names, import paths, annotations, defaults,
    errors, validation or serialization as breaking. Document the effect and
    migration in the changelog. Preserve supported behavior during refactors.
+
+Use `Self` for subclass-preserving methods where supported. On 3.9 use a
+bound type variable if needed to keep the scalar runtime dependency-free.
+Use `Iterator` for lazy output unless callers need generator-specific methods.
+Use direct attributes for known fields. Reserve reflection for generic code.
 
 ## Type checking and review boundaries
 
@@ -94,7 +133,10 @@ Do not export helpers to satisfy a checker's visibility heuristic.
   Keep catalog I/O, registration and expensive fallback work out of imports
   and normal numerical paths.
 - Use `Literal` for short closed sets, enums for reusable closed domains
-  and validated values for extensible identifiers. Reject unsupported
+  and validated values for extensible identifiers. When a direct literal
+  alias drives runtime choices, use `get_args(Alias)` on the alpha baseline
+  and `get_args(Alias.__value__)` for a future native alias. Validate inputs
+  separately. Reject unsupported
   values. Use `NewType` only for static distinctions. Introducing a
   narrower input type to an existing signature requires compatibility review.
 - Keep dependent data and behavior together. Use a lookup table when it
@@ -106,8 +148,10 @@ Do not export helpers to satisfy a checker's visibility heuristic.
   only the relevant axes. Its typed bindings must agree with the trailing
   functions and the public catalog. Lazy namespace imports keep NumPy
   optional. Type-checking imports must reflect actual runtime paths.
-- Use `TypedDict` for a known dictionary schema, frozen dataclasses for
-  immutable values and explicit variants for mutually exclusive outcomes.
+- Reserve `TypedDict` for actual dictionary contracts such as the serialized
+  coverage rows. Use `Required` and `NotRequired` when key presence varies.
+  Missing and nullable are independent. Use explicit keyword parameters for
+  owned signatures and explicit variants for mutually exclusive outcomes.
   Use factories for mutable defaults. Frozen containers do not freeze their
   contents. Preserve structured diagnostics until presentation.
 - Prefer built-in exceptions when sufficient. A public exception must be
@@ -141,6 +185,14 @@ Do not export helpers to satisfy a checker's visibility heuristic.
   boundary. Keep immutable dispatch keys compatible with existing lookups.
   Avoid expanding these exceptions to ordinary Python records.
 
+Prefer frozen dataclasses with named arguments and field access. Python 3.9
+lacks generated `kw_only` and `slots` options. Keep generated equality for
+value objects. Internal array workspaces use identity equality because NumPy
+comparison is elementwise. Preserve nominal quaternion equality and the
+positional protocols of the public named tuples, pytest parameter rows and
+existing tuple-keyed evidence maps. Introduce indexing, hashing, iteration
+or truthiness only where the domain requires it.
+
 ### Preserve ownership and identity
 
 - Reuse stable immutable objects. A matching record class alone cannot
@@ -170,8 +222,8 @@ Use Pydantic v2 where parsing, serialization or schema generation warrants
 it. Keep it outside the numerical runtime. Use typed fields, native
 constructors, `ConfigDict`, `model_validate` and `model_dump`. Prefer
 `extra="forbid"` for controlled schemas and `frozen=True` for immutable
-records. Choose strictness, default validation and validators according to
-the input contract. Never bypass validation on untrusted input.
+records. Select strictness according to the input contract. Enable default
+validation for models with defaults unless an exception is documented. Never bypass validation on untrusted input.
 
 Document public fields with `Annotated[T, Field(description=...)]`.
 Omit defaults on required fields, including required nullable fields.

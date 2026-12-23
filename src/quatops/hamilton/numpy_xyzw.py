@@ -22,9 +22,7 @@ from .._numpy import (
     _canonicalize,
     _commutator_samples,
     _component_transform,
-    _components,
     _conjugate_samples,
-    _direction,
     _dot_quaternions,
     _euler_from_angles,
     _euler_to_angles,
@@ -49,7 +47,6 @@ from .._numpy import (
     _power_quaternion_samples,
     _quaternion_derivative_samples,
     _random_quaternion,
-    _result,
     _right_divide,
     _rotate,
     _rotation_covariance,
@@ -69,6 +66,7 @@ from .._numpy import (
     _to_rotvec_samples,
     _vector_part,
 )
+from .._numpy_support import _components, _result
 from ..typing import EulerResult
 
 __all__ = [
@@ -225,27 +223,6 @@ def rotate(q: Any, v: Any) -> np.ndarray:
     return _rotate(q, v, scalar_last=True, epsilon=1)
 
 
-def _canonical(q: np.ndarray) -> np.ndarray:
-    """Choose sign from original xyzw, matching canonical physical rotation."""
-    x, y, z, w = np.moveaxis(q, -1, 0)
-    first = np.where(x != 0, x, np.where(y != 0, y, z))
-    # The first nonzero vector component is positive at an exact half-turn.
-    flip = (w < 0) | ((w == 0) & (first < 0))
-    with np.errstate(all="ignore"):
-        out = np.where(flip[..., None], -q, q)
-    return np.where(out == 0, 0.0, out)
-
-
-def _from_unit_axis_angle(axis: np.ndarray, angle: np.ndarray) -> np.ndarray:
-    with np.errstate(all="ignore"):
-        half = angle * 0.5
-        w = np.cos(half)
-        w = np.where(np.abs(angle) == np.pi, 0.0, w)
-        vector = axis * np.sin(half)[..., None]
-        q = np.concatenate((vector, w[..., None]), axis=-1)
-    return _canonical(_result(q))
-
-
 def from_axis_angle(a: Any) -> np.ndarray:
     """Convert (...,4) axis and radians to canonical Hamilton quaternions.
 
@@ -264,32 +241,6 @@ def from_rotvec(r: Any) -> np.ndarray:
     return _from_rotvec_samples(
         _advanced_scalar.from_rotvec, r, 1, _SCALAR_LAST, False
     )
-
-
-def _axis_angle(q: Any) -> tuple:
-    a = _components(q, 4, "quaternion")
-    if np.any(np.all(a == 0, axis=-1)):
-        raise ValueError("zero quaternion has no rotation")
-    a = _canonical(a)
-    axis, vector_scale, length = _direction(a[..., :3], allow_zero=True)
-    vscale = vector_scale[..., 0]
-    magnitude = length[..., 0]
-    w = a[..., 3]
-    with np.errstate(all="ignore"):
-        scale = np.maximum(w, vscale)
-        angle = 2.0 * np.arctan2((vscale / scale) * magnitude, w / scale)
-        tiny = (w > 0) & (vscale <= w * 1e-8)
-        v_mantissa, v_exponent = np.frexp(vscale)
-        w_mantissa, w_exponent = np.frexp(w)
-        small_angle = np.ldexp(
-            (2.0 * v_mantissa / w_mantissa) * magnitude,
-            v_exponent - w_exponent,
-        )
-        angle = np.where(tiny, small_angle, angle)
-        axis = np.where((angle == 0)[..., None], np.array([1.0, 0.0, 0.0]), axis)
-        axis = np.where(axis == 0, 0.0, axis)
-        angle = np.where(angle == 0, 0.0, angle)
-    return _result(axis), _result(angle)
 
 
 def to_axis_angle(q: Any) -> np.ndarray:

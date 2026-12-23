@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from math import (
     isfinite,
     prod,
 )
 from numbers import Integral, Real
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable, Literal, overload
 
 import numpy as np
 
-from ._advanced import _frame
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
 from ._numpy_numba_kernels import (
     _NUMBA_ROTATION_KERNEL_NAMES,  # noqa: F401 - preserved internal test/experiment hook
@@ -20,20 +20,24 @@ from ._numpy_numba_kernels import (
     _numba_rotation_kernel,
 )
 from ._numpy_support import _components, _result, _scaled, _warn_numba_failure
+from ._scalar_core import _frame
+from ._scalar_core import dot as scalar_dot
+from ._scalar_core import from_rotation_matrix as _from_matrix_scalar
 from .typing import EulerResult
 
 
-class _ComponentArgument(NamedTuple):
+@dataclass(frozen=True)
+class _ComponentArgument:
     width: int
     name: str
 
 
 # Scalar adapters always receive the component arguments first.
-_QUATERNION_ARGS = (_ComponentArgument(4, "quaternion"),)
-_QUATERNION_POWER_ARGS = (*_QUATERNION_ARGS, _ComponentArgument(4, "exponent"))
-_QUATERNION_PAIR_ARGS = (_ComponentArgument(4, "q0"), _ComponentArgument(4, "q1"))
-_ROTVEC_ARGS = (_ComponentArgument(3, "rotation vector"),)
-_MRP_ARGS = (_ComponentArgument(3, "sigma"),)
+_QUATERNION_ARGS = (_ComponentArgument(width=4, name="quaternion"),)
+_QUATERNION_POWER_ARGS = (*_QUATERNION_ARGS, _ComponentArgument(width=4, name="exponent"))
+_QUATERNION_PAIR_ARGS = (_ComponentArgument(width=4, name="q0"), _ComponentArgument(width=4, name="q1"))
+_ROTVEC_ARGS = (_ComponentArgument(width=3, name="rotation vector"),)
+_MRP_ARGS = (_ComponentArgument(width=3, name="sigma"),)
 
 
 def _factor(value: Any, name: str = "factor") -> float:
@@ -77,7 +81,10 @@ def _euler_from_angles(
     values = _components(moved, 3, "angles")
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
-    intrinsic, i, j, k, ell, epsilon, proper = _euler_sequence_metadata(sequence)
+    metadata = _euler_sequence_metadata(sequence)
+    intrinsic, proper = metadata.intrinsic, metadata.proper
+    i, j, k = metadata.first, metadata.second, metadata.third
+    ell, epsilon = metadata.remaining, metadata.parity
     if not intrinsic:
         values = values[..., ::-1]
     if degrees:
@@ -140,6 +147,22 @@ def _euler_from_angles(
     return result
 
 
+@overload
+def _euler_to_angles(
+    q: Any, sequence: str, *, degrees: bool, gimbal_tolerance: Any,
+    component_axis: int, angle_axis: int, algebra_epsilon: int,
+    scalar_last: bool, with_status: Literal[False],
+) -> np.ndarray: ...
+
+
+@overload
+def _euler_to_angles(
+    q: Any, sequence: str, *, degrees: bool, gimbal_tolerance: Any,
+    component_axis: int, angle_axis: int, algebra_epsilon: int,
+    scalar_last: bool, with_status: Literal[True],
+) -> EulerResult: ...
+
+
 def _euler_to_angles(
     q: Any,
     sequence: str,
@@ -151,7 +174,7 @@ def _euler_to_angles(
     algebra_epsilon: int,
     scalar_last: bool,
     with_status: bool,
-) -> Any:
+) -> np.ndarray | EulerResult:
     """Vectorized, scaled quaternion-to-Euler phase extraction."""
     original = np.asarray(q)
     if original.ndim == 0:
@@ -163,7 +186,10 @@ def _euler_to_angles(
     tolerance = _factor(gimbal_tolerance, "gimbal_tolerance")
     if tolerance < 0.0 or tolerance >= np.pi / 2.0:
         raise ValueError("gimbal_tolerance must be in [0, pi/2)")
-    intrinsic, i, j, k, ell, epsilon, proper = _euler_sequence_metadata(sequence)
+    metadata = _euler_sequence_metadata(sequence)
+    intrinsic, proper = metadata.intrinsic, metadata.proper
+    i, j, k = metadata.first, metadata.second, metadata.third
+    ell, epsilon = metadata.remaining, metadata.parity
     if values.size // 4 >= 8192:
         kernel = _numba_rotation_kernel("to_euler")
         if kernel is not None:
@@ -559,7 +585,8 @@ def _to_axis_angle_samples(
     else:
         w, raw_vector = canonical[..., 0], canonical[..., 1:]
     vector = epsilon * raw_vector
-    axis, vector_scale, length = _direction(vector, allow_zero=True)
+    direction = _direction(vector, allow_zero=True)
+    axis, vector_scale, length = direction.unit, direction.scale, direction.scaled_norm
     scale = vector_scale[..., 0]
     magnitude = length[..., 0]
     with np.errstate(all="ignore"):
@@ -655,7 +682,7 @@ def _numba_multiply_kernel(scalar_last: bool, epsilon: int) -> Any:
     if not _NUMBA_MULTIPLY_CHECKED:
         _NUMBA_MULTIPLY_CHECKED = True
         try:
-            from numba import guvectorize
+            from numba import guvectorize  # noqa: PLC0415 - optional JIT, loaded on first eligible batch
             kernels = {
                 key: guvectorize(
                     ["void(float64[:], float64[:], float64[:])"],
@@ -961,7 +988,7 @@ def _inverse_samples(q: Any, scalar_last: bool) -> np.ndarray:
     return _inverse_coefficients(values, scalar_last)
 
 
-def _norm_samples(q: Any) -> Any:
+def _norm_samples(q: Any) -> np.ndarray | np.float64:
     """Return stable quaternion norms, using a compiled loop for large batches."""
     values = _components(q, 4, "quaternion")
     if values.size // 4 >= 128:
@@ -1064,7 +1091,7 @@ def _numba_rotate_kernel() -> Any:
     if not _NUMBA_CHECKED:
         _NUMBA_CHECKED = True
         try:
-            from numba import njit
+            from numba import njit  # noqa: PLC0415 - optional JIT, loaded on first eligible batch
             _NUMBA_ROTATE = njit(cache=True, nogil=True)(_rotate_numba_impl)
         except Exception as exc:  # noqa: BLE001
             # Keep the pure NumPy path usable with a broken optional runtime.
@@ -1245,7 +1272,8 @@ def _matrix_components(q: Any, epsilon: int, scalar_last: bool, kind: str) -> np
     return _result(out)
 
 
-class _Direction(NamedTuple):
+@dataclass(frozen=True, eq=False)
+class _Direction:
     unit: np.ndarray
     scale: np.ndarray
     scaled_norm: np.ndarray
@@ -1260,7 +1288,7 @@ def _direction(v: np.ndarray, allow_zero: bool = False) -> _Direction:
         parts = np.divide(v, scale, out=np.zeros_like(v), where=scale != 0)
         length = np.sqrt(np.sum(parts * parts, axis=-1, keepdims=True))
         unit = np.divide(parts, length, out=np.zeros_like(parts), where=length != 0)
-    return _Direction(unit, scale, length)
+    return _Direction(unit=unit, scale=scale, scaled_norm=length)
 
 
 def _map_scalar(
@@ -2150,7 +2178,6 @@ def _dot_quaternions(lhs: Any, rhs: Any) -> np.ndarray:
                 _warn_numba_failure("dot product", exc)
             else:
                 if np.any(needs_exact):
-                    from .scalar import dot as scalar_dot
 
                     for index in np.flatnonzero(needs_exact):
                         result[index] = scalar_dot(left[index], right[index])
@@ -2194,7 +2221,6 @@ def _dot_quaternions(lhs: Any, rhs: Any) -> np.ndarray:
         )
 
     if np.any(needs_exact):
-        from .scalar import dot as scalar_dot
 
         flat_a = a.reshape((-1, 4))
         flat_b = b.reshape((-1, 4))
@@ -2492,7 +2518,6 @@ def _from_rotation_matrix(matrix: Any, epsilon: int, scalar_last: bool,
     tolerance = _factor(atol, "atol")
     if tolerance < 0.0 or tolerance >= 1.0:
         raise ValueError("atol must be in [0, 1)")
-    from .scalar import from_rotation_matrix as _from_matrix_scalar
     flat = np.ascontiguousarray(a.reshape((-1, 3, 3)))
     if len(flat) >= 128:
         kernel = _numba_rotation_kernel("from_rotation_matrix")

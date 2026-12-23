@@ -11,9 +11,10 @@ import tempfile
 import time
 import timeit
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
-from typing import NamedTuple, TypedDict, Union
+from typing import TypedDict, Union
 
 REPETITIONS = 5
 SCALAR_CALLS = 5000
@@ -39,15 +40,15 @@ class Comparison(TypedDict):
 
 def measure() -> dict[str, float]:
     start = time.perf_counter_ns()
-    from quatops.python import hamilton as scalar
+    from quatops.python import hamilton as scalar  # noqa: PLC0415 - time cold imports inside the worker
 
     imported = time.perf_counter_ns()
-    from quatops.numpy.hamilton import wxyz as batch
+    from quatops.numpy.hamilton import wxyz as batch  # noqa: PLC0415 - time cold imports inside the worker
 
     ready = time.perf_counter_ns()
-    import numpy as np
+    import numpy as np  # noqa: PLC0415 - time cold imports inside the worker
 
-    from quatops import _numpy
+    from quatops import _numpy  # noqa: PLC0415 - time cold imports inside the worker
 
     source = Path(os.environ["PYTHONPATH"])
     for module in (scalar, batch):
@@ -57,13 +58,14 @@ def measure() -> dict[str, float]:
     q, v = (1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0)
     timings: dict[str, float] = {"scalar_import": imported - start, "numpy_import": ready - imported}
 
-    class Workload(NamedTuple):
+    @dataclass(frozen=True)
+    class Workload:
         operation: Callable[[], Union[tuple[float, ...], np.ndarray]]
         repetitions: int
 
     calls = {
-        "scalar_rotate": Workload(lambda: scalar.rotate(q, v), SCALAR_CALLS),
-        "scalar_multiply": Workload(lambda: scalar.multiply(q, q), SCALAR_CALLS),
+        "scalar_rotate": Workload(operation=lambda: scalar.rotate(q, v), repetitions=SCALAR_CALLS),
+        "scalar_multiply": Workload(operation=lambda: scalar.multiply(q, q), repetitions=SCALAR_CALLS),
     }
     for n in (32, 128, 4096):
         a, b = np.tile(q, (n, 1)), np.tile(v, (n, 1))
@@ -71,8 +73,9 @@ def measure() -> dict[str, float]:
         def rotate_batch(a: np.ndarray = a, b: np.ndarray = b) -> np.ndarray:
             return batch.rotate(a, b)
 
-        calls[f"rotate_{n}"] = Workload(rotate_batch, BATCH_CALLS)
-    for name, (fn, repeat) in calls.items():
+        calls[f"rotate_{n}"] = Workload(operation=rotate_batch, repetitions=BATCH_CALLS)
+    for name, workload in calls.items():
+        fn, repeat = workload.operation, workload.repetitions
         start = time.perf_counter_ns()
         value = fn()
         if name == "rotate_128":

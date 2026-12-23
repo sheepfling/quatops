@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from math import hypot
 from typing import Optional, SupportsFloat
 
+from . import _scalar_core
 from . import scalar as _scalar
 from .typing import EulerResult, FloatT
 
@@ -59,12 +60,12 @@ class Quaternion:
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
     """Convert scalar-last values to a scalar-first Quaternion."""
-    x, y, z, w = _scalar._quaternion(q)
+    x, y, z, w = _scalar_core._quaternion(q)
     return Quaternion(w, x, y, z)
 
 def to_xyzw(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
     """Return scalar-last values as an ordinary tuple, not a Quaternion."""
-    w, x, y, z = _scalar._quaternion(q)
+    w, x, y, z = _scalar_core._quaternion(q)
     return x, y, z, w
 
 def from_wxyz(q: Iterable[FloatT]) -> Quaternion:
@@ -72,7 +73,7 @@ def from_wxyz(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 1–8.
     """
-    components = _scalar._quaternion(q)
+    components = _scalar_core._quaternion(q)
     # Constructors accept unchecked fields. Reuse only after validation and
     # only when no conversion to built-in floats was necessary.
     if type(q) is Quaternion and all(type(value) is float for value in q):
@@ -84,14 +85,14 @@ def to_wxyz(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
 
     See Solà (2017), Eqs. 1–8.
     """
-    return _scalar._quaternion(q)
+    return _scalar_core._quaternion(q)
 
 def conjugate(q: Iterable[FloatT]) -> Quaternion:
     """Return the quaternion conjugate without normalizing.
 
     See Solà (2017), Eqs. 23–25.
     """
-    w, x, y, z = _scalar._quaternion(q)
+    w, x, y, z = _scalar_core._quaternion(q)
     return Quaternion(w, -x, -y, -z)
 
 def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
@@ -99,48 +100,48 @@ def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 9–11.
     """
-    w, x, y, z = _scalar._quaternion(lhs)
-    a, b, c, d = _scalar._quaternion(rhs)
-    return Quaternion(*_scalar._checked((w + a, x + b, y + c, z + d)))
+    w, x, y, z = _scalar_core._quaternion(lhs)
+    a, b, c, d = _scalar_core._quaternion(rhs)
+    return Quaternion(*_scalar_core._checked((w + a, x + b, y + c, z + d)))
 
 def subtract(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Subtract quaternion components and return a dataclass Quaternion."""
-    w, x, y, z = _scalar._quaternion(lhs)
-    a, b, c, d = _scalar._quaternion(rhs)
-    return Quaternion(*_scalar._checked((w - a, x - b, y - c, z - d)))
+    w, x, y, z = _scalar_core._quaternion(lhs)
+    a, b, c, d = _scalar_core._quaternion(rhs)
+    return Quaternion(*_scalar_core._checked((w - a, x - b, y - c, z - d)))
 
 def negate(q: Iterable[FloatT]) -> Quaternion:
     """Negate every component and return a dataclass Quaternion."""
-    w, x, y, z = _scalar._quaternion(q)
+    w, x, y, z = _scalar_core._quaternion(q)
     return Quaternion(-w, -x, -y, -z)
 
 def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
     """Scale every component by a finite real number."""
-    value = _scalar._real_scalar(factor, "factor")
-    w, x, y, z = _scalar._quaternion(q)
-    return Quaternion(*_scalar._checked((value * w, value * x, value * y, value * z)))
+    value = _scalar_core._real_scalar(factor, "factor")
+    w, x, y, z = _scalar_core._quaternion(q)
+    return Quaternion(*_scalar_core._checked((value * w, value * x, value * y, value * z)))
 
 def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the Hamilton product ``lhs * rhs``; ``rhs`` acts first.
 
     See Solà (2017), Eqs. 12–16.
     """
-    w, x, y, z = _scalar._quaternion(lhs)
-    a, b, c, d = _scalar._quaternion(rhs)
+    w, x, y, z = _scalar_core._quaternion(lhs)
+    a, b, c, d = _scalar_core._quaternion(rhs)
     values = (
         w * a - x * b - y * c - z * d,
         w * b + x * a + y * d - z * c,
         w * c - x * d + y * a + z * b,
         w * d + x * c - y * b + z * a,
     )
-    return Quaternion(*_scalar._checked(values))
+    return Quaternion(*_scalar_core._checked(values))
 
 def normalize(q: Iterable[FloatT]) -> Quaternion:
     """Return a unit quaternion; reject zero and non-finite inputs.
 
     See Solà (2017), Eq. 31.
     """
-    parts = _scalar._scaled(_scalar._quaternion(q))
+    parts = _scalar_core._scaled(_scalar_core._quaternion(q))
     length = hypot(*parts)
     return Quaternion(*(value / length for value in parts))
 
@@ -149,14 +150,14 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    components = _scalar._quaternion(q)
-    scale = _scalar._nonzero_scale(components)
-    parts = _scalar._divide_components(components, scale)
+    components = _scalar_core._quaternion(q)
+    scale = _scalar_core._nonzero_scale(components)
+    parts = _scalar_core._divide_components(components, scale)
     w, x, y, z = parts
     denominator = sum(value * value for value in parts)
     inv_denominator = 1.0 / denominator
     values = tuple((value * inv_denominator) / scale for value in (w, -x, -y, -z))
-    return Quaternion(*_scalar._checked(values))
+    return Quaternion(*_scalar_core._checked(values))
 
 def divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Return the right quotient ``lhs * inverse(rhs)``."""
@@ -248,31 +249,31 @@ class RotVec:
 
 def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:
     """Convert a nonzero axis and radians to a canonical unit quaternion."""
-    x, y, z, angle = _scalar._components(a, 4, "axis-angle")
-    return Quaternion(*_scalar._from_unit_axis(_scalar._axis((x, y, z)), angle))
+    x, y, z, angle = _scalar_core._components(a, 4, "axis-angle")
+    return Quaternion(*_scalar_core._from_unit_axis(_scalar_core._axis((x, y, z)), angle))
 
 def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
     """Extract canonical axis and radians from a finite nonzero quaternion."""
-    axis, angle = _scalar._axis_angle_from_q(q)
-    return AxisAngle(*axis, angle)
+    rotation = _scalar_core._axis_angle_from_q(q)
+    return AxisAngle(*rotation.axis, rotation.angle)
 
 def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
     """Convert a rotation vector in radians to a canonical unit quaternion.
 
     See Solà (2017), Eqs. 97–98.
     """
-    xyz = _scalar._vector(r)
+    xyz = _scalar_core._vector(r)
     if max(abs(v) for v in xyz) == 0.0:
         return Quaternion(1.0, 0.0, 0.0, 0.0)
     magnitude = hypot(*xyz)
-    return Quaternion(*_scalar._from_unit_axis(_scalar._axis(xyz), magnitude))
+    return Quaternion(*_scalar_core._from_unit_axis(_scalar_core._axis(xyz), magnitude))
 
 def to_rotvec(q: Iterable[FloatT]) -> RotVec:
     """Extract the canonical rotation vector in radians.
 
     See Solà (2017), Eqs. 102–104.
     """
-    return RotVec(*_scalar._rotvec_from_q(q))
+    return RotVec(*_scalar_core._rotvec_from_q(q))
 
 def exp(q: Iterable[FloatT]) -> Quaternion:
     """Return the algebraic quaternion exponential as a named value.

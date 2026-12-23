@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
 from scripts import CATALOG
+from scripts.sola import references
 
 
 class OperationKey(NamedTuple):
@@ -136,8 +137,6 @@ def main() -> None:
             continue
         matches.append(row)
     if include_references:
-        from scripts.sola import references
-
         index = references(catalog)
         for row in matches:
             row["sola"] = [

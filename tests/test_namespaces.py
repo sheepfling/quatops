@@ -9,6 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+import quatops.numpy as namespace
+import quatops.numpy.hamilton as hamilton_namespace
+import quatops.numpy.jpl as jpl_namespace
 from quatops import dataclass as legacy_dataclass
 from quatops import namedtuple as legacy_namedtuple
 from quatops import scalar as legacy_scalar
@@ -175,9 +178,6 @@ class HamiltonNamespaceTests:
         np.testing.assert_array_equal(q, old)
 
     def test_numpy_namespace_requires_convention_and_layout_modules(self) -> None:
-        import quatops.numpy as namespace
-        import quatops.numpy.hamilton as hamilton_namespace
-        import quatops.numpy.jpl as jpl_namespace
 
         for module in (namespace, hamilton_namespace, jpl_namespace):
             assert not hasattr(module, 'multiply')

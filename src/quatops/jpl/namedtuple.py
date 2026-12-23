@@ -309,8 +309,8 @@ def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:
 
 def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
     """Return canonical physical axis and principal radians."""
-    axis, angle = _s._axis_angle_from_q(q)
-    return AxisAngle(*axis, angle)
+    rotation = _s._axis_angle_from_q(q)
+    return AxisAngle(*rotation.axis, rotation.angle)
 
 
 def from_rotvec(r: Iterable[FloatT]) -> Quaternion:

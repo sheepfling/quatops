@@ -13,6 +13,11 @@ import pytest
 
 from scripts import ci
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
 
 def test_clean_checkout_then_repeat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -141,11 +146,6 @@ def test_catalog_exports_work_without_site_packages(command: str, key: str) -> N
 
 def test_alpha_python_floor() -> None:
     """The baseline is intentional even when local verification uses newer Python."""
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     with (ci.ROOT / "pyproject.toml").open("rb") as stream:
         project = tomllib.load(stream)
     assert project["project"]["requires-python"] == ">=3.9"

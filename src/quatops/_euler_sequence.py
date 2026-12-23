@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import permutations
-from typing import NamedTuple
 
 
-class _EulerSequence(NamedTuple):
+@dataclass(frozen=True)
+class _EulerSequence:
     intrinsic: bool
     first: int
     second: int
@@ -28,7 +29,10 @@ def _make_metadata() -> dict[str, _EulerSequence]:
             proper = i == k
             ell = 6 - i - j if proper else k
             epsilon = ((i - j) * (j - ell) * (ell - i)) // 2
-            metadata[sequence] = _EulerSequence(intrinsic, i, j, k, ell, epsilon, proper)
+            metadata[sequence] = _EulerSequence(
+                intrinsic=intrinsic, first=i, second=j, third=k, remaining=ell,
+                parity=epsilon, proper=proper,
+            )
     return metadata
 
 

@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from math import hypot, isfinite
 from typing import NamedTuple, Optional, SupportsFloat
 
-from . import scalar
+from . import _scalar_core, scalar
 from .typing import EulerResult, FloatT
 
 __all__ = [
@@ -65,7 +65,7 @@ class Quaternion(NamedTuple):
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:
-    components = scalar._quaternion(q)
+    components = _scalar_core._quaternion(q)
     # Constructors accept unchecked fields. Reuse only after validation and
     # only when no conversion to built-in floats was necessary.
     if type(q) is Quaternion and all(type(value) is float for value in q):
@@ -75,7 +75,7 @@ def _quaternion(q: Iterable[FloatT]) -> Quaternion:
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
     """Convert scalar-last ``(x, y, z, w)`` to a named quaternion."""
-    x, y, z, w = scalar._quaternion(q)
+    x, y, z, w = _scalar_core._quaternion(q)
     return Quaternion(w, x, y, z)
 
 
@@ -85,7 +85,7 @@ def to_xyzw(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
     This result is not a ``Quaternion``: its order does not match that type's
     named fields.
     """
-    w, x, y, z = scalar._quaternion(q)
+    w, x, y, z = _scalar_core._quaternion(q)
     return x, y, z, w
 
 
@@ -102,7 +102,7 @@ def to_wxyz(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
 
     See Solà (2017), Eqs. 1–8.
     """
-    return scalar._quaternion(q)
+    return _scalar_core._quaternion(q)
 
 
 def conjugate(q: Iterable[FloatT]) -> Quaternion:
@@ -110,7 +110,7 @@ def conjugate(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 23–25.
     """
-    w, x, y, z = scalar._quaternion(q)
+    w, x, y, z = _scalar_core._quaternion(q)
     return Quaternion(w, -x, -y, -z)
 
 
@@ -119,29 +119,29 @@ def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 9–11.
     """
-    w, x, y, z = scalar._quaternion(lhs)
-    a, b, c, d = scalar._quaternion(rhs)
-    return Quaternion(*scalar._checked((w + a, x + b, y + c, z + d)))
+    w, x, y, z = _scalar_core._quaternion(lhs)
+    a, b, c, d = _scalar_core._quaternion(rhs)
+    return Quaternion(*_scalar_core._checked((w + a, x + b, y + c, z + d)))
 
 
 def subtract(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Subtract quaternion components and return a namedtuple Quaternion."""
-    w, x, y, z = scalar._quaternion(lhs)
-    a, b, c, d = scalar._quaternion(rhs)
-    return Quaternion(*scalar._checked((w - a, x - b, y - c, z - d)))
+    w, x, y, z = _scalar_core._quaternion(lhs)
+    a, b, c, d = _scalar_core._quaternion(rhs)
+    return Quaternion(*_scalar_core._checked((w - a, x - b, y - c, z - d)))
 
 
 def negate(q: Iterable[FloatT]) -> Quaternion:
     """Negate every component and return a namedtuple Quaternion."""
-    w, x, y, z = scalar._quaternion(q)
+    w, x, y, z = _scalar_core._quaternion(q)
     return Quaternion(-w, -x, -y, -z)
 
 
 def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
     """Scale every component by a finite real number."""
-    value = scalar._real_scalar(factor, "factor")
-    w, x, y, z = scalar._quaternion(q)
-    return Quaternion(*scalar._checked((value*w, value*x, value*y, value*z)))
+    value = _scalar_core._real_scalar(factor, "factor")
+    w, x, y, z = _scalar_core._quaternion(q)
+    return Quaternion(*_scalar_core._checked((value*w, value*x, value*y, value*z)))
 
 
 def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
@@ -149,15 +149,15 @@ def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 12–16.
     """
-    w, x, y, z = scalar._quaternion(lhs)
-    a, b, c, d = scalar._quaternion(rhs)
+    w, x, y, z = _scalar_core._quaternion(lhs)
+    a, b, c, d = _scalar_core._quaternion(rhs)
     values = (
         w*a - x*b - y*c - z*d,
         w*b + x*a + y*d - z*c,
         w*c - x*d + y*a + z*b,
         w*d + x*c - y*b + z*a,
     )
-    return Quaternion(*scalar._checked(values))
+    return Quaternion(*_scalar_core._checked(values))
 
 
 def norm(q: Iterable[FloatT]) -> float:
@@ -165,7 +165,7 @@ def norm(q: Iterable[FloatT]) -> float:
 
     See Solà (2017), Eqs. 26–27.
     """
-    result = hypot(*scalar._quaternion(q))
+    result = hypot(*_scalar_core._quaternion(q))
     if not isfinite(result):
         raise OverflowError("quaternion norm is too large for a float")
     return result
@@ -176,7 +176,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eq. 31.
     """
-    parts = scalar._scaled(scalar._quaternion(q))
+    parts = _scalar_core._scaled(_scalar_core._quaternion(q))
     length = hypot(*parts)
     return Quaternion(*(value / length for value in parts))
 
@@ -186,14 +186,14 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    components = scalar._quaternion(q)
-    scale = scalar._nonzero_scale(components)
-    parts = scalar._divide_components(components, scale)
+    components = _scalar_core._quaternion(q)
+    scale = _scalar_core._nonzero_scale(components)
+    parts = _scalar_core._divide_components(components, scale)
     denominator = sum(value * value for value in parts)
     w, x, y, z = parts
     values = (w / denominator / scale, -x / denominator / scale,
               -y / denominator / scale, -z / denominator / scale)
-    return Quaternion(*scalar._checked(values))
+    return Quaternion(*_scalar_core._checked(values))
 
 
 def divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
@@ -286,14 +286,14 @@ class RotVec(NamedTuple):
 
 def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:
     """Convert a nonzero axis and radians to a canonical unit quaternion."""
-    x, y, z, angle = scalar._components(a, 4, "axis-angle")
-    return Quaternion(*scalar._from_unit_axis(scalar._axis((x, y, z)), angle))
+    x, y, z, angle = _scalar_core._components(a, 4, "axis-angle")
+    return Quaternion(*_scalar_core._from_unit_axis(_scalar_core._axis((x, y, z)), angle))
 
 
 def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
     """Extract canonical axis and radians from a finite nonzero quaternion."""
-    axis, angle = scalar._axis_angle_from_q(q)
-    return AxisAngle(*axis, angle)
+    rotation = _scalar_core._axis_angle_from_q(q)
+    return AxisAngle(*rotation.axis, rotation.angle)
 
 
 def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
@@ -301,13 +301,13 @@ def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 97–98.
     """
-    xyz = scalar._vector(r)
+    xyz = _scalar_core._vector(r)
     if max(abs(v) for v in xyz) == 0.0:
         return Quaternion(1.0, 0.0, 0.0, 0.0)
     magnitude = hypot(*xyz)
     if not isfinite(magnitude):
         raise OverflowError("rotation-vector norm is too large for a float")
-    return Quaternion(*scalar._from_unit_axis(scalar._axis(xyz), magnitude))
+    return Quaternion(*_scalar_core._from_unit_axis(_scalar_core._axis(xyz), magnitude))
 
 
 def to_rotvec(q: Iterable[FloatT]) -> RotVec:
@@ -315,7 +315,7 @@ def to_rotvec(q: Iterable[FloatT]) -> RotVec:
 
     See Solà (2017), Eqs. 102–104.
     """
-    return RotVec(*scalar._rotvec_from_q(q))
+    return RotVec(*_scalar_core._rotvec_from_q(q))
 
 
 def exp(q: Iterable[FloatT]) -> Quaternion:

@@ -92,6 +92,11 @@ markers = [
 [tool.mypy]
 warn_unused_ignores = true
 disallow_untyped_defs = true
+disallow_untyped_decorators = true
+no_implicit_reexport = true
+warn_redundant_casts = true
+check_untyped_defs = true
+extra_checks = true
 
 # Numba 0.60 and the SciPy oracle lack stubs on 3.9. numpy-quaternion
 # ships no stubs. Installed type information still takes precedence.
@@ -118,7 +123,7 @@ convention = "google"
 
 [tool.ruff.lint]
 extend-select = [
-    "UP", "F403", "RUF022", "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D207", "D209",
+    "PLC0415", "UP", "F403", "RUF022", "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D207", "D209",
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
 ]
 

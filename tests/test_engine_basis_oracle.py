@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation, Slerp
 
+from quatops import _numpy as numpy_internal
 from quatops.engines import SignedAxisMap
 from quatops.engines import numpy as engine_numpy
 from quatops.numpy.hamilton import xyzw as hamilton_xyzw
@@ -200,7 +201,6 @@ def test_large_numpy_engine_maps_compile_and_match_scalar(
     scalar_map: str,
     source_kind: str,
 ) -> None:
-    from quatops import _numpy as numpy_internal
 
     rng = np.random.default_rng(0xE61E)
     source_xyzw = Rotation.random(512, random_state=rng).as_quat()

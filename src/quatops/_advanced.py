@@ -10,18 +10,13 @@ import cmath
 import math
 import random
 from collections.abc import Iterable, Sequence
-from typing import Callable, Literal, NamedTuple, Optional, SupportsFloat, overload
+from dataclasses import dataclass
+from typing import Callable, Literal, Optional, SupportsFloat, overload
 
+from . import _scalar_core as scalar
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
+from ._scalar_core import _frame
 from .typing import EulerResult, FloatT
-
-
-def _frame(frame: str) -> Literal["body", "world"]:
-    if frame == "body":
-        return "body"
-    if frame == "world":
-        return "world"
-    raise ValueError("frame must be 'body' or 'world'")
 
 
 def _wrap_euler_outer(angle: float) -> float:
@@ -62,7 +57,10 @@ def _euler_from_components(
         raise ValueError("quaternion must be nonzero")
     w, x, y, z = (value / magnitude for value in (w, x, y, z))
 
-    intrinsic, i, j, k, ell, epsilon, proper = _euler_sequence_metadata(sequence)
+    metadata = _euler_sequence_metadata(sequence)
+    intrinsic, proper = metadata.intrinsic, metadata.proper
+    i, j, k = metadata.first, metadata.second, metadata.third
+    ell, epsilon = metadata.remaining, metadata.parity
     coefficients = (w, x, y, z)
     if proper:
         a = w
@@ -422,7 +420,8 @@ def swing_twist(q: Iterable[FloatT], axis: Iterable[FloatT]) -> tuple[scalar.Qua
     return swing, twist
 
 
-class _DominantEigenpair(NamedTuple):
+@dataclass(frozen=True)
+class _DominantEigenpair:
     eigenvalue: float
     eigenvector: tuple[float, ...]
     runner_up: float
@@ -461,7 +460,11 @@ def _jacobi_largest(matrix: Sequence[Sequence[float]]) -> _DominantEigenpair:
     order = sorted(range(size), key=lambda i: a[i][i], reverse=True)
     largest_index = order[0]
     eigenvector = tuple(vectors[i][largest_index] for i in range(size))
-    return _DominantEigenpair(a[largest_index][largest_index], eigenvector, a[order[1]][order[1]])
+    return _DominantEigenpair(
+        eigenvalue=a[largest_index][largest_index],
+        eigenvector=eigenvector,
+        runner_up=a[order[1]][order[1]],
+    )
 
 
 def _weights(values: Optional[Iterable[FloatT]], count: int) -> tuple[float, ...]:
@@ -536,7 +539,7 @@ def rotation_covariance(
     sample_weights = _weights(weights, len(samples))
     center = scalar.normalize(mean) if mean is not None else rotation_mean(samples, sample_weights)
     errors = tuple(
-        scalar.boxminus(sample, center, frame=side) for sample in samples
+        boxminus(sample, center, frame=side) for sample in samples
     )
 
     def entry(i: int, j: int) -> float:
@@ -591,8 +594,9 @@ def align_vectors(
     if matrix_scale == 0.0:
         raise ValueError("vector correspondences do not determine a unique rotation")
     scaled_k = [[value / matrix_scale for value in row] for row in k]
-    largest, eigenvector, runner_up = _jacobi_largest(scaled_k)
-    if largest - runner_up <= 1e-12 * max(1.0, abs(largest)):
+    pair = _jacobi_largest(scaled_k)
+    eigenvector = pair.eigenvector
+    if pair.eigenvalue - pair.runner_up <= 1e-12 * max(1.0, abs(pair.eigenvalue)):
         raise ValueError("vector correspondences do not determine a unique rotation")
     return scalar.canonicalize(scalar.normalize((eigenvector[3], *eigenvector[:3])))
 
@@ -757,8 +761,3 @@ def from_homogeneous_matrix(
 def so3_adjoint(q: Iterable[FloatT]) -> tuple[scalar.Vector, ...]:
     """Return the SO(3) adjoint matrix, equal to the active rotation matrix."""
     return scalar.to_rotation_matrix(q)
-
-
-# scalar re-exports the functions above. Defer this import until those
-# functions exist so either module can be imported first.
-from . import scalar

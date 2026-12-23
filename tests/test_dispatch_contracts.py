@@ -11,6 +11,10 @@ import numpy as np
 import pytest
 
 from quatops import _numpy
+from quatops import _numpy_numba_kernels as kernels
+from scripts import REGISTRY
+from scripts.behavior_contracts import cases
+from scripts.core_catalog import load_catalog
 from tests.contract_layout import native
 
 
@@ -137,9 +141,6 @@ def observe(patch: pytest.MonkeyPatch, mode: str) -> tuple[list[str], list[str]]
 
 
 def dispatch_parameters() -> Iterator[object]:
-    from scripts import REGISTRY
-    from scripts.behavior_contracts import cases
-    from scripts.core_catalog import load_catalog
 
     for case in cases(load_catalog(), load_catalog(REGISTRY)):
         if case["batch_size"]:
@@ -159,7 +160,6 @@ def compare(actual: Any, expected: Any) -> None:
 
 def isolate_failure(patch: pytest.MonkeyPatch) -> None:
     # Failures evict cached dispatchers. Keep those mutations local to this test.
-    from quatops import _numpy_numba_kernels as kernels
 
     table = dict.fromkeys(_numpy._NUMBA_ROTATION_KERNEL_NAMES, object())
     patch.setattr(kernels, "_NUMBA_ROTATION_CHECKED", True)

@@ -14,7 +14,7 @@ from numbers import Integral
 from typing import Optional, SupportsFloat
 
 from .. import _advanced
-from .. import scalar as _h
+from .. import _scalar_core as _h
 from ..typing import EulerResult, FloatT
 
 __all__ = [
@@ -61,7 +61,7 @@ so3_left_jacobian_inverse = _h.so3_left_jacobian_inverse
 so3_right_jacobian_inverse = _h.so3_right_jacobian_inverse
 align_sign = _advanced.align_sign
 make_sign_continuous = _advanced.make_sign_continuous
-_frame = _advanced._frame
+_frame = _h._frame
 _weights = _advanced._weights
 _jacobi_largest = _advanced._jacobi_largest
 
@@ -599,7 +599,7 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> _h._AxisRotation:
     if scale == 0:
         if w == 0:
             raise ValueError("zero quaternion has no rotation")
-        return _h._AxisRotation((1.0, 0.0, 0.0), 0.0)
+        return _h._AxisRotation(axis=(1.0, 0.0, 0.0), angle=0.0)
     a, b, c = x / scale, y / scale, z / scale
     length = math.hypot(a, b, c)
     axis = (_h._positive_zero(a / length), _h._positive_zero(b / length),
@@ -612,8 +612,8 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> _h._AxisRotation:
         base = max(w, scale)
         angle = 2.0 * math.atan2((scale / base) * length, w / base)
     if angle == 0:
-        return _h._AxisRotation((1.0, 0.0, 0.0), 0.0)
-    return _h._AxisRotation(axis, angle)
+        return _h._AxisRotation(axis=(1.0, 0.0, 0.0), angle=0.0)
+    return _h._AxisRotation(axis=axis, angle=angle)
 
 
 def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
@@ -628,7 +628,8 @@ def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
             m, e = math.frexp(value)
             return _h._positive_zero(math.ldexp(2.0 * (m / wm), e - we))
         return component(x), component(y), component(z)
-    axis, angle = _axis_angle_from_q((-x, -y, -z, w))
+    rotation = _axis_angle_from_q((-x, -y, -z, w))
+    axis, angle = rotation.axis, rotation.angle
     return (_h._positive_zero(axis[0] * angle), _h._positive_zero(axis[1] * angle),
             _h._positive_zero(axis[2] * angle))
 
@@ -641,8 +642,8 @@ def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:
 
 def to_axis_angle(q: Iterable[FloatT]) -> AxisAngle:
     """Return canonical physical axis and principal angle in radians."""
-    axis, angle = _axis_angle_from_q(q)
-    return (*axis, angle)
+    rotation = _axis_angle_from_q(q)
+    return (*rotation.axis, rotation.angle)
 
 
 def from_rotvec(r: Iterable[FloatT]) -> Quaternion:
@@ -1091,8 +1092,9 @@ def align_vectors(source: Iterable[Iterable[FloatT]], target: Iterable[Iterable[
     if matrix_scale == 0.0:
         raise ValueError("vector correspondences do not determine a unique rotation")
     scaled_k = [[value / matrix_scale for value in row] for row in k]
-    largest, eigenvector, runner_up = _jacobi_largest(scaled_k)
-    if largest - runner_up <= 1e-12 * max(1.0, abs(largest)):
+    pair = _jacobi_largest(scaled_k)
+    eigenvector = pair.eigenvector
+    if pair.eigenvalue - pair.runner_up <= 1e-12 * max(1.0, abs(pair.eigenvalue)):
         raise ValueError("vector correspondences do not determine a unique rotation")
     return canonicalize(normalize((-eigenvector[0], -eigenvector[1],
                                    -eigenvector[2], eigenvector[3])))

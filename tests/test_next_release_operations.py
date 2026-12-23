@@ -11,6 +11,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from quatops.numpy.hamilton import wxyz
+
 SCALAR_APIS = (
     "quatops.scalar",
     "quatops.jpl.scalar",
@@ -231,7 +233,6 @@ def test_numpy_foundational_operations_broadcast_and_preserve_layout(
 
 
 def test_numpy_rotation_matrix_batches_reject_invalid_matrices() -> None:
-    from quatops.numpy.hamilton import wxyz
 
     identity = np.eye(3)
     reflection = identity.copy()
