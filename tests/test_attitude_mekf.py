@@ -1,0 +1,130 @@
+"""Independent checks of the checkout-only local-error attitude filter."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from scipy.spatial.transform import Rotation
+
+from experiments.attitude_mekf import State, observe_attitude, observe_vector, predict
+from quatops.python.hamilton import Quaternion
+
+
+def _rotation(q: Quaternion) -> Rotation:
+    w, x, y, z = q
+    return Rotation.from_quat([x, y, z, w])
+
+
+def _initial() -> State:
+    return State(
+        attitude=(1.0, 0.0, 0.0, 0.0),
+        bias=(0.0, 0.0, 0.0),
+        covariance=np.eye(6),
+    )
+
+
+def test_prediction_uses_body_rate_and_discrete_noise_units() -> None:
+    p = np.diag([1.0, 2, 3, 4, 5, 6])
+    state = State((1, 1, 0, 0), (0.1, 0.2, 0.3), p)
+    p[:] = 0
+    assert not state.covariance.flags.writeable
+    dt = 0.25
+    result = predict(state, (0.1, 0.2, 1.3), dt=dt, gyro_std=0.2, bias_walk_std=0.3)
+    turn = Rotation.from_rotvec([0, 0, dt])
+    expected = Rotation.from_euler("x", 90, degrees=True) * turn
+    assert_allclose(
+        _rotation(result.attitude).as_matrix(), expected.as_matrix(), atol=1e-14
+    )
+    assert result.bias == state.bias
+    r = turn.as_matrix()
+    bias = np.diag([4.0, 5, 6])
+    expected_angle = r.T @ np.diag([1.0, 2, 3]) @ r + dt**2 * (
+        bias + 0.2**2 * np.eye(3)
+    )
+    assert_allclose(result.covariance[:3, :3], expected_angle, atol=1e-14)
+    assert_allclose(result.covariance[:3, 3:], -dt * bias)
+    assert_allclose(result.covariance[3:, 3:], bias + dt * 0.3**2 * np.eye(3))
+
+
+def test_one_direction_retains_heading_uncertainty() -> None:
+    result = observe_vector(_initial(), world=(0, 0, 2), body=(0, 0, 2), std=1)
+    assert_allclose(result.covariance, np.diag([0.2, 0.2, 1, 1, 1, 1]))
+
+
+def test_attitude_innovation_is_local_and_sign_invariant() -> None:
+    state = State((1, 1, 0, 0), (0, 0, 0), np.eye(6))
+    measured = (0.5, 0.5, -0.5, 0.5)
+    opposite = (-0.5, -0.5, 0.5, -0.5)
+    expected = _rotation(state.attitude) * Rotation.from_euler("z", 45, degrees=True)
+    for q in (measured, opposite):
+        result = observe_attitude(state, q, std=1)
+        assert_allclose(
+            _rotation(result.attitude).as_matrix(), expected.as_matrix(), atol=1e-14
+        )
+
+
+def test_injection_and_reset_against_numerical_derivatives() -> None:
+    # Non-diagonal blocks expose a wrong correction side or missing reset.
+    rng = np.random.default_rng(47)
+    a = rng.normal(size=(6, 6))
+    state = State((1, -0.2, 0.1, 0.3), (0, 0, 0), a @ a.T + np.eye(6))
+    base = _rotation(state.attitude)
+    world = np.array([0.2, 0.1, -1])
+    body = base.inv().apply(world) + [0.06, 0.04, 0.01]
+    result = observe_vector(state, world=world, body=body, std=0.2)
+
+    def sensor(d: np.ndarray) -> np.ndarray:
+        return (base * Rotation.from_rotvec(d)).inv().apply(world)
+
+    eps = 1e-6
+    steps = eps * np.eye(3)
+    h = np.zeros((3, 6))
+    h[:, :3] = np.column_stack([(sensor(d) - sensor(-d)) / (2 * eps) for d in steps])
+    # Information form gives an independent posterior before re-centering.
+    posterior = np.linalg.inv(np.linalg.inv(state.covariance) + h.T @ h / 0.2**2)
+    correction = posterior @ h.T @ (body - sensor(np.zeros(3))) / 0.2**2
+    turn = Rotation.from_rotvec(correction[:3])
+    assert_allclose(
+        _rotation(result.attitude).as_matrix(), (base * turn).as_matrix(), atol=1e-9
+    )
+    assert_allclose(result.bias, correction[3:], atol=1e-9)
+
+    def reset(d: np.ndarray) -> np.ndarray:
+        return (turn.inv() * Rotation.from_rotvec(correction[:3] + d)).as_rotvec()
+
+    g = np.eye(6)
+    g[:3, :3] = np.column_stack([(reset(d) - reset(-d)) / (2 * eps) for d in steps])
+    assert_allclose(result.covariance, g @ posterior @ g.T, atol=1e-8)
+
+
+def test_noisy_turns_recover_bias_and_attitude() -> None:
+    rng = np.random.default_rng(121)
+    truth = Rotation.identity()
+    bias = np.array([0.01, -0.02, 0.015])
+    state = State((1, 0.05, -0.04, 0.03), (0, 0, 0), np.diag([0.04] * 3 + [0.0025] * 3))
+    for i in range(1000):
+        rate = np.array([0.25, 0.1 * np.sin(i / 100), -0.3])
+        truth = truth * Rotation.from_rotvec(rate * 0.01)
+        gyro = rate + bias + rng.normal(scale=0.002, size=3)
+        state = predict(state, gyro, dt=0.01, gyro_std=0.002, bias_walk_std=0.0001)
+        if (i + 1) % 10 == 0:
+            for world in np.eye(3)[:2]:
+                body = truth.inv().apply(world) + rng.normal(scale=0.01, size=3)
+                state = observe_vector(state, world=world, body=body, std=0.01)
+            assert np.linalg.eigvalsh(state.covariance)[0] > 0
+    assert (truth.inv() * _rotation(state.attitude)).magnitude() < 0.008
+    assert_allclose(state.bias, bias, atol=0.002)
+
+
+def test_reject_invalid_inputs() -> None:
+    with pytest.raises(ValueError, match="semidefinite"):
+        State((1, 0, 0, 0), (0, 0, 0), -np.eye(6))
+    with pytest.raises(ValueError, match="dt"):
+        predict(_initial(), (0, 0, 0), dt=0, gyro_std=0, bias_walk_std=0)
+    with pytest.raises(ValueError, match="noise"):
+        predict(_initial(), (0, 0, 0), dt=1, gyro_std=-1, bias_walk_std=0)
+    with pytest.raises(ValueError, match="nonzero"):
+        observe_vector(_initial(), world=(0, 0, 0), body=(1, 0, 0), std=1)
+    with pytest.raises(ValueError, match="standard deviation"):
+        observe_attitude(_initial(), (1, 0, 0, 0), std=0)

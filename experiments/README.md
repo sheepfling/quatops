@@ -22,6 +22,7 @@ Install optional experiment dependencies when needed:
 
 | Command | Purpose | Requirements |
 | --- | --- | --- |
+| [`attitude-mekf`](attitude_mekf.md) | Estimate Hamilton attitude and gyro bias with a local error-state Kalman filter | NumPy |
 | `check-homogeneous` | Compare rotation prototypes with exact rational cases | NumPy |
 | `homogeneous-scalar` | Run a scalar rotation prototype example | None |
 | `homogeneous-numpy` | Run a batched NumPy rotation prototype example | NumPy |

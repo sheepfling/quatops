@@ -20,6 +20,7 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "experiments"
 COMMANDS = {
+    "attitude-mekf": ("attitude_mekf.py", ("numpy",)),
     "check-homogeneous": ("check_homogeneous.py", ("numpy",)),
     "homogeneous-scalar": ("homogeneous_scalar.py", ()),
     "homogeneous-numpy": ("homogeneous_numpy.py", ("numpy",)),
