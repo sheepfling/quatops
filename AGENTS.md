@@ -42,6 +42,10 @@ List supported names and deliberate re-exports in `__all__`. Use leading
 underscores for internal modules and private helpers. Import dependencies
 through their public APIs using conventional names such as `np` for NumPy.
 Imported dependencies do not need private aliases.
+Treat public signatures, attributes and type aliases as supported API.
+Give consumer-facing types a public import path. A type defined internally
+can be exported once and used throughout the package. Preserve public paths
+and treat incompatible annotation changes as breaking changes.
 Keep namespace imports lightweight. Run the visibility and operation catalog
 tests when changing exports.
 

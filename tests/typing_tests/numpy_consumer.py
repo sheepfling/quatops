@@ -4,13 +4,16 @@ NumPy 1.x distinguishes the declared ndarray from NDArray[Any] in Pyright.
 """
 
 
-from numpy import ndarray
+from typing import Union
+
+from numpy import bool_, float64, ndarray
 from typing_extensions import assert_type
 
 from quatops.hamilton import numpy_wxyz as hw
 from quatops.hamilton import numpy_xyzw as hx
 from quatops.jpl import numpy_wxyz as jw
 from quatops.jpl import numpy_xyzw as jx
+from quatops.typing import EulerResult
 
 q = (1.0, 0.0, 0.0, 0.0)
 assert_type(hw.rotate(q, (1.0, 0.0, 0.0)), ndarray)
@@ -48,8 +51,11 @@ assert_type(backend_hw.dot(q, q), ndarray)
 assert_type(backend_hw.norm_squared(q), ndarray)
 assert_type(backend_hw.left_divide(q, q), ndarray)
 assert_type(backend_hw.right_divide(q, q), ndarray)
-assert_type(backend_hw.rotation_distance(q, q), ndarray)
-assert_type(backend_hw.rotations_equivalent(q, q), ndarray)
+assert_type(backend_hw.norm(q), Union[ndarray, float64])
+assert_type(backend_hw.rotation_distance(q, q), Union[ndarray, float64])
+assert_type(backend_hw.to_euler_with_status(q), EulerResult)
+assert_type(backend_jx_first.to_euler_with_status((0.0, 0.0, 0.0, 1.0)), EulerResult)
+assert_type(backend_hw.rotations_equivalent(q, q), Union[ndarray, bool_])
 assert_type(backend_hw.canonicalize(q), ndarray)
 assert_type(backend_hw.from_rotation_matrix(((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))), ndarray)
 assert_type(backend_hw.from_two_vectors((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), ndarray)

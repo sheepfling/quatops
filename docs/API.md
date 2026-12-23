@@ -23,6 +23,27 @@ Dependencies use conventional imports such as `import numpy as np` and
 attribute without being part of the supported API. Import dependencies
 directly from their public modules.
 
+### Public types
+
+Function signatures, public attributes and type aliases are part of the
+compatibility contract. Use the [representation modules](#representations-and-construction)
+for `Quaternion`, `AxisAngle` and `RotVec`. Shared annotations live in
+`quatops.typing`, which works without NumPy.
+
+```python
+from quatops.python import hamilton
+from quatops.typing import EulerResult
+
+def orientation(q: hamilton.Quaternion) -> EulerResult:
+    return hamilton.to_euler_with_status(q)
+```
+
+`EulerResult` is the same record exported by the scalar backends. Its
+`angles` and `gimbal_lock` fields hold a triple and a Boolean for scalar
+operations, or NumPy angles and a Boolean mask for array operations.
+`FloatT` is the shared input type variable bounded by `typing.SupportsFloat`.
+A public import works regardless of where the class is implemented.
+
 ## Terminology
 
 The *scalar coefficient* is the real quaternion component `w`. The labels
@@ -179,6 +200,11 @@ values, strings, and values that cannot convert to a finite float are rejected.
 
 NumPy operations do not select a convention or layout at runtime and do not
 convert inputs on each call.
+
+For one quaternion, NumPy `norm` and `rotation_distance` return `numpy.float64`
+and `rotations_equivalent` returns `numpy.bool_`. A batch, even one of length
+one, returns an array. Code that requires an array in both cases can use
+`numpy.asarray(result)`.
 
 The standard NumPy modules store the four quaternion coefficients on the last
 axis: quaternions have shape `(..., 4)` and vectors have shape `(..., 3)`. The

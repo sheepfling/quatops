@@ -10,7 +10,7 @@ Complex, object, string, and other dtypes are rejected. Arithmetic uses local
 floating-point error handling, independent of numpy.seterr.
 """
 
-from typing import Any
+from typing import Any, Union
 
 import numpy as np
 
@@ -54,6 +54,7 @@ from ..._numpy import (
     _to_rotvec_samples,
     _vector_part,
 )
+from ...typing import EulerResult
 
 _SCALAR_LAST = False
 
@@ -148,7 +149,7 @@ def multiply(lhs: Any, rhs: Any) -> np.ndarray:
     return _multiply(lhs, rhs, _SCALAR_LAST, 1)
 
 
-def norm(q: Any) -> Any:
+def norm(q: Any) -> Union[np.ndarray, np.float64]:
     """Return the norm as a float64 scalar or array of leading shape.
 
     See Solà (2017), Eqs. 26–27.
@@ -437,12 +438,12 @@ def left_divide(lhs: Any, rhs: Any) -> np.ndarray:
     return _left_divide(lhs, rhs, 1, _SCALAR_LAST)
 
 
-def rotation_distance(q0: Any, q1: Any) -> np.ndarray:
+def rotation_distance(q0: Any, q1: Any) -> Union[np.ndarray, np.float64]:
     """Return shortest rotation distances in radians, with batch broadcasting."""
     return _rotation_distance(q0, q1, 1, _SCALAR_LAST)
 
 
-def rotations_equivalent(q0: Any, q1: Any, atol: Any = 1e-12) -> np.ndarray:
+def rotations_equivalent(q0: Any, q1: Any, atol: Any = 1e-12) -> Union[np.ndarray, np.bool_]:
     """Compare rotations using an angular tolerance in radians."""
     return _rotations_equivalent(q0, q1, atol, 1, _SCALAR_LAST)
 
@@ -706,7 +707,7 @@ NumPy inputs preserve batch axes; compatible leading axes broadcast."""
 
 def to_euler_with_status(q: Any, sequence: str = "xyz", *, degrees: bool = False,
                          gimbal_tolerance: float = 1e-12,
-                         component_axis: int = -1, angle_axis: int = -1) -> Any:
+                         component_axis: int = -1, angle_axis: int = -1) -> EulerResult:
     return _euler_to_angles(q, sequence, degrees=degrees,
                             gimbal_tolerance=gimbal_tolerance,
                             component_axis=component_axis, angle_axis=angle_axis,

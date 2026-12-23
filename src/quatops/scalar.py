@@ -10,9 +10,9 @@ from collections.abc import Iterable
 from math import fsum, hypot, isfinite
 from numbers import Integral, Real
 from sys import float_info
+from typing import SupportsFloat
 
-from ._euler_types import EulerResult
-from ._typing import FloatLike, FloatT
+from .typing import EulerResult, FloatT
 
 Quaternion = tuple[float, float, float, float]
 Vector = tuple[float, float, float]
@@ -54,7 +54,7 @@ def _components(
         # Built-in floats need no conversion; keep their tuple as the result.
         result = items  # type: ignore[assignment]
     else:
-        if not all(isinstance(value, (Real, FloatLike)) for value in items):
+        if not all(isinstance(value, (Real, SupportsFloat)) for value in items):
             raise ValueError(f"{name} must contain finite real numbers")
         try:
             result = tuple(float(value) for value in items)
@@ -73,10 +73,10 @@ def _vector(v: Iterable[FloatT]) -> Vector:
     return _components(v, 3, "vector")  # type: ignore[return-value]
 
 
-def _real_scalar(value: FloatLike, name: str) -> float:
+def _real_scalar(value: SupportsFloat, name: str) -> float:
     if type(value) is float:
         result = value
-    elif isinstance(value, (Real, FloatLike)):
+    elif isinstance(value, (Real, SupportsFloat)):
         try:
             result = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
@@ -211,7 +211,7 @@ def tan(q: Iterable[FloatT]) -> Quaternion:
     return divide(sin(q), cos(q))
 
 
-def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
+def power(q: Iterable[FloatT], exponent: SupportsFloat) -> Quaternion:
     """Raise a quaternion to an integer or real power on the principal branch.
 
     Integer exponents use exponentiation by squaring. Other real exponents use
@@ -221,7 +221,7 @@ def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
 
     See Solà (2017), Eqs. 52–53.
     """
-    if not isinstance(exponent, FloatLike):
+    if not isinstance(exponent, SupportsFloat):
         raise ValueError("exponent must be a finite real number")  # noqa: TRY004
     base = _quaternion(q)
     if isinstance(exponent, Integral):
@@ -257,7 +257,7 @@ def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
     return exp(scale(log(base), value))
 
 
-def pow_real(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
+def pow_real(q: Iterable[FloatT], exponent: SupportsFloat) -> Quaternion:
     """Alias for the principal real power of a quaternion.
 
     See Solà (2017), Eqs. 52–53.
@@ -270,7 +270,7 @@ def sqrt(q: Iterable[FloatT]) -> Quaternion:
     return pow_real(q, 0.5)
 
 
-def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
+def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
           shortest: bool = True) -> Quaternion:
     """Spherically interpolate unit rotations; allow extrapolation outside [0, 1].
 
@@ -378,7 +378,7 @@ def so3_right_jacobian_inverse(r: Iterable[FloatT]) -> tuple[tuple[float, ...], 
     return _so3_jacobian(r, -1, True)
 
 
-def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt: FloatLike,
+def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt: SupportsFloat,
                                frame: str = "body") -> Quaternion:
     """Integrate constant angular velocity exactly over ``dt``.
 
@@ -463,7 +463,7 @@ def negate(q: Iterable[FloatT]) -> Quaternion:
     return tuple(-value for value in _quaternion(q))  # type: ignore[return-value]
 
 
-def scale(q: Iterable[FloatT], factor: FloatLike) -> Quaternion:
+def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
     """Multiply every quaternion component by one finite real factor."""
     if type(factor) is float:
         value = factor
@@ -599,7 +599,7 @@ def rotation_distance(q0: Iterable[FloatT], q1: Iterable[FloatT]) -> float:
 
 
 def rotations_equivalent(q0: Iterable[FloatT], q1: Iterable[FloatT],
-                         atol: FloatLike = 1e-12) -> bool:
+                         atol: SupportsFloat = 1e-12) -> bool:
     """Return whether two rotations differ by at most ``atol`` radians."""
     tolerance = _real_scalar(atol, "atol")
     if tolerance < 0.0:
@@ -662,7 +662,7 @@ def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
 
 
 def from_rotation_matrix(
-    matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8
+    matrix: Iterable[Iterable[FloatT]], atol: SupportsFloat = 1e-8
 ) -> Quaternion:
     """Convert a proper active 3x3 rotation matrix to a canonical unit q.
 
@@ -863,7 +863,7 @@ def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
     scale = max(abs(x), abs(y), abs(z))
     if w > 0.0 and scale < w * 1e-8:
         w_mantissa, w_exponent = math.frexp(w)
-        def component(value: FloatLike) -> float:
+        def component(value: SupportsFloat) -> float:
             if value == 0.0:
                 return 0.0
             mantissa, exponent = math.frexp(value)

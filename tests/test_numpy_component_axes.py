@@ -6,9 +6,12 @@ import importlib
 import inspect
 import math
 from types import ModuleType
+from typing import get_args, get_type_hints
 
 import numpy as np
 import pytest
+
+from quatops.typing import EulerResult
 
 BACKENDS = (
     ("hamilton", "wxyz"),
@@ -304,3 +307,23 @@ def test_square_component_first_input_uses_axis_zero(
     assert actual.shape == (4, 4)
     np.testing.assert_array_equal(actual, expected)
     assert not np.array_equal(actual, trailing.normalize(square))
+
+
+@pytest.mark.parametrize(("convention", "order"), BACKENDS)
+@pytest.mark.parametrize("leading", [False, True])
+def test_single_and_batch_return_types(convention: str, order: str, leading: bool) -> None:
+    api = _module(convention, order, leading)
+    single = _physical_coefficients(np.array([1., 0., 0., 0.]), convention, order)
+    batch = single[:, None] if leading else single[None, :]
+    for operation, count, scalar in (
+        (api.norm, 1, np.float64),
+        (api.rotation_distance, 2, np.float64),
+        (api.rotations_equivalent, 2, np.bool_),
+    ):
+        assert set(get_args(get_type_hints(operation)["return"])) == {scalar, np.ndarray}
+        assert isinstance(operation(*([single] * count)), scalar)
+        reduced = operation(*([batch] * count))
+        assert isinstance(reduced, np.ndarray) and reduced.shape == (1,)
+    assert get_type_hints(api.to_euler_with_status)["return"] is EulerResult
+    for q in (single, batch):
+        assert isinstance(api.to_euler_with_status(q), EulerResult)

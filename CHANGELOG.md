@@ -9,6 +9,13 @@ and [verification guide](docs/contributing/VERIFICATION.md) for local checks.
 Extreme component ratios and cancellation can still lose precision.
 Game integrations and experimental converters remain outside the alpha.
 
+- **Static typing compatibility**. NumPy `rotation_distance` and
+  `rotations_equivalent` previously promised arrays for single inputs.
+  Their corrected return types include NumPy scalars. This can break
+  type checks for callers assuming an array. Runtime results are unchanged.
+  `norm` and `to_euler_with_status` now declare their return types.
+- Exposes `EulerResult` and `FloatT` in `quatops.typing` and keeps public
+  annotations resolvable on Python 3.9.
 - Declares supported names and intentional re-exports in `__all__`.
   Quaternion operations and their public import paths are unchanged.
 - Links scalar and NumPy docstrings to Solà. Use `--references` with

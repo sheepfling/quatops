@@ -30,7 +30,7 @@ class EngineEulerCase(BaseModel):
     quaternion_atol: float
     matrix_atol: float
     # Pydantic evaluates this annotation on Python 3.9, so keep typing syntax.
-    upstream_quaternion_tolerance: Optional[float]  # noqa: UP045
+    upstream_quaternion_tolerance: Optional[float]
     source_urls: tuple[str, ...]
 
 

@@ -8,10 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from math import hypot, isfinite
-from typing import NamedTuple
+from typing import NamedTuple, Optional, SupportsFloat
 
-from .._euler_types import EulerResult
-from .._typing import FloatLike, FloatT
+from ..typing import EulerResult, FloatT
 from . import scalar as _s
 
 
@@ -143,7 +142,7 @@ def negate(q: Iterable[FloatT]) -> Quaternion:
     return Quaternion(-x, -y, -z, -w)
 
 
-def scale(q: Iterable[FloatT], factor: FloatLike) -> Quaternion:
+def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
     """Scale every JPL component by a finite real number."""
     value = _s._real_scalar(factor, "factor")
     x, y, z, w = _s._quaternion(q)
@@ -227,7 +226,7 @@ def tanh(q: Iterable[FloatT]) -> Quaternion:
     return Quaternion(*_s.tanh(q))
 
 
-def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
+def power(q: Iterable[FloatT], exponent: SupportsFloat) -> Quaternion:
     """Raise a JPL quaternion to an integer or principal real power.
 
     See Solà (2017), Eqs. 52–53.
@@ -235,7 +234,7 @@ def power(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
     return Quaternion(*_s.power(q, exponent))
 
 
-def pow_real(q: Iterable[FloatT], exponent: FloatLike) -> Quaternion:
+def pow_real(q: Iterable[FloatT], exponent: SupportsFloat) -> Quaternion:
     """Raise a JPL quaternion to a principal real power.
 
     See Solà (2017), Eqs. 52–53.
@@ -248,7 +247,7 @@ def sqrt(q: Iterable[FloatT]) -> Quaternion:
     return Quaternion(*_s.sqrt(q))
 
 
-def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
+def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
           shortest: bool = True) -> Quaternion:
     """Interpolate JPL attitudes by shortest-path spherical interpolation.
 
@@ -264,7 +263,7 @@ so3_left_jacobian_inverse = _s.so3_left_jacobian_inverse
 so3_right_jacobian_inverse = _s.so3_right_jacobian_inverse
 
 
-def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt: FloatLike,
+def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt: SupportsFloat,
                                frame: str = "body") -> Quaternion:
     """Integrate JPL attitude using the specified angular-velocity frame.
 
@@ -371,7 +370,7 @@ def canonicalize(q: Iterable[FloatT]) -> Quaternion:
     return Quaternion(*_s.canonicalize(q))
 
 
-def from_rotation_matrix(matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8) -> Quaternion:
+def from_rotation_matrix(matrix: Iterable[Iterable[FloatT]], atol: SupportsFloat = 1e-8) -> Quaternion:
     """Convert a proper active 3x3 rotation matrix to a canonical unit q.
 
     Orthogonality and determinant +1 are checked within the absolute tolerance.
@@ -502,14 +501,14 @@ def boxminus(q: Iterable[FloatT], reference: Iterable[FloatT],
     return RotVec(*_s.boxminus(q, reference, frame))
 
 
-def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: FloatLike,
+def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
           shortest: bool = True) -> Quaternion:
     """Interpolate rotations by normalized linear blending."""
     return Quaternion(*_s.nlerp(q0, q1, t, shortest))
 
 
 def squad(q0: Iterable[FloatT], q1: Iterable[FloatT], a: Iterable[FloatT],
-          b: Iterable[FloatT], t: FloatLike) -> Quaternion:
+          b: Iterable[FloatT], t: SupportsFloat) -> Quaternion:
     """Evaluate spherical quadrangle interpolation."""
     return Quaternion(*_s.squad(q0, q1, a, b, t))
 
@@ -531,7 +530,7 @@ def from_euler(angles: Iterable[FloatT], sequence: str = "xyz", *,
 
 
 def to_euler(q: Iterable[FloatT], sequence: str = "xyz",
-             gimbal_tolerance: FloatLike = 1e-12, *,
+             gimbal_tolerance: SupportsFloat = 1e-12, *,
              degrees: bool = False) -> RotVec:
     """Extract principal angles in the requested Euler sequence."""
     return RotVec(*_s.to_euler(q, sequence, degrees=degrees,
@@ -540,7 +539,7 @@ def to_euler(q: Iterable[FloatT], sequence: str = "xyz",
 
 def to_euler_with_status(q: Iterable[FloatT], sequence: str = "xyz", *,
                          degrees: bool = False,
-                         gimbal_tolerance: FloatLike = 1e-12) -> EulerResult:
+                         gimbal_tolerance: SupportsFloat = 1e-12) -> EulerResult:
     result = _s.to_euler_with_status(q, sequence, degrees=degrees,
                                     gimbal_tolerance=gimbal_tolerance)
     return EulerResult(RotVec(*result.angles), result.gimbal_lock)
@@ -563,8 +562,8 @@ def swing_twist(q: Iterable[FloatT], axis: Iterable[FloatT]) -> tuple[Quaternion
 
 
 def rotation_mean(quaternions: Iterable[Iterable[FloatT]],
-                  weights: Iterable[FloatT] | None = None, method: str = "markley",
-                  tolerance: FloatLike = 1e-12, max_iterations: int = 100) -> Quaternion:
+                  weights: Optional[Iterable[FloatT]] = None, method: str = "markley",
+                  tolerance: SupportsFloat = 1e-12, max_iterations: int = 100) -> Quaternion:
     """Compute a weighted Markley or intrinsic rotation mean."""
     return Quaternion(*_s.rotation_mean(quaternions, weights, method, tolerance, max_iterations))
 
@@ -573,17 +572,17 @@ rotation_covariance = _s.rotation_covariance
 
 
 def align_vectors(source: Iterable[Iterable[FloatT]], target: Iterable[Iterable[FloatT]],
-                  weights: Iterable[FloatT] | None = None) -> Quaternion:
+                  weights: Optional[Iterable[FloatT]] = None) -> Quaternion:
     """Solve weighted attitude alignment from vector correspondences."""
     return Quaternion(*_s.align_vectors(source, target, weights))
 
 
-def random_quaternion(rng: object | None = None) -> Quaternion:
+def random_quaternion(rng: Optional[object] = None) -> Quaternion:
     """Draw a uniform unit quaternion from S3."""
     return Quaternion(*_s.random_quaternion(rng))
 
 
-def random_rotation(rng: object | None = None) -> Quaternion:
+def random_rotation(rng: Optional[object] = None) -> Quaternion:
     """Draw a uniform random SO(3) attitude."""
     return Quaternion(*_s.random_rotation(rng))
 
@@ -592,7 +591,7 @@ to_homogeneous_matrix = _s.to_homogeneous_matrix
 
 
 def from_homogeneous_matrix(
-    matrix: Iterable[Iterable[FloatT]], atol: FloatLike = 1e-8
+    matrix: Iterable[Iterable[FloatT]], atol: SupportsFloat = 1e-8
 ) -> Quaternion:
     """Validate a rigid 4x4 matrix and return its rotation."""
     return Quaternion(*_s.from_homogeneous_matrix(matrix, atol))

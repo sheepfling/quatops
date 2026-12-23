@@ -12,13 +12,13 @@ from typing import Any, Callable
 import numpy as np
 
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
-from ._euler_types import EulerResult
 from ._numpy_numba_kernels import (
     _NUMBA_ROTATION_KERNEL_NAMES,  # noqa: F401 - preserved internal test/experiment hook
     _NUMBA_ROTATION_KERNELS,
     _numba_rotation_kernel,
 )
 from ._numpy_support import _components, _result, _scaled, _warn_numba_failure
+from .typing import EulerResult
 
 
 def _factor(value: Any, name: str = "factor") -> float:

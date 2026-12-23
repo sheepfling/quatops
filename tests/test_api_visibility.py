@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import importlib
+import inspect
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, TypeVar, get_args, get_origin, get_type_hints
 
 import pytest
 
@@ -79,3 +81,51 @@ from quatops import scalar
 assert impl.from_euler is scalar.from_euler
 """
     subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_public_annotation_types_are_importable() -> None:
+    """Check resolved identities, including types re-exported from private modules."""
+    exports: dict[str, Any] = {}
+    for name in MODULES:
+        if any(part.startswith("_") for part in name.split(".")):
+            continue
+        module = __import__(name, fromlist=["*"])
+        for key in module.__all__:
+            exports[f"{name}.{key}"] = getattr(module, key)
+    public_ids = {id(value) for value in exports.values()}
+
+    def check_type(hint: Any, where: str) -> None:
+        origin = get_origin(hint) or hint
+        if getattr(origin, "__module__", "").startswith("quatops."):
+            assert id(origin) in public_ids, f"{where} requires a public path for {origin}"
+        if isinstance(hint, TypeVar):
+            check_type(hint.__bound__, where)
+            for item in hint.__constraints__:
+                check_type(item, where)
+        for arg in get_args(hint):
+            check_type(arg, where)
+
+    def check_hints(obj: Any, where: str) -> None:
+        hints = get_type_hints(obj)
+        if inspect.isfunction(obj) and where in exports:
+            expected = set(inspect.signature(obj).parameters) | {"return"}
+            assert expected <= hints.keys(), (where, expected - hints.keys())
+        for key, hint in hints.items():
+            if not inspect.isclass(obj) or not key.startswith("_"):
+                check_type(hint, f"{where}.{key}")
+
+    for path, value in exports.items():
+        if inspect.isfunction(value) or inspect.isclass(value):
+            check_hints(value, path)
+        else:
+            check_type(value, path)  # Includes public type aliases.
+        if inspect.isclass(value):
+            for name, member in vars(value).items():
+                if name.startswith("_") and name not in ("__init__", "__new__"):
+                    continue
+                if isinstance(member, property):
+                    member = member.fget
+                elif isinstance(member, (classmethod, staticmethod)):
+                    member = member.__func__
+                if inspect.isfunction(member):
+                    check_hints(member, f"{path}.{name}")
