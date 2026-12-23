@@ -16,7 +16,7 @@ from types import ModuleType
 import pytest
 
 from scripts import ROOT, SOLA_EQUATIONS, sola
-from scripts.core_catalog import load_catalog, matrix, rows, write_csv
+from scripts.core_catalog import find_operations, load_catalog, matrix, rows, write_csv
 from tests.oracle_support import BACKENDS
 
 
@@ -125,12 +125,18 @@ def test_catalog_matches_guide_and_oracle_sources() -> None:
     catalog = load_catalog()
     assert set(catalog) == {"schema_version", "operations", "backends"}
     documented = {}
+    shortcuts = set()
+    category = ""
     for line in (ROOT / "docs/operations.md").read_text(encoding="utf-8").splitlines():
         if line.startswith("## "):
             category = line[3:]
         if line.startswith("| "):
             _, task, names, rule, _ = line.split("|")
             for name in re.findall(r"`(\w+)`", names):
+                if category == "Common tasks":
+                    assert find_operations(catalog, task.strip(), {})[0]["operation"] == name
+                    shortcuts.add(name)
+                    continue
                 assert name not in documented
                 documented[name] = {
                     "category": category,
@@ -140,9 +146,15 @@ def test_catalog_matches_guide_and_oracle_sources() -> None:
                     if "JPL only" in task
                     else ["Hamilton", "JPL"],
                 }
+    assert shortcuts and shortcuts <= documented.keys()
     assert set(documented) == set(catalog["operations"])
     for name, op in catalog["operations"].items():
-        assert set(op) == set(documented[name]) | {"expected_test", "method", "limit"}
+        assert set(op) - {"search_terms"} == set(documented[name]) | {"expected_test", "method", "limit"}
+        if "search_terms" in op:
+            terms = op["search_terms"]
+            assert isinstance(terms, list) and terms
+            assert all(isinstance(term, str) and term.strip() for term in terms)
+            assert len(set(terms)) == len(terms)
         assert documented[name].items() <= op.items(), name
         assert isinstance(op["method"], str) and op["method"].strip()
         assert isinstance(op["limit"], str)
@@ -272,6 +284,55 @@ def test_find_canonical_operations(
         assert row["path"] == "canonical"
         assert row["expected_test"] and "limit" in row and "status" not in row
         assert callable(getattr(importlib.import_module(module), row["operation"]))
+
+
+def test_search_compound_names_and_filters() -> None:
+    catalog = load_catalog()
+    for name in catalog["operations"]:
+        if "_" in name:
+            matches = find_operations(catalog, name.replace("_", " "), {})
+            assert {row["operation"] for row in matches} == {name}
+    assert not find_operations(catalog, "from Hamilton", {"convention": "hamilton"})
+    assert not find_operations(catalog, "Hamilton to JPL", {"convention": "hamilton"})
+
+
+@pytest.mark.parametrize(
+    "phrase, expected",
+    [
+        ("rotate a vector", {"rotate"}),
+        ("rotate vector", {"rotate"}),
+        ("compose rotations", {"multiply"}),
+        ("quaternion multiplication", {"multiply"}),
+        ("AXIS-angle", {"from_axis_angle", "to_axis_angle"}),
+        ("rotation matrix", {"from_rotation_matrix", "to_rotation_matrix"}),
+        ("quaternion to matrix", {"to_rotation_matrix"}),
+        ("angular velocity", {"integrate_angular_velocity", "integrate_angular_velocity_samples"}),
+        ("integrate gyro", {"integrate_angular_velocity", "integrate_angular_velocity_samples"}),
+        ("yaw  pitch roll", {"from_euler", "to_euler"}),
+        ("Hamilton to JPL", {"from_hamilton"}),
+        ("JPL to Hamilton", {"to_hamilton"}),
+    ],
+)
+def test_task_search_prioritizes_direct_matches(phrase: str, expected: set[str]) -> None:
+    matches = find_operations(load_catalog(), phrase, {})
+    assert {row["operation"] for row in matches[:len(expected)]} == expected
+    assert all("search_terms" not in row for row in matches)
+
+
+def test_cli_recommends_hamilton_without_losing_alternatives() -> None:
+    output = subprocess.check_output(
+        [sys.executable, "-S", "-m", "scripts.core_catalog", "--find", "compose rotations"],
+        cwd=ROOT,
+        text=True,
+    )
+    matches = json.loads(output)
+    modules = [row["module"] for row in matches]
+    assert modules[:2] == ["quatops.python.hamilton", "quatops.numpy.hamilton.wxyz"]
+    assert modules.index("quatops.python.jpl") > modules.index("quatops.types.hamilton_namedtuple")
+    assert set(modules) == {
+        name for name, backend in load_catalog()["backends"].items()
+        if backend["path"] == "canonical"
+    }
 
 
 @pytest.mark.parametrize("name", [row.name for row in BACKENDS])

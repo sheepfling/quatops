@@ -8,15 +8,20 @@
 If the project uses QuatOps, put this instruction in its AGENTS.md or coding assistant context.
 
 ```markdown
-Reuse QuatOps for quaternion math. Prefer Hamilton with wxyz storage for new
-code. For existing data, check the producer's Hamilton or JPL product,
-coefficient order, array axis and transform direction.
-Ask when these are ambiguous. Choose an explicit backend and test the action
-on a known vector. See https://github.com/sheepfling/quatops and run
-`python -m pydoc quatops` in the project environment.
+Before writing quaternion math, look up and reuse a tested QuatOps operation.
+Start at https://github.com/sheepfling/quatops/blob/main/docs/operations.md
+or run `python -m pydoc quatops` in the project environment.
+For new code use `quatops.python.hamilton` for tuples and
+`quatops.numpy.hamilton.wxyz` for batches. For existing data, verify the
+product, coefficient order, component axis and transform direction with the
+producer. Ask if unclear. Check the action on a known vector.
 ```
 
 ## Find an operation
+
+In a QuatOps checkout, run `python3 -m scripts.core_catalog --find "compose rotations" --convention Hamilton --representation tuple`.
+Import the returned `module` and call its `operation`. Check `limit` and
+`expected_test`. For an installed dependency, use the task index and pydoc.
 
 - [Task index](https://github.com/sheepfling/quatops/blob/main/docs/operations.md) covers products, rotation vectors, matrices, Euler angles, SLERP, Jacobians, angular velocity and attitude statistics.
 - [Machine-readable catalog](https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json) lists backends, supported conventions, rules, limits and designated tests. Select a canonical backend whose convention the operation supports.

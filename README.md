@@ -64,12 +64,13 @@ Start with the [task index](https://github.com/sheepfling/quatops/blob/main/docs
 with standard Python. These queries work before installation.
 
 ```sh
-python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find "rotate a vector" --convention Hamilton --representation tuple
 python3 -m scripts.core_catalog --find interpolate --convention Hamilton --representation numpy --order wxyz --axis last
 ```
 
-An exact function name takes priority over a text search. Each JSON result
-gives the canonical module to import, function name, layout, rule,
+Try a task such as `compose rotations` or an exact name such as `multiply`.
+Spaces, hyphens and underscores are interchangeable. Exact names take priority.
+Each JSON result gives the canonical module to import, function name, layout, rule,
 known limit and designated test. An empty list means no catalog match.
 For example, the first query gives `quatops.python.hamilton` and `rotate`.
 

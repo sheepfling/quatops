@@ -45,7 +45,7 @@ def matrix(catalog: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
                     "operation": name,
                     "module": module,
                     **backend,
-                    **{k: v for k, v in operation.items() if k != "conventions"},
+                    **{k: v for k, v in operation.items() if k not in ("conventions", "search_terms")},
                 }
 
 
@@ -87,6 +87,51 @@ def write_report(report: Mapping[str, Any], output: Path) -> None:
             write_csv(stream, report[name])
 
 
+def _normalize(text: str) -> str:
+    return " ".join(text.casefold().replace("_", " ").replace("-", " ").split())
+
+
+def find_operations(
+    catalog: Mapping[str, Any], query: str, filters: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """Prefer exact names, then task phrases and name fragments, then descriptions."""
+    term = _normalize(query)
+    operations = catalog["operations"]
+    exact = term.replace(" ", "_")
+    # Choose operations before filtering. An incompatible exact name must
+    # never fall through to another operation in the requested convention.
+    preferred: set[str] = set()
+    related: set[str] = set()
+    if exact in operations:
+        preferred.add(exact)
+    else:
+        for name, operation in operations.items():
+            if term in _normalize(name) or any(
+                term == _normalize(phrase) for phrase in operation.get("search_terms", ())
+            ):
+                preferred.add(name)
+            elif any(term in _normalize(operation[k]) for k in ("task", "rule", "category")):
+                related.add(name)
+
+    matches = [
+        row
+        for row in matrix(catalog)
+        if row["path"] == "canonical"
+        and (row["operation"] in preferred or row["operation"] in related)
+        and all(row[k].lower() == value for k, value in filters.items())
+    ]
+    # Keep catalog order for ties and leave the evidence exports unchanged.
+    representation_order = {"tuple": 0, "numpy": 1, "dataclass": 2, "namedtuple": 3}
+    matches.sort(key=lambda row: (
+        row["operation"] in related,
+        row["convention"] != "Hamilton",
+        representation_order[row["representation"]],
+        row["axis"] == "first",
+        row["order"] != ("wxyz" if row["convention"] == "Hamilton" else "xyzw"),
+    ))
+    return matches
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -95,7 +140,8 @@ def main() -> None:
     parser.add_argument(
         "--find",
         metavar="TEXT",
-        help="Look up an exact name or search names, tasks, categories and rules.",
+        help='Search names or tasks such as "rotate a vector". '
+        "Spaces, hyphens and underscores are interchangeable.",
     )
     parser.add_argument(
         "--references", action="store_true",
@@ -116,26 +162,9 @@ def main() -> None:
         write_csv(sys.stdout, list(matrix(catalog)))
         return
 
-    term = (query or "").strip().casefold()
-    if query is not None and not term:
+    if query is not None and not _normalize(query):
         parser.error("--find needs a function name or task")
-    # An exact name must never fall through to a different operation when
-    # the requested convention or layout cannot provide it.
-    exact = term in catalog["operations"]
-    matches = []
-    for row in matrix(catalog):
-        if row["path"] != "canonical" or any(
-            row[k].lower() != v for k, v in filters.items()
-        ):
-            continue
-        if exact:
-            if row["operation"] != term:
-                continue
-        elif not any(
-            term in row[k].casefold() for k in ("operation", "task", "rule", "category")
-        ):
-            continue
-        matches.append(row)
+    matches = find_operations(catalog, query or "", filters)
     if include_references:
         index = references(catalog)
         for row in matches:

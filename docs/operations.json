@@ -296,6 +296,7 @@
       ]
     },
     "boxminus": {
+      "search_terms": ["relative rotation", "attitude error"],
       "category": "Attitude comparison, interpolation and rates",
       "task": "Apply or recover a local change",
       "rule": "Updated attitude or tangent rotation vector",
@@ -440,6 +441,7 @@
       ]
     },
     "from_euler": {
+      "search_terms": ["yaw pitch roll", "euler to quaternion"],
       "category": "Storage and rotation conversions",
       "task": "Convert Euler angles",
       "rule": "Angle triple with optional gimbal-lock flag",
@@ -452,6 +454,7 @@
       ]
     },
     "from_hamilton": {
+      "search_terms": ["Hamilton to JPL", "convert Hamilton to JPL"],
       "category": "Storage and rotation conversions",
       "task": "Convert convention (JPL only)",
       "rule": "Hamilton side always uses scalar first",
@@ -487,6 +490,7 @@
       ]
     },
     "from_rotation_matrix": {
+      "search_terms": ["matrix to quaternion", "convert a rotation matrix"],
       "category": "Storage and rotation conversions",
       "task": "Convert rotation matrices",
       "rule": "Proper 3×3 rotation",
@@ -535,6 +539,7 @@
       ]
     },
     "from_wxyz": {
+      "search_terms": ["scalar first", "change order"],
       "category": "Storage and rotation conversions",
       "task": "Change coefficient order",
       "rule": "Preserve the convention",
@@ -547,6 +552,7 @@
       ]
     },
     "from_xyzw": {
+      "search_terms": ["scalar last", "change order"],
       "category": "Storage and rotation conversions",
       "task": "Change coefficient order",
       "rule": "Preserve the convention",
@@ -559,6 +565,7 @@
       ]
     },
     "integrate_angular_velocity": {
+      "search_terms": ["integrate gyro", "integrate gyroscope", "integrate angular rates"],
       "category": "Attitude comparison, interpolation and rates",
       "task": "Integrate rates",
       "rule": "Final unit attitude for constant or sampled rates",
@@ -571,6 +578,7 @@
       ]
     },
     "integrate_angular_velocity_samples": {
+      "search_terms": ["integrate gyro", "integrate gyroscope", "integrate gyro samples", "integrate gyroscope samples"],
       "category": "Attitude comparison, interpolation and rates",
       "task": "Integrate rates",
       "rule": "Final unit attitude for constant or sampled rates",
@@ -583,6 +591,7 @@
       ]
     },
     "inverse": {
+      "search_terms": ["inverse rotation", "reverse rotation", "invert rotation", "reverse a rotation"],
       "category": "Algebra",
       "task": "Reverse or invert",
       "rule": "Only the inverse divides by squared norm",
@@ -667,6 +676,7 @@
       ]
     },
     "multiply": {
+      "search_terms": ["compose", "compose rotations", "compose quaternions", "quaternion multiplication", "quaternion product"],
       "category": "Algebra",
       "task": "Multiply",
       "rule": "Ordered product or difference of opposite products",
@@ -823,6 +833,7 @@
       ]
     },
     "rotate": {
+      "search_terms": ["rotate vector", "rotate a vector", "rotate vectors", "apply rotation"],
       "category": "Storage and rotation conversions",
       "task": "Apply a rotation",
       "rule": "Active rotation of a three-vector",
@@ -847,6 +858,7 @@
       ]
     },
     "rotation_distance": {
+      "search_terms": ["angle between rotations", "angular distance", "compare orientations"],
       "category": "Attitude comparison, interpolation and rates",
       "task": "Compare attitudes",
       "rule": "Shortest angle in radians or tolerance test",
@@ -943,6 +955,7 @@
       ]
     },
     "slerp": {
+      "search_terms": ["spherical interpolation", "spherical linear interpolation", "interpolate rotations"],
       "category": "Attitude comparison, interpolation and rates",
       "task": "Interpolate",
       "rule": "Spherical, normalized linear or controlled spherical blend",
@@ -1099,6 +1112,7 @@
       ]
     },
     "to_euler": {
+      "search_terms": ["yaw pitch roll", "quaternion to euler"],
       "category": "Storage and rotation conversions",
       "task": "Convert Euler angles",
       "rule": "Angle triple with optional gimbal-lock flag",
@@ -1123,6 +1137,7 @@
       ]
     },
     "to_hamilton": {
+      "search_terms": ["JPL to Hamilton", "convert JPL to Hamilton"],
       "category": "Storage and rotation conversions",
       "task": "Convert convention (JPL only)",
       "rule": "Hamilton side always uses scalar first",
@@ -1182,6 +1197,7 @@
       ]
     },
     "to_rotation_matrix": {
+      "search_terms": ["quaternion to matrix", "quaternion to rotation matrix"],
       "category": "Storage and rotation conversions",
       "task": "Convert rotation matrices",
       "rule": "Proper 3×3 rotation",
@@ -1218,6 +1234,7 @@
       ]
     },
     "to_wxyz": {
+      "search_terms": ["scalar first", "change order"],
       "category": "Storage and rotation conversions",
       "task": "Change coefficient order",
       "rule": "Preserve the convention",
@@ -1230,6 +1247,7 @@
       ]
     },
     "to_xyzw": {
+      "search_terms": ["scalar last", "change order"],
       "category": "Storage and rotation conversions",
       "task": "Change coefficient order",
       "rule": "Preserve the convention",
