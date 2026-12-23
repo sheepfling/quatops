@@ -47,14 +47,17 @@ class Quaternion(NamedTuple):
     w: float
 
     def __eq__(self, other: object) -> bool:
+        """Compare coefficients only within the same record type."""
         if type(other) is not type(self):
             return False
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: object) -> bool:
+        """Treat different record types as unequal."""
         return not self.__eq__(other)
 
     def __hash__(self) -> int:
+        """Hash the coefficient tuple in storage order."""
         return tuple.__hash__(self)
 
 

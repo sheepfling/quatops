@@ -61,3 +61,9 @@ assert_type(types_hamilton_dataclass.from_wxyz(q), types_hamilton_dataclass.Quat
 assert_type(types_hamilton_dataclass.scale(q, real_value), types_hamilton_dataclass.Quaternion)
 assert_type(types_jpl_dataclass.multiply(q, q), types_jpl_dataclass.Quaternion)
 assert_type(types_jpl_dataclass.scale(q, real_value), types_jpl_dataclass.Quaternion)
+
+# The optional translation can have an independent real component type.
+assert_type(python_hamilton.to_homogeneous_matrix(q), tuple[tuple[float, ...], ...])
+assert_type(python_jpl.to_homogeneous_matrix(q, (1, 2, 3)), tuple[tuple[float, ...], ...])
+assert_type(python_hamilton.to_rotation_matrix(q)[0], tuple[float, float, float])
+assert_type(python_jpl.to_rotation_matrix(q)[0], tuple[float, float, float])

@@ -9,6 +9,10 @@ and [verification guide](docs/contributing/VERIFICATION.md) for local checks.
 Extreme component ratios and cancellation can still lose precision.
 Game integrations and experimental converters remain outside the alpha.
 
+- The Hamilton and JPL tuple APIs now specify all three rows and columns
+  of `to_rotation_matrix`. The optional `to_homogeneous_matrix` translation
+  accepts real components independently of the quaternion component type.
+  Existing calls and return values are unchanged.
 - **Static typing compatibility**. NumPy `rotation_distance` and
   `rotations_equivalent` previously promised arrays for single inputs.
   Their corrected return types include NumPy scalars. This can break

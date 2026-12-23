@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from ._advanced import _frame
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
 from ._numpy_numba_kernels import (
     _NUMBA_ROTATION_KERNEL_NAMES,  # noqa: F401 - preserved internal test/experiment hook
@@ -1635,8 +1636,7 @@ def _boxplus_samples(
     scalar_last: bool, function_scalar_last: bool,
 ) -> np.ndarray:
     """Compose batched attitudes and rotation-vector increments."""
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     attitude = _components(q, 4, "quaternion")
     vectors = _components(delta, 3, "delta")
     try:
@@ -1663,8 +1663,7 @@ def _boxminus_samples(
     epsilon: int, scalar_last: bool, function_scalar_last: bool,
 ) -> np.ndarray:
     """Find broadcasted local attitude differences in rotation-vector form."""
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     target, base = _components(q, 4, "q"), _components(reference, 4, "reference")
     try:
         target, base = np.broadcast_arrays(target, base)
@@ -1694,8 +1693,7 @@ def _quaternion_derivative_samples(
     q: Any, omega: Any, frame: str, epsilon: int, scalar_last: bool
 ) -> np.ndarray:
     """Build batched quaternion derivatives through the compiled product path."""
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     attitude = _components(q, 4, "quaternion")
     rates = _components(omega, 3, "omega")
     try:
@@ -2028,8 +2026,8 @@ def _make_sign_continuous(function: Callable[..., Any], quaternions: Any) -> np.
                 _NUMBA_ROTATION_KERNELS.pop("make_sign_continuous", None)
                 _warn_numba_failure("sign-continuous sequence", exc)
             else:
-                for index in np.flatnonzero(ambiguous):
-                    result[index] = function(sequences[index])
+                for row in np.flatnonzero(ambiguous):
+                    result[row] = function(sequences[row])
                 return _result(result.reshape(samples.shape))
     out = np.empty_like(samples)
     for index in np.ndindex(samples.shape[:-2]):
@@ -2060,8 +2058,7 @@ def _integrate_angular_velocity_samples(
     count = prod(batch_shape)
     work = count * (rates.shape[-2] - 1)
     if not count or work >= 128:
-        if frame not in ("body", "world"):
-            raise ValueError("frame must be 'body' or 'world'")
+        frame = _frame(frame)
         if method not in ("left", "midpoint"):
             raise ValueError("method must be 'left' or 'midpoint'")
     if not count:

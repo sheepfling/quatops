@@ -10,16 +10,18 @@ import cmath
 import math
 import random
 from collections.abc import Iterable, Sequence
-from typing import Callable, Optional, SupportsFloat
+from typing import Callable, Literal, Optional, SupportsFloat, overload
 
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
 from .typing import EulerResult, FloatT
 
 
-def _frame(frame: str) -> str:
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
-    return frame
+def _frame(frame: str) -> Literal["body", "world"]:
+    if frame == "body":
+        return "body"
+    if frame == "world":
+        return "world"
+    raise ValueError("frame must be 'body' or 'world'")
 
 
 def _sequence(sequence: str) -> tuple[str, bool]:
@@ -45,7 +47,7 @@ def _euler_angles(angles: Iterable[FloatT], sequence: str) -> tuple[scalar.Vecto
     xyz = scalar._vector(angles)
     axes, intrinsic = _sequence(sequence)
     if intrinsic:
-        return tuple(reversed(xyz)), axes[::-1]  # type: ignore[return-value]
+        return (xyz[2], xyz[1], xyz[0]), axes[::-1]
     return xyz, axes
 
 
@@ -83,7 +85,7 @@ def _euler_from_matrix(matrix: Sequence[Sequence[float]], sequence: str) -> scal
     reversed_axes = axes[::-1]
     result, singular = _static_euler_from_matrix(matrix, reversed_axes)
     if not singular:
-        return tuple(reversed(result))  # type: ignore[return-value]
+        return result[2], result[1], result[0]
 
     # Intrinsic abc equals extrinsic cba with the angles reversed. The static
     # singular branch sets the last cba angle to zero (the original first
@@ -99,6 +101,20 @@ def _wrap_euler_outer(angle: float) -> float:
     return -math.pi if wrapped == math.pi else wrapped
 
 
+@overload
+def _euler_from_components(
+    w: float, x: float, y: float, z: float, sequence: str,
+    gimbal_tolerance: SupportsFloat = 1e-12, *, with_status: Literal[False] = False,
+) -> scalar.Vector: ...
+
+
+@overload
+def _euler_from_components(
+    w: float, x: float, y: float, z: float, sequence: str,
+    gimbal_tolerance: SupportsFloat = 1e-12, *, with_status: Literal[True],
+) -> EulerResult: ...
+
+
 def _euler_from_components(
     w: float,
     x: float,
@@ -106,7 +122,7 @@ def _euler_from_components(
     z: float,
     sequence: str,
     gimbal_tolerance: SupportsFloat = 1e-12,
-    with_status: bool = False,
+    *, with_status: bool = False,
 ) -> scalar.Vector | EulerResult:
     """Extract Euler angles from already validated Hamilton coefficients."""
     tolerance = scalar._real_scalar(gimbal_tolerance, "gimbal_tolerance")
@@ -159,12 +175,14 @@ def _euler_from_components(
     return EulerResult(result, gimbal_lock) if with_status else result
 
 
-def _euler_from_quaternion(
-    q: Iterable[FloatT], sequence: str, gimbal_tolerance: SupportsFloat = 1e-12,
-    *, with_status: bool = False,
-) -> scalar.Vector | EulerResult:
-    return _euler_from_components(*scalar._quaternion(q), sequence, gimbal_tolerance,
-                                  with_status)
+def _degrees(angles: scalar.Vector) -> scalar.Vector:
+    a, b, c = angles
+    return math.degrees(a), math.degrees(b), math.degrees(c)
+
+
+def _radians(angles: scalar.Vector) -> scalar.Vector:
+    a, b, c = angles
+    return math.radians(a), math.radians(b), math.radians(c)
 
 
 def from_euler(
@@ -181,9 +199,9 @@ def from_euler(
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
     if degrees:
-        values = tuple(math.radians(value) for value in values)  # type: ignore[assignment]
+        values = _radians(values)
     if not intrinsic:
-        values = tuple(reversed(values))  # type: ignore[assignment]
+        values = values[::-1]
     a1, a2, a3 = values
     return _euler_from_validated_angles(
         a1, a2, a3, i, j, k, ell, epsilon, proper,
@@ -240,7 +258,7 @@ def _euler_from_validated_angles(
     if flip:
         result = [-value for value in result]
     result = [0.0 if value == 0.0 else value for value in result]
-    return tuple(result)  # type: ignore[return-value]
+    return result[0], result[1], result[2], result[3]
 
 
 def to_euler(
@@ -257,11 +275,11 @@ def to_euler(
     """
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
-    angles: scalar.Vector = _euler_from_quaternion(
-        q, sequence, gimbal_tolerance
-    )  # type: ignore[assignment]
+    angles = _euler_from_components(
+        *scalar._quaternion(q), sequence, gimbal_tolerance
+    )
     if degrees:
-        return tuple(math.degrees(value) for value in angles)  # type: ignore[arg-type,return-value]
+        return _degrees(angles)
     return angles
 
 
@@ -272,13 +290,13 @@ def to_euler_with_status(
     """Extract Euler angles together with the scalar gimbal-lock flag."""
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
-    result: EulerResult = _euler_from_quaternion(
-        q, sequence, gimbal_tolerance, with_status=True
-    )  # type: ignore[assignment]
+    result = _euler_from_components(
+        *scalar._quaternion(q), sequence, gimbal_tolerance, with_status=True
+    )
     if not degrees:
         return result
     return EulerResult(
-        tuple(math.degrees(value) for value in result.angles),  # type: ignore[arg-type]
+        _degrees(result.angles),
         result.gimbal_lock,
     )
 
@@ -351,9 +369,9 @@ def integrate_angular_velocity_samples(
     result = scalar.normalize(q)
     for index, (left, right) in enumerate(zip(samples, samples[1:])):
         if method == "left":
-            rate: scalar.Vector = left
+            rate: tuple[float, ...] = left
         else:
-            rate = tuple((a + b) * 0.5 for a, b in zip(left, right))  # type: ignore[assignment]
+            rate = tuple((a + b) * 0.5 for a, b in zip(left, right))
         result = scalar.integrate_angular_velocity(
             result, rate, stamps[index + 1] - stamps[index], frame=side
         )
@@ -398,7 +416,7 @@ def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
         raise ValueError("shortest must be a bool")  # noqa: TRY004
     a, b = scalar.normalize(q0), scalar.normalize(q1)
     if shortest and scalar.dot(a, b) < 0.0:
-        b = tuple(-value for value in b)  # type: ignore[assignment]
+        b = scalar._negated(b)
     return scalar.normalize(tuple((1.0 - amount) * x + amount * y
                               for x, y in zip(a, b)))
 
@@ -415,7 +433,7 @@ def squad(q0: Iterable[FloatT], q1: Iterable[FloatT], a: Iterable[FloatT],
 def align_sign(q: Iterable[FloatT], reference: Iterable[FloatT]) -> scalar.Quaternion:
     """Choose the sign of ``q`` closest to ``reference`` without normalization."""
     value, base = scalar._quaternion(q), scalar._quaternion(reference)
-    return tuple(-item for item in value) if scalar.dot(value, base) < 0.0 else value  # type: ignore[return-value]
+    return scalar._negated(value) if scalar.dot(value, base) < 0.0 else value
 
 
 def make_sign_continuous(quaternions: Iterable[Iterable[FloatT]]) -> tuple[scalar.Quaternion, ...]:
@@ -596,11 +614,13 @@ def rotation_covariance(
     center = scalar.normalize(mean) if mean is not None else rotation_mean(samples, sample_weights)
     errors = tuple(
         scalar.boxminus(sample, center, frame=side) for sample in samples
-    )  # type: ignore[assignment]
-    covariance = tuple(tuple(math.fsum(weight * error[i] * error[j]
-                                        for error, weight in zip(errors, sample_weights))
-                              for j in range(3)) for i in range(3))
-    return covariance  # type: ignore[return-value]
+    )
+
+    def entry(i: int, j: int) -> float:
+        return math.fsum(weight * error[i] * error[j]
+                         for error, weight in zip(errors, sample_weights))
+
+    return tuple((entry(i, 0), entry(i, 1), entry(i, 2)) for i in range(3))
 
 
 def align_vectors(
@@ -628,10 +648,10 @@ def align_vectors(
     target_scale = max(abs(value) for vector in targets for value in vector)
     source_vectors = tuple(
         tuple(value / source_scale for value in vector) for vector in raw_sources
-    )  # type: ignore[assignment]
+    )
     target_vectors = tuple(
         tuple(value / target_scale for value in vector) for vector in raw_targets
-    )  # type: ignore[assignment]
+    )
     b = [[math.fsum(weight * src[i] * dst[j]
                     for src, dst, weight in zip(source_vectors, target_vectors, sample_weights))
           for j in range(3)] for i in range(3)]
@@ -661,11 +681,10 @@ def random_quaternion(rng: Optional[object] = None) -> scalar.Quaternion:
     returned sign is not canonicalized, so both representatives occur equally.
     """
     source = random if rng is None else rng
-    draw = getattr(source, "random", None)
+    draw: Optional[Callable[[], SupportsFloat]] = getattr(source, "random", None)
     if not callable(draw):
         raise ValueError("rng must provide random()")  # noqa: TRY004
-    draw_float: Callable[[], SupportsFloat] = draw  # type: ignore[assignment]
-    u1, u2, u3 = (float(draw_float()) for _ in range(3))
+    u1, u2, u3 = (float(draw()) for _ in range(3))
     if any(not math.isfinite(u) or not 0.0 <= u < 1.0 for u in (u1, u2, u3)):
         raise ValueError("rng.random() must return values in [0, 1)")
     x = math.sqrt(1.0 - u1) * math.sin(2.0 * math.pi * u2)
@@ -708,7 +727,7 @@ def expm1(q: Iterable[FloatT]) -> scalar.Quaternion:
             total[component] += term[component]
         if max(map(abs, term)) <= 2e-17 * max(1.0, max(map(abs, total))):
             break
-    return scalar._checked(tuple(total))  # type: ignore[return-value]
+    return scalar._checked((total[0], total[1], total[2], total[3]))
 
 
 def log1p(q: Iterable[FloatT]) -> scalar.Quaternion:
@@ -725,7 +744,7 @@ def log1p(q: Iterable[FloatT]) -> scalar.Quaternion:
         if max(map(abs, term)) <= 2e-17 * max(1.0, max(map(abs, total))):
             break
         term = scalar.multiply(term, value)
-    return scalar._checked(tuple(total))  # type: ignore[return-value]
+    return scalar._checked((total[0], total[1], total[2], total[3]))
 
 
 def log2(q: Iterable[FloatT]) -> scalar.Quaternion:
@@ -747,9 +766,9 @@ def _complex_slice(q: Iterable[FloatT], function: Callable[[complex], complex]) 
         # cmath reports the poles of atan and atanh as domain errors.
         raise OverflowError("singular quaternion inverse function") from exc
     if radius == 0.0:
-        return scalar._checked((value.real, value.imag, 0.0, 0.0))  # type: ignore[return-value]
+        return scalar._checked((value.real, value.imag, 0.0, 0.0))
     factor = value.imag / radius
-    return scalar._checked((value.real, factor * x, factor * y, factor * z))  # type: ignore[return-value]
+    return scalar._checked((value.real, factor * x, factor * y, factor * z))
 
 
 def asin(q: Iterable[FloatT]) -> scalar.Quaternion:
@@ -783,7 +802,7 @@ def atanh(q: Iterable[FloatT]) -> scalar.Quaternion:
 
 
 def to_homogeneous_matrix(
-    q: Iterable[FloatT], translation: Iterable[FloatT] = (0.0, 0.0, 0.0)
+    q: Iterable[FloatT], translation: Iterable[SupportsFloat] = (0.0, 0.0, 0.0)
 ) -> tuple[tuple[float, ...], ...]:
     """Return a 4x4 homogeneous active rotation and optional translation."""
     rotation = scalar.to_rotation_matrix(q)
@@ -814,7 +833,7 @@ def from_homogeneous_matrix(
 
 def so3_adjoint(q: Iterable[FloatT]) -> tuple[scalar.Vector, ...]:
     """Return the SO(3) adjoint matrix, equal to the active rotation matrix."""
-    return scalar.to_rotation_matrix(q)  # type: ignore[return-value]
+    return scalar.to_rotation_matrix(q)
 
 
 # scalar re-exports the functions above. Defer this import until those

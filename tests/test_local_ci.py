@@ -35,6 +35,9 @@ def test_clean_checkout_then_repeat(
         "scripts.verify_core",
         "pytest",
     ]
+    assert {"src/quatops", "scripts"} <= set(checks[1])
+    consumers = Path("tests/typing_tests").glob("*consumer.py")
+    assert {path.as_posix() for path in consumers} <= set(checks[1])
     assert "--require-complete" in checks[3]
 
     python.parent.mkdir()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from scripts import REGISTRY
 from scripts.core_catalog import load_catalog, matrix, write_csv
@@ -16,7 +16,33 @@ if TYPE_CHECKING:
 # rows so CSV exports and pytest node IDs use the same representation.
 Registry = Mapping[str, Any]
 Requirement = tuple[str, dict[str, Any], str]
-Case = dict[str, str]
+
+
+class Case(TypedDict):
+    requirement: str
+    variant: str
+    route: str
+    kernels: str
+    batch_size: str
+    expectation: str
+    contract: str
+    limitation: str
+    operation: str
+    module: str
+    mode: str
+    representation: str
+    convention: str
+    order: str
+    axis: str
+    limit: str
+    nodeid: str
+
+
+_Status = Literal["passed", "failed", "skipped", "gap"]
+
+
+class CaseResult(Case):
+    status: _Status
 
 
 def requirements(registry: Registry) -> Iterator[Requirement]:
@@ -147,19 +173,14 @@ def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
                 "expectation": expectation,
                 "contract": reviewed[op]["contract"],
                 "limitation": reviewed[op].get("limitation", ""),
-                **{
-                    key: row[key]
-                    for key in (
-                        "operation",
-                        "module",
-                        "mode",
-                        "representation",
-                        "convention",
-                        "order",
-                        "axis",
-                        "limit",
-                    )
-                },
+                "operation": row["operation"],
+                "module": row["module"],
+                "mode": row["mode"],
+                "representation": row["representation"],
+                "convention": row["convention"],
+                "order": row["order"],
+                "axis": row["axis"],
+                "limit": row["limit"],
                 "nodeid": f"{spec['test']}[{module}-{parameter}]",
             }
         if not matched:
@@ -178,11 +199,11 @@ def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
 def results(
     expected: Iterable[Case],
     reports: Mapping[str, Mapping[str, TestReport]],
-) -> Iterator[Case]:
+) -> Iterator[CaseResult]:
     """A passing test without its designated assertion is a coverage gap."""
     for case in expected:
         phases = reports.get(case["nodeid"], {})
-        status = "gap"
+        status: _Status = "gap"
         if any(report.failed for report in phases.values()):
             status = "failed"
         elif any(

@@ -52,12 +52,12 @@ def _map(
         if kernel is not None:
             rows = np.ascontiguousarray(moved.reshape((-1, 4)))
             indices = np.asarray(axis_map._indices, dtype=np.int64)
-            signs = np.asarray(
+            kernel_signs = np.asarray(
                 axis_map._jpl_signs if jpl else axis_map._hamilton_signs,
                 dtype=np.int64,
             )
             try:
-                result = kernel(rows, indices, signs, scalar_first)
+                result = kernel(rows, indices, kernel_signs, scalar_first)
             except Exception as exc:  # noqa: BLE001
                 _numpy._NUMBA_ROTATION_KERNELS.pop("engine_axis_map", None)
                 _warn_numba_failure("engine axis map", exc)

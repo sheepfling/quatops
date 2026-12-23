@@ -2,7 +2,9 @@
 
 Each quaternion stores its scalar coefficient first, in ``wxyz`` order.
 
-All functions return float64 arrays (or a float64 scalar for a single norm).
+Numeric arrays use float64. For one rotation, norm and rotation distance
+return float64 scalars and rotation equivalence returns a NumPy boolean.
+Euler extraction with status also returns a gimbal-lock flag.
 Leading axes broadcast for binary operations. Inputs must have boolean, signed
 or unsigned integer, or real floating dtype. They are cast to float64, which
 can round or underflow; non-finite values after casting raise ValueError.

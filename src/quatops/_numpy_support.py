@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 import numpy as np
 
@@ -47,7 +47,10 @@ def _components(
     return array
 
 
-def _result(value: Any) -> Any:
+_Result = TypeVar("_Result", np.ndarray, np.float64)
+
+
+def _result(value: _Result) -> _Result:
     if not np.all(np.isfinite(value)):
         raise OverflowError("quaternion arithmetic produced a non-finite result")
     return value

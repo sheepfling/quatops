@@ -54,6 +54,7 @@ class Quaternion:
     z: float
 
     def __iter__(self) -> Iterator[float]:
+        """Yield quaternion coefficients in wxyz order."""
         return iter((self.w, self.x, self.y, self.z))
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
@@ -222,6 +223,7 @@ class AxisAngle:
     angle: float
 
     def __iter__(self) -> Iterator[float]:
+        """Yield the axis components followed by the angle."""
         return iter((self.ax, self.ay, self.az, self.angle))
 
 @dataclass(frozen=True)
@@ -234,6 +236,7 @@ class RotVec:
     z: float
 
     def __iter__(self) -> Iterator[float]:
+        """Yield rotation vector components in xyz order."""
         return iter((self.x, self.y, self.z))
 
 def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:

@@ -25,8 +25,8 @@ A successful run ends with `PASS` and exits zero.
 | --- | --- |
 | `python3 -m scripts.ci` | Run all five checks in order |
 | `python3 -m scripts.ci lint` | Check source, tests, scripts and experiments with Ruff |
-| `python3 -m scripts.ci mypy` | Check the three typed consumer examples |
-| `python3 -m scripts.ci pyright` | Check the package and typed examples |
+| `python3 -m scripts.ci mypy` | Check the package, checkout scripts and all four typed consumers |
+| `python3 -m scripts.ci pyright` | Check the package and apply strict checking to typed consumers |
 | `python3 -m scripts.ci coverage` | Verify strict coverage and write JSON and CSV |
 | `python3 -m scripts.ci test` | Run the default pytest suite, excluding opt-in benchmarks |
 | `python3 -m scripts.ci numba` | Check Numba on Python 3.12 and 3.15 in separate environments |

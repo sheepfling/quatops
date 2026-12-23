@@ -17,7 +17,7 @@ def random_rotations(count: int, rng: np.random.Generator) -> Rotation:
         return Rotation.random(count, rng=rng)
     except TypeError:
         # SciPy before 1.15 calls this parameter ``random_state``.
-        return Rotation.random(count, random_state=rng)
+        return Rotation.random(count, rng)
 
 SCALAR_MODULES = (
     "quatops.scalar",

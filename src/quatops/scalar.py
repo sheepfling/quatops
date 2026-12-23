@@ -10,9 +10,10 @@ from collections.abc import Iterable
 from math import fsum, hypot, isfinite
 from numbers import Integral, Real
 from sys import float_info
-from typing import SupportsFloat
+from typing import Literal, SupportsFloat, TypeVar, overload
 
 from ._advanced import (
+    _frame,
     acos,
     acosh,
     align_sign,
@@ -78,9 +79,19 @@ AxisAngle = tuple[float, float, float, float]
 RotVec = Vector
 
 
+@overload
+def _components(values: Iterable[FloatT], length: Literal[3], name: str) -> Vector: ...
+
+
+@overload
+def _components(values: Iterable[FloatT], length: Literal[4], name: str) -> Quaternion: ...
+
+
 def _components(
     values: Iterable[FloatT], length: int, name: str
-) -> tuple[float, ...]:
+) -> tuple[SupportsFloat, ...]:
+    # The overloads describe the validated widths. Preserve the original tuple
+    # when every item is already a built-in float, without a hot-path copy.
     if type(values) is tuple:
         items = values
     else:
@@ -100,17 +111,17 @@ def _components(
             if not (isfinite(first) and isfinite(second)
                     and isfinite(third) and isfinite(fourth)):
                 raise ValueError(f"{name} must contain finite real numbers")
-            return items  # type: ignore[return-value]
+            return items
     elif length == 3:
         first, second, third = items
         if type(first) is float and type(second) is float and type(third) is float:
             if not (isfinite(first) and isfinite(second) and isfinite(third)):
                 raise ValueError(f"{name} must contain finite real numbers")
-            return items  # type: ignore[return-value]
+            return items
 
     if type(items[0]) is float and all(type(value) is float for value in items):
         # Built-in floats need no conversion; keep their tuple as the result.
-        result = items  # type: ignore[assignment]
+        result = items
     else:
         if not all(isinstance(value, (Real, SupportsFloat)) for value in items):
             raise ValueError(f"{name} must contain finite real numbers")
@@ -120,15 +131,15 @@ def _components(
             raise ValueError(f"{name} must contain finite real numbers") from exc
     if not all(isfinite(value) for value in result):
         raise ValueError(f"{name} must contain finite real numbers")
-    return result  # type: ignore[return-value]
+    return result
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:
-    return _components(q, 4, "quaternion")  # type: ignore[return-value]
+    return _components(q, 4, "quaternion")
 
 
 def _vector(v: Iterable[FloatT]) -> Vector:
-    return _components(v, 3, "vector")  # type: ignore[return-value]
+    return _components(v, 3, "vector")
 
 
 def _real_scalar(value: SupportsFloat, name: str) -> float:
@@ -146,7 +157,10 @@ def _real_scalar(value: SupportsFloat, name: str) -> float:
     return result
 
 
-def _checked(values: tuple) -> tuple:
+_Components = TypeVar("_Components", bound=tuple[float, ...])
+
+
+def _checked(values: _Components) -> _Components:
     if len(values) == 4:
         finite = (isfinite(values[0]) and isfinite(values[1])
                   and isfinite(values[2]) and isfinite(values[3]))
@@ -175,7 +189,7 @@ def exp(q: Iterable[FloatT]) -> Quaternion:
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion exponential is outside the float range") from exc
     return _checked((scale * cosine, scale * x * sinc, scale * y * sinc,
-                     scale * z * sinc))  # type: ignore[return-value]
+                     scale * z * sinc))
 
 
 def log(q: Iterable[FloatT]) -> Quaternion:
@@ -200,7 +214,7 @@ def log(q: Iterable[FloatT]) -> Quaternion:
         return real, 0.0, 0.0, 0.0
     angle = math.atan2(vector_scaled, sw)
     factor = angle / vector_scaled
-    return _checked((real, sx * factor, sy * factor, sz * factor))  # type: ignore[return-value]
+    return _checked((real, sx * factor, sy * factor, sz * factor))
 
 
 def sin(q: Iterable[FloatT]) -> Quaternion:
@@ -214,7 +228,7 @@ def sin(q: Iterable[FloatT]) -> Quaternion:
         raise OverflowError("quaternion sine is outside the float range") from exc
     vector_scale = math.cos(w) * ratio
     return _checked((scalar, x * vector_scale, y * vector_scale,
-                     z * vector_scale))  # type: ignore[return-value]
+                     z * vector_scale))
 
 
 def cos(q: Iterable[FloatT]) -> Quaternion:
@@ -228,7 +242,7 @@ def cos(q: Iterable[FloatT]) -> Quaternion:
         raise OverflowError("quaternion cosine is outside the float range") from exc
     vector_scale = -math.sin(w) * ratio
     return _checked((scalar, x * vector_scale, y * vector_scale,
-                     z * vector_scale))  # type: ignore[return-value]
+                     z * vector_scale))
 
 
 def sinh(q: Iterable[FloatT]) -> Quaternion:
@@ -242,7 +256,7 @@ def sinh(q: Iterable[FloatT]) -> Quaternion:
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion hyperbolic sine is outside the float range") from exc
     return _checked((scalar, x * vector_scale, y * vector_scale,
-                     z * vector_scale))  # type: ignore[return-value]
+                     z * vector_scale))
 
 
 def cosh(q: Iterable[FloatT]) -> Quaternion:
@@ -256,7 +270,7 @@ def cosh(q: Iterable[FloatT]) -> Quaternion:
     except (OverflowError, ValueError) as exc:
         raise OverflowError("quaternion hyperbolic cosine is outside the float range") from exc
     return _checked((scalar, x * vector_scale, y * vector_scale,
-                     z * vector_scale))  # type: ignore[return-value]
+                     z * vector_scale))
 
 
 def tanh(q: Iterable[FloatT]) -> Quaternion:
@@ -348,7 +362,7 @@ def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
     a, b = normalize(q0), normalize(q1)
     dot = fsum(x * y for x, y in zip(a, b))
     if shortest and dot < 0.0:
-        b = tuple(-value for value in b)  # type: ignore[assignment]
+        b = _negated(b)
         dot = -dot
     dot = min(1.0, max(-1.0, dot))
     if dot > 1.0 - 1e-12:
@@ -446,8 +460,7 @@ def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt:
 
     See Solà (2017), Eq. 215.
     """
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     if type(dt) is float:
         step = dt
     else:
@@ -506,19 +519,19 @@ def add(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """
     w, x, y, z = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
-    return _checked((w + a, x + b, y + c, z + d))  # type: ignore[return-value]
+    return _checked((w + a, x + b, y + c, z + d))
 
 
 def subtract(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
     """Subtract quaternion components independently."""
     w, x, y, z = _quaternion(lhs)
     a, b, c, d = _quaternion(rhs)
-    return _checked((w - a, x - b, y - c, z - d))  # type: ignore[return-value]
+    return _checked((w - a, x - b, y - c, z - d))
 
 
 def negate(q: Iterable[FloatT]) -> Quaternion:
     """Negate every quaternion component."""
-    return tuple(-value for value in _quaternion(q))  # type: ignore[return-value]
+    return _negated(_quaternion(q))
 
 
 def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
@@ -530,7 +543,7 @@ def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
     else:
         value = _real_scalar(factor, "factor")
     w, x, y, z = _quaternion(q)
-    return _checked((value * w, value * x, value * y, value * z))  # type: ignore[return-value]
+    return _checked((value * w, value * x, value * y, value * z))
 
 
 def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
@@ -545,7 +558,7 @@ def multiply(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
         w*b + x*a + y*d - z*c,
         w*c - x*d + y*a + z*b,
         w*d + x*c - y*b + z*a,
-    ))  # type: ignore[return-value]
+    ))
 
 
 def norm(q: Iterable[FloatT]) -> float:
@@ -603,12 +616,21 @@ def norm_squared(q: Iterable[FloatT]) -> float:
     return dot(value, value)
 
 
-def _scaled(q: Quaternion) -> tuple:
+def _divide_components(q: Quaternion, divisor: float) -> Quaternion:
+    a, b, c, d = q
+    return a / divisor, b / divisor, c / divisor, d / divisor
+
+
+def _negated(q: Quaternion) -> Quaternion:
+    a, b, c, d = q
+    return -a, -b, -c, -d
+
+
+def _scaled(q: Quaternion) -> tuple[float, Quaternion]:
     scale = max(abs(value) for value in q)
     if scale == 0.0:
         raise ValueError("zero quaternion has no inverse or normalization")
-    parts = tuple(value / scale for value in q)
-    return scale, parts
+    return scale, _divide_components(q, scale)
 
 
 def normalize(q: Iterable[FloatT]) -> Quaternion:
@@ -618,7 +640,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
     """
     _, parts = _scaled(_quaternion(q))
     length = hypot(*parts)
-    return tuple(value / length for value in parts)  # type: ignore[return-value]
+    return _divide_components(parts, length)
 
 
 def inverse(q: Iterable[FloatT]) -> Quaternion:
@@ -629,8 +651,8 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
     scale, parts = _scaled(_quaternion(q))
     w, x, y, z = parts
     denominator = sum(value * value for value in parts)
-    result = tuple((value / denominator) / scale for value in (w, -x, -y, -z))
-    return _checked(result)  # type: ignore[return-value]
+    result = _divide_components(_divide_components((w, -x, -y, -z), denominator), scale)
+    return _checked(result)
 
 
 def divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
@@ -703,10 +725,10 @@ def rotate(q: Iterable[FloatT], v: Iterable[FloatT]) -> Vector:
     m22 = min(1.0, max(-1.0, (w2 - x2 - y2 + z2) / denominator))
     return _checked((_dot3(m00, m01, m02, vx, vy, vz),
                      _dot3(m10, m11, m12, vx, vy, vz),
-                     _dot3(m20, m21, m22, vx, vy, vz)))  # type: ignore[return-value]
+                     _dot3(m20, m21, m22, vx, vy, vz)))
 
 
-def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
+def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[Vector, Vector, Vector]:
     """Return the norm-aware 3x3 active Hamilton rotation matrix.
 
     See Solà (2017), Eqs. 117–118.
@@ -716,7 +738,7 @@ def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
     rows = (((w*w+x*x-y*y-z*z)/d, 2*(x*y-w*z)/d, 2*(x*z+w*y)/d),
             (2*(x*y+w*z)/d, (w*w-x*x+y*y-z*z)/d, 2*(y*z-w*x)/d),
             (2*(x*z-w*y)/d, 2*(y*z+w*x)/d, (w*w-x*x-y*y+z*z)/d))
-    return tuple(tuple(_checked((v,))[0] for v in row) for row in rows)
+    return _checked(rows[0]), _checked(rows[1]), _checked(rows[2])
 
 
 def from_rotation_matrix(
@@ -790,11 +812,16 @@ def to_right_matrix(q: Iterable[FloatT]) -> tuple[tuple[float, ...], ...]:
     return ((w,-x,-y,-z),(x,w,z,-y),(y,-z,w,x),(z,y,-x,w))
 
 
+def _apply_sign(q: Quaternion, flip: bool) -> Quaternion:
+    a, b, c, d = _negated(q) if flip else q
+    return _positive_zero(a), _positive_zero(b), _positive_zero(c), _positive_zero(d)
+
+
 def _canonical(q: Quaternion) -> Quaternion:
     """Choose a deterministic quaternion sign without changing its rotation."""
     w, x, y, z = q
     flip = w < 0 or (w == 0 and next((c for c in (x, y, z) if c != 0), 1.0) < 0)
-    return tuple(0.0 if c == 0.0 else (-c if flip else c) for c in (w, x, y, z))  # type: ignore[return-value]
+    return _apply_sign(q, flip)
 
 
 def canonicalize(q: Iterable[FloatT]) -> Quaternion:
@@ -929,9 +956,9 @@ def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
             return 0.0 if result == 0.0 else result
         return component(x), component(y), component(z)
     axis, angle = _axis_angle_from_q((w, x, y, z))
-    components = tuple(a * angle for a in axis)
     # Multiplication can itself underflow a negative value to -0.0.
-    return tuple(0.0 if value == 0.0 else value for value in components)  # type: ignore[return-value]
+    return (_positive_zero(axis[0] * angle), _positive_zero(axis[1] * angle),
+            _positive_zero(axis[2] * angle))
 
 
 def to_rotvec(q: Iterable[FloatT]) -> RotVec:

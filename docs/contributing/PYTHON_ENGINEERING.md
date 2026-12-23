@@ -60,6 +60,32 @@ together when that happens.
    errors, validation or serialization as breaking. Document the effect and
    migration in the changelog. Preserve supported behavior during refactors.
 
+## Type checking and review boundaries
+
+Run `python3 -m scripts.ci mypy` against the package, checkout scripts and
+four consumer examples. Keep unused-ignore detection enabled. The import
+exceptions in `pyproject.toml` cover untyped optional acceleration and test
+dependencies. Remove each when all supported versions supply stubs.
+
+Run `python3 -m scripts.ci pyright` for the package and strict consumer
+checks. Package-wide strict mode flags permitted access between internal
+modules and incomplete NumPy and Numba types. Keep package diagnostics
+enabled and extend strict coverage as those boundaries become typed.
+Do not export helpers to satisfy a checker's visibility heuristic.
+
+- NumPy accepts sequences, buffers and array providers through `asarray`.
+  Keep the existing broad input annotations at those boundaries. A
+  version-specific `ArrayLike` can exclude working callers. Validate shape,
+  real dtype and finite conversion in the shared helpers. The 1.20 minimum
+  predates `numpy.typing.NDArray`. Revisit dtype parameters when changing
+  that floor, checking NumPy 1.x and 2.x consumers first.
+- `EulerResult` serves scalar tuples and arbitrarily shaped array batches.
+  Its fields stay dynamic so importing the scalar API never loads NumPy.
+  Check actual scalar and batch shapes, dtypes and lock flags in tests.
+- Preserve public string parameters for existing callers. Refine validated
+  values internally, as in the body and world frame parser. Keep runtime
+  checks for untyped callers even when a checker considers them redundant.
+
 ## Domain and implementation decisions
 
 - Parse inputs once at the boundary. Preserve algebra, layout, component

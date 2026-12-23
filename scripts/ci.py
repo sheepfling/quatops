@@ -22,6 +22,9 @@ CHECKS = {
     "lint": ("ruff", "check", *LINT_PATHS),
     "mypy": (
         "mypy",
+        "src/quatops",
+        "scripts",
+        "tests/typing_tests/numpy_consumer.py",
         "tests/typing_tests/foundational_consumer.py",
         "tests/typing_tests/consumer.py",
         "tests/typing_tests/float32_consumer.py",
