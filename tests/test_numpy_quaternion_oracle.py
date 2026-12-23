@@ -12,30 +12,14 @@ import quaternion
 
 from tests.oracle_support import (
     BACKENDS,
-)
-from tests.oracle_support import (
-    from_wxyz as _from_wxyz,
-)
-from tests.oracle_support import (
-    matrices_to_trailing as _matrices_to_trailing,
-)
-from tests.oracle_support import (
-    orient_matrices as _orient_matrices,
-)
-from tests.oracle_support import (
-    orient_vectors as _orient_vectors,
-)
-from tests.oracle_support import (
-    reference_coefficients as _reference_coefficients,
-)
-from tests.oracle_support import (
-    reference_quaternions as _reference_quaternions,
-)
-from tests.oracle_support import (
-    to_wxyz as _to_wxyz,
-)
-from tests.oracle_support import (
-    vectors_to_trailing as _vectors_to_trailing,
+    from_wxyz,
+    matrices_to_trailing,
+    orient_matrices,
+    orient_vectors,
+    reference_coefficients,
+    reference_quaternions,
+    to_wxyz,
+    vectors_to_trailing,
 )
 
 ARRAY_SAMPLES = 1024
@@ -74,7 +58,7 @@ def _assert_coefficients(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_random_generic_quaternion_operations_match_numpy_quaternion(
     backend_name: str,
@@ -92,9 +76,9 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
     power_exponent = (float(rng.uniform(-1.25, 1.25)) if is_numpy else real_exponents)
     small_values = rng.normal(scale=0.12, size=(sample_count, 4))
 
-    lhs_reference = _reference_quaternions(lhs_values, is_jpl)
-    rhs_reference = _reference_quaternions(rhs_values, is_jpl)
-    small_reference = _reference_quaternions(small_values, is_jpl)
+    lhs_reference = reference_quaternions(lhs_values, is_jpl)
+    rhs_reference = reference_quaternions(rhs_values, is_jpl)
+    small_reference = reference_quaternions(small_values, is_jpl)
     expected_quaternions = {
         "add": lhs_reference + rhs_reference,
         "subtract": lhs_reference - rhs_reference,
@@ -119,9 +103,9 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
         "commutator": lhs_reference * rhs_reference - rhs_reference * lhs_reference,
     }
     if is_numpy:
-        lhs = _from_wxyz(module, lhs_values, True, component_first)
-        rhs = _from_wxyz(module, rhs_values, True, component_first)
-        small = _from_wxyz(module, small_values, True, component_first)
+        lhs = from_wxyz(module, lhs_values, True, component_first)
+        rhs = from_wxyz(module, rhs_values, True, component_first)
+        small = from_wxyz(module, small_values, True, component_first)
     else:
         lhs = rhs = small = None
 
@@ -140,16 +124,16 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
                 actual_value = getattr(module, operation)(small)
             else:
                 actual_value = _apply(module, operation, operation_input, rhs, real_exponents)
-            actual_coefficients = _to_wxyz(module, actual_value, True, component_first)
-            expected_coefficients = _reference_coefficients(reference, is_jpl)
+            actual_coefficients = to_wxyz(module, actual_value, True, component_first)
+            expected_coefficients = reference_coefficients(reference, is_jpl)
             _assert_coefficients(actual_coefficients, expected_coefficients,
                                  backend_name, operation)
         else:
             actual_coefficients_rows = []
             for index in range(sample_count):
-                lhs_item = _from_wxyz(module, lhs_values[index], False, False)
-                rhs_item = _from_wxyz(module, rhs_values[index], False, False)
-                small_item = _from_wxyz(module, small_values[index], False, False)
+                lhs_item = from_wxyz(module, lhs_values[index], False, False)
+                rhs_item = from_wxyz(module, rhs_values[index], False, False)
+                small_item = from_wxyz(module, small_values[index], False, False)
                 if operation in {"expm1", "log1p"}:
                     actual = _apply(module, operation, small_item, rhs_item,
                                     float(real_exponents[index]))
@@ -164,8 +148,8 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
                 else:
                     actual = _apply(module, operation, lhs_item, rhs_item,
                                     float(real_exponents[index]))
-                actual_coefficients_rows.append(_to_wxyz(module, actual, False, False))
-            expected_coefficients = _reference_coefficients(reference, is_jpl)
+                actual_coefficients_rows.append(to_wxyz(module, actual, False, False))
+            expected_coefficients = reference_coefficients(reference, is_jpl)
             _assert_coefficients(np.asarray(actual_coefficients_rows), expected_coefficients,
                                  backend_name, operation)
 
@@ -185,9 +169,9 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
         else:
             actual = []
             for index in range(sample_count):
-                q_item = _from_wxyz(module, lhs_values[index], False, False)
+                q_item = from_wxyz(module, lhs_values[index], False, False)
                 if operation == "dot":
-                    r_item = _from_wxyz(module, rhs_values[index], False, False)
+                    r_item = from_wxyz(module, rhs_values[index], False, False)
                     actual.append(module.dot(q_item, r_item))
                 else:
                     actual.append(getattr(module, operation)(q_item))
@@ -196,7 +180,7 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
 
     if is_numpy:
         normalized = module.normalize(lhs)
-        actual_normalized = _to_wxyz(module, normalized, True, component_first)
+        actual_normalized = to_wxyz(module, normalized, True, component_first)
         _assert_coefficients(actual_normalized, lhs_values / q_norms[:, None],
                              backend_name, "normalize")
         actual_vector = np.asarray(module.vector_part(lhs), dtype=float)
@@ -208,8 +192,8 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
         actual_normalized_rows = []
         actual_vector_rows = []
         for index in range(sample_count):
-            q_item = _from_wxyz(module, lhs_values[index], False, False)
-            actual_normalized_rows.append(_to_wxyz(module, module.normalize(q_item), False, False))
+            q_item = from_wxyz(module, lhs_values[index], False, False)
+            actual_normalized_rows.append(to_wxyz(module, module.normalize(q_item), False, False))
             actual_vector_rows.append(tuple(module.vector_part(q_item)))
         _assert_coefficients(np.asarray(actual_normalized_rows), lhs_values / q_norms[:, None],
                              backend_name, "normalize")
@@ -220,7 +204,7 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_integer_powers_match_numpy_quaternion(
     backend_name: str,
@@ -234,21 +218,21 @@ def test_integer_powers_match_numpy_quaternion(
     count = 64
     values = rng.normal(scale=0.45, size=(count, 4))
     values += np.array((0.9, 0.0, 0.0, 0.0))
-    reference = _reference_quaternions(values, is_jpl)
+    reference = reference_quaternions(values, is_jpl)
     if is_numpy:
-        quaternions = _from_wxyz(module, values, True, component_first)
+        quaternions = from_wxyz(module, values, True, component_first)
     else:
-        quaternions = [_from_wxyz(module, row, False, False) for row in values]
+        quaternions = [from_wxyz(module, row, False, False) for row in values]
 
     for exponent in (-7, -2, 0, 1, 2, 5):
-        expected = _reference_coefficients(np.power(reference, exponent), is_jpl)
+        expected = reference_coefficients(np.power(reference, exponent), is_jpl)
         if is_numpy:
-            actual = _to_wxyz(
+            actual = to_wxyz(
                 module, module.power(quaternions, exponent), True, component_first
             )
         else:
             actual = np.asarray([
-                _to_wxyz(module, module.power(value, exponent), False, False)
+                to_wxyz(module, module.power(value, exponent), False, False)
                 for value in quaternions
             ])
         _assert_coefficients(actual, expected, backend_name, f"power integer {exponent}")
@@ -256,7 +240,7 @@ def test_integer_powers_match_numpy_quaternion(
     identity = module.from_wxyz((1.0, 0.0, 0.0, 0.0))
     huge_identity = module.power(identity, 10**400)
     np.testing.assert_array_equal(
-        _to_wxyz(module, huge_identity, is_numpy, component_first),
+        to_wxyz(module, huge_identity, is_numpy, component_first),
         (1.0, 0.0, 0.0, 0.0),
         err_msg=f"{backend_name}.power huge integer identity",
     )
@@ -265,7 +249,7 @@ def test_integer_powers_match_numpy_quaternion(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
     backend_name: str,
@@ -286,8 +270,8 @@ def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
 
     reference_rotors = quaternion.from_rotation_vector(rotation_vectors)
     reference_scaled = reference_rotors * scales
-    reference_coefficients = _reference_coefficients(reference_rotors, is_jpl)
-    scaled_coefficients = _reference_coefficients(reference_scaled, is_jpl)
+    rotor_coefficients = reference_coefficients(reference_rotors, is_jpl)
+    scaled_coefficients = reference_coefficients(reference_scaled, is_jpl)
     reference_matrices = quaternion.as_rotation_matrix(reference_scaled)
     reference_vectors = np.stack(
         [quaternion.rotate_vectors(reference_scaled[index], vectors[index])
@@ -297,28 +281,28 @@ def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
 
     if is_numpy:
         made_rotors = module.from_rotation_vector(
-            _orient_vectors(rotation_vectors, component_first)
+            orient_vectors(rotation_vectors, component_first)
         )
-        actual_coefficients = _to_wxyz(module, made_rotors, True, component_first)
-        _assert_coefficients(actual_coefficients, reference_coefficients,
+        actual_coefficients = to_wxyz(module, made_rotors, True, component_first)
+        _assert_coefficients(actual_coefficients, rotor_coefficients,
                              backend_name, "from_rotation_vector")
 
-        scaled_input = _from_wxyz(module, scaled_coefficients, True, component_first)
-        actual_rotation_vectors = _vectors_to_trailing(
+        scaled_input = from_wxyz(module, scaled_coefficients, True, component_first)
+        actual_rotation_vectors = vectors_to_trailing(
             module.to_rotation_vector(scaled_input), component_first
         )
         np.testing.assert_allclose(actual_rotation_vectors, reference_rotation_vectors,
                                    rtol=3e-12, atol=3e-12,
                                    err_msg=f"{backend_name}.to_rotation_vector")
 
-        actual_vectors = _vectors_to_trailing(
-            module.rotate(scaled_input, _orient_vectors(vectors, component_first)),
+        actual_vectors = vectors_to_trailing(
+            module.rotate(scaled_input, orient_vectors(vectors, component_first)),
             component_first,
         )
         np.testing.assert_allclose(actual_vectors, reference_vectors, rtol=3e-12, atol=3e-12,
                                    err_msg=f"{backend_name}.rotate")
 
-        actual_matrices = _matrices_to_trailing(
+        actual_matrices = matrices_to_trailing(
             module.to_rotation_matrix(scaled_input), component_first
         )
         np.testing.assert_allclose(actual_matrices, reference_matrices,
@@ -326,9 +310,9 @@ def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
                                    err_msg=f"{backend_name}.to_rotation_matrix")
 
         recovered = module.from_rotation_matrix(
-            _orient_matrices(reference_matrices, component_first)
+            orient_matrices(reference_matrices, component_first)
         )
-        recovered_matrices = _matrices_to_trailing(
+        recovered_matrices = matrices_to_trailing(
             module.to_rotation_matrix(recovered), component_first
         )
         np.testing.assert_allclose(recovered_matrices, reference_matrices,
@@ -338,8 +322,8 @@ def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
         for index in range(sample_count):
             vector = tuple(rotation_vectors[index])
             rotor = module.from_rotation_vector(vector)
-            _assert_coefficients(_to_wxyz(module, rotor, False, False),
-                                 reference_coefficients[index], backend_name,
+            _assert_coefficients(to_wxyz(module, rotor, False, False),
+                                 rotor_coefficients[index], backend_name,
                                  "from_rotation_vector")
 
             scaled = module.from_wxyz(tuple(scaled_coefficients[index]))

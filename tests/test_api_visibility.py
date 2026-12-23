@@ -13,6 +13,8 @@ from typing import Any, TypeVar, get_args, get_origin, get_type_hints
 import pytest
 
 import quatops
+from quatops.python import hamilton
+from quatops.typing import EulerResult
 
 PACKAGE = Path(quatops.__file__).parent
 MODULES = {
@@ -130,6 +132,24 @@ assert impl.from_euler is scalar.from_euler
     subprocess.run([sys.executable, "-c", script], check=True)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "quatops.scalar",
+        "quatops.hamilton.scalar",
+        "quatops.jpl.scalar",
+        "quatops.python.hamilton",
+        "quatops.python.jpl",
+    ],
+)
+def test_tuple_backends_share_structural_types(path: str) -> None:
+    """Equal tuple shapes alone would also pass with duplicate alias definitions."""
+    module = importlib.import_module(path)
+    for name in ("Quaternion", "Vector", "AxisAngle", "RotVec"):
+        assert name in module.__all__
+        assert getattr(module, name) is getattr(hamilton, name)
+
+
 def test_public_annotation_types_are_importable() -> None:
     """Check resolved identities, including types re-exported from private modules."""
     exports: dict[str, Any] = {}
@@ -143,7 +163,7 @@ def test_public_annotation_types_are_importable() -> None:
 
     def check_type(hint: Any, where: str) -> None:
         origin = get_origin(hint) or hint
-        if getattr(origin, "__module__", "").startswith("quatops."):
+        if getattr(origin, "__module__", "").split(".")[0] == "quatops":
             assert id(origin) in public_ids, (
                 f"{where} requires a public path for {origin}"
             )
@@ -156,6 +176,8 @@ def test_public_annotation_types_are_importable() -> None:
 
     def check_hints(obj: Any, where: str) -> None:
         hints = get_type_hints(obj)
+        if where.endswith(".to_euler_with_status"):
+            assert hints["return"] is EulerResult, where
         if inspect.isfunction(obj) and where in exports:
             expected = set(inspect.signature(obj).parameters) | {"return"}
             assert expected <= hints.keys(), (where, expected - hints.keys())

@@ -44,7 +44,7 @@ def _engine_sequence_and_angles(case: EngineEulerCase) -> tuple[str, tuple[float
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_quatops_euler_matches_frozen_engine_golden(
     case: EngineEulerCase,

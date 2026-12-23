@@ -2,23 +2,42 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from math import (
     isfinite,
     prod,
 )
 from numbers import Integral, Real
-from typing import Any, Callable
+from typing import Any, Callable, Literal, overload
 
 import numpy as np
 
-from ._euler_sequence import euler_metadata as _euler_sequence_metadata
+from ._euler_sequence import euler_metadata
 from ._numpy_numba_kernels import (
     _NUMBA_ROTATION_KERNEL_NAMES,  # noqa: F401 - preserved internal test/experiment hook
     _NUMBA_ROTATION_KERNELS,
     _numba_rotation_kernel,
 )
 from ._numpy_support import _components, _result, _scaled, _warn_numba_failure
+from ._scalar_core import _frame
+from ._scalar_core import dot as scalar_dot
+from ._scalar_core import from_rotation_matrix as scalar_from_rotation_matrix
 from .typing import EulerResult
+
+
+@dataclass(frozen=True)
+class _ComponentArgument:
+    width: int
+    name: str
+
+
+# Scalar adapters always receive the component arguments first.
+_QUATERNION_ARGS = (_ComponentArgument(width=4, name="quaternion"),)
+_QUATERNION_POWER_ARGS = (*_QUATERNION_ARGS, _ComponentArgument(width=4, name="exponent"))
+_QUATERNION_PAIR_ARGS = (_ComponentArgument(width=4, name="q0"), _ComponentArgument(width=4, name="q1"))
+_ROTVEC_ARGS = (_ComponentArgument(width=3, name="rotation vector"),)
+_MRP_ARGS = (_ComponentArgument(width=3, name="sigma"),)
 
 
 def _factor(value: Any, name: str = "factor") -> float:
@@ -62,7 +81,10 @@ def _euler_from_angles(
     values = _components(moved, 3, "angles")
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
-    intrinsic, i, j, k, ell, epsilon, proper = _euler_sequence_metadata(sequence)
+    metadata = euler_metadata(sequence)
+    intrinsic, proper = metadata.intrinsic, metadata.proper
+    i, j, k = metadata.first, metadata.second, metadata.third
+    ell, epsilon = metadata.remaining, metadata.parity
     if not intrinsic:
         values = values[..., ::-1]
     if degrees:
@@ -125,6 +147,22 @@ def _euler_from_angles(
     return result
 
 
+@overload
+def _euler_to_angles(
+    q: Any, sequence: str, *, degrees: bool, gimbal_tolerance: Any,
+    component_axis: int, angle_axis: int, algebra_epsilon: int,
+    scalar_last: bool, with_status: Literal[False],
+) -> np.ndarray: ...
+
+
+@overload
+def _euler_to_angles(
+    q: Any, sequence: str, *, degrees: bool, gimbal_tolerance: Any,
+    component_axis: int, angle_axis: int, algebra_epsilon: int,
+    scalar_last: bool, with_status: Literal[True],
+) -> EulerResult: ...
+
+
 def _euler_to_angles(
     q: Any,
     sequence: str,
@@ -136,7 +174,7 @@ def _euler_to_angles(
     algebra_epsilon: int,
     scalar_last: bool,
     with_status: bool,
-) -> Any:
+) -> np.ndarray | EulerResult:
     """Vectorized, scaled quaternion-to-Euler phase extraction."""
     original = np.asarray(q)
     if original.ndim == 0:
@@ -148,7 +186,10 @@ def _euler_to_angles(
     tolerance = _factor(gimbal_tolerance, "gimbal_tolerance")
     if tolerance < 0.0 or tolerance >= np.pi / 2.0:
         raise ValueError("gimbal_tolerance must be in [0, pi/2)")
-    intrinsic, i, j, k, ell, epsilon, proper = _euler_sequence_metadata(sequence)
+    metadata = euler_metadata(sequence)
+    intrinsic, proper = metadata.intrinsic, metadata.proper
+    i, j, k = metadata.first, metadata.second, metadata.third
+    ell, epsilon = metadata.remaining, metadata.parity
     if values.size // 4 >= 8192:
         kernel = _numba_rotation_kernel("to_euler")
         if kernel is not None:
@@ -433,7 +474,7 @@ def _analytic_samples(
     return _map_scalar_ordered(
         function,
         q,
-        component_arguments={0: (4, "quaternion")},
+        component_arguments=_QUATERNION_ARGS,
         result_shape=(4,),
         array_scalar_last=scalar_last,
         function_scalar_last=jpl,
@@ -477,7 +518,7 @@ def _power_quaternion_samples(
         function,
         quaternions,
         exponents,
-        component_arguments={0: (4, "quaternion"), 1: (4, "exponent")},
+        component_arguments=_QUATERNION_POWER_ARGS,
         result_shape=(4,),
         array_scalar_last=scalar_last,
         function_scalar_last=function_scalar_last,
@@ -503,7 +544,7 @@ def _from_axis_angle_samples(
                     raise ValueError("axis must be nonzero")
                 return _result(result.reshape(values.shape[:-1] + (4,)))
 
-    axis, _, _ = _direction(values[..., :3])
+    axis = _direction(values[..., :3]).unit
     angle = values[..., 3]
     with np.errstate(all="ignore"):
         half = angle * 0.5
@@ -544,7 +585,8 @@ def _to_axis_angle_samples(
     else:
         w, raw_vector = canonical[..., 0], canonical[..., 1:]
     vector = epsilon * raw_vector
-    axis, vector_scale, length = _direction(vector, allow_zero=True)
+    direction = _direction(vector, allow_zero=True)
+    axis, vector_scale, length = direction.unit, direction.scale, direction.scaled_norm
     scale = vector_scale[..., 0]
     magnitude = length[..., 0]
     with np.errstate(all="ignore"):
@@ -640,7 +682,7 @@ def _numba_multiply_kernel(scalar_last: bool, epsilon: int) -> Any:
     if not _NUMBA_MULTIPLY_CHECKED:
         _NUMBA_MULTIPLY_CHECKED = True
         try:
-            from numba import guvectorize
+            from numba import guvectorize  # noqa: PLC0415 - optional JIT, loaded on first eligible batch
             kernels = {
                 key: guvectorize(
                     ["void(float64[:], float64[:], float64[:])"],
@@ -946,7 +988,7 @@ def _inverse_samples(q: Any, scalar_last: bool) -> np.ndarray:
     return _inverse_coefficients(values, scalar_last)
 
 
-def _norm_samples(q: Any) -> Any:
+def _norm_samples(q: Any) -> np.ndarray | np.float64:
     """Return stable quaternion norms, using a compiled loop for large batches."""
     values = _components(q, 4, "quaternion")
     if values.size // 4 >= 128:
@@ -1049,7 +1091,7 @@ def _numba_rotate_kernel() -> Any:
     if not _NUMBA_CHECKED:
         _NUMBA_CHECKED = True
         try:
-            from numba import njit
+            from numba import njit  # noqa: PLC0415 - optional JIT, loaded on first eligible batch
             _NUMBA_ROTATE = njit(cache=True, nogil=True)(_rotate_numba_impl)
         except Exception as exc:  # noqa: BLE001
             # Keep the pure NumPy path usable with a broken optional runtime.
@@ -1230,110 +1272,14 @@ def _matrix_components(q: Any, epsilon: int, scalar_last: bool, kind: str) -> np
     return _result(out)
 
 
+@dataclass(frozen=True, eq=False)
+class _Direction:
+    unit: np.ndarray
+    scale: np.ndarray
+    scaled_norm: np.ndarray
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _direction(v: np.ndarray, allow_zero: bool = False) -> tuple:
+def _direction(v: np.ndarray, allow_zero: bool = False) -> _Direction:
     """Return unit directions, maximum magnitude, and scaled norms."""
     with np.errstate(all="ignore"):
         scale = np.max(np.abs(v), axis=-1, keepdims=True)
@@ -1342,21 +1288,20 @@ def _direction(v: np.ndarray, allow_zero: bool = False) -> tuple:
         parts = np.divide(v, scale, out=np.zeros_like(v), where=scale != 0)
         length = np.sqrt(np.sum(parts * parts, axis=-1, keepdims=True))
         unit = np.divide(parts, length, out=np.zeros_like(parts), where=length != 0)
-    return unit, scale, length
+    return _Direction(unit=unit, scale=scale, scaled_norm=length)
 
 
 def _map_scalar(
     function: Callable[..., Any],
     *values: Any,
-    component_arguments: dict[int, tuple[int, str]],
+    component_arguments: Sequence[_ComponentArgument],
     result_shape: tuple[int, ...],
     dtype: Any = np.float64,
 ) -> np.ndarray:
     """Apply a scalar reference operation over broadcast NumPy batch axes."""
-    indices = sorted(component_arguments)
     arrays = [
-        _components(values[index], *component_arguments[index])
-        for index in indices
+        _components(values[index], argument.width, argument.name)
+        for index, argument in enumerate(component_arguments)
     ]
     # Component widths differ for mixed operations such as boxplus (4 and 3),
     # so broadcast only the leading batch shapes and keep each final
@@ -1371,7 +1316,7 @@ def _map_scalar(
     out = np.empty(shape + result_shape, dtype=dtype)
     for batch_index in np.ndindex(shape):
         arguments = list(values)
-        for index, array in zip(indices, broadcast):
+        for index, array in enumerate(broadcast):
             arguments[index] = tuple(float(value) for value in array[batch_index])
         out[batch_index] = function(*arguments)
     return _result(out)
@@ -1380,7 +1325,7 @@ def _map_scalar(
 def _map_scalar_ordered(
     function: Callable[..., Any],
     *values: Any,
-    component_arguments: dict[int, tuple[int, str]],
+    component_arguments: Sequence[_ComponentArgument],
     result_shape: tuple[int, ...],
     array_scalar_last: bool,
     function_scalar_last: bool,
@@ -1397,11 +1342,12 @@ def _map_scalar_ordered(
                            result_shape=result_shape, dtype=dtype)
 
     quaternion_arguments = tuple(
-        index for index, (width, _) in component_arguments.items() if width == 4
+        index for index, argument in enumerate(component_arguments) if argument.width == 4
     )
 
-    def reorder_quaternion(value: Any, source_scalar_last: bool) -> tuple[float, ...]:
-        coefficients = tuple(float(component) for component in value)
+    def reorder_quaternion(
+        coefficients: Sequence[float], source_scalar_last: bool
+    ) -> tuple[float, float, float, float]:
         if source_scalar_last:
             x, y, z, w = coefficients
             return w, x, y, z
@@ -1450,7 +1396,7 @@ def _from_rotvec_samples(
     return _map_scalar_ordered(
         function,
         vectors,
-        component_arguments={0: (3, "rotation vector")},
+        component_arguments=_ROTVEC_ARGS,
         result_shape=(4,),
         array_scalar_last=array_scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1482,7 +1428,7 @@ def _to_rotvec_samples(
     return _map_scalar_ordered(
         function,
         quaternions,
-        component_arguments={0: (4, "quaternion")},
+        component_arguments=_QUATERNION_ARGS,
         result_shape=(3,),
         array_scalar_last=scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1520,7 +1466,7 @@ def _nlerp_samples(
                     return _result(result.reshape(shape + (4,)))
     return _map_scalar_ordered(
         function, q0, q1, t, shortest,
-        component_arguments={0: (4, "q0"), 1: (4, "q1")},
+        component_arguments=_QUATERNION_PAIR_ARGS,
         result_shape=(4,),
         array_scalar_last=array_scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1575,7 +1521,7 @@ def _from_mrp_samples(
                 return _result(result.reshape(values.shape[:-1] + (4,)))
     return _map_scalar_ordered(
         function, mrps,
-        component_arguments={0: (3, "sigma")},
+        component_arguments=_MRP_ARGS,
         result_shape=(4,),
         array_scalar_last=array_scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1602,7 +1548,7 @@ def _to_mrp_samples(
                     return _result(result.reshape(values.shape[:-1] + (3,)))
     return _map_scalar_ordered(
         function, quaternions,
-        component_arguments={0: (4, "quaternion")},
+        component_arguments=_QUATERNION_ARGS,
         result_shape=(3,),
         array_scalar_last=scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1635,8 +1581,7 @@ def _boxplus_samples(
     scalar_last: bool, function_scalar_last: bool,
 ) -> np.ndarray:
     """Compose batched attitudes and rotation-vector increments."""
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     attitude = _components(q, 4, "quaternion")
     vectors = _components(delta, 3, "delta")
     try:
@@ -1663,8 +1608,7 @@ def _boxminus_samples(
     epsilon: int, scalar_last: bool, function_scalar_last: bool,
 ) -> np.ndarray:
     """Find broadcasted local attitude differences in rotation-vector form."""
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     target, base = _components(q, 4, "q"), _components(reference, 4, "reference")
     try:
         target, base = np.broadcast_arrays(target, base)
@@ -1694,8 +1638,7 @@ def _quaternion_derivative_samples(
     q: Any, omega: Any, frame: str, epsilon: int, scalar_last: bool
 ) -> np.ndarray:
     """Build batched quaternion derivatives through the compiled product path."""
-    if frame not in ("body", "world"):
-        raise ValueError("frame must be 'body' or 'world'")
+    frame = _frame(frame)
     attitude = _components(q, 4, "quaternion")
     rates = _components(omega, 3, "omega")
     try:
@@ -1761,7 +1704,8 @@ def _normalized_weight_rows(
     """Normalize valid weight rows without overflowing their finite sum."""
     if weights is None:
         return np.full((groups, count), 1.0 / count, dtype=np.float64)
-    rows = np.ascontiguousarray(weights.reshape((groups, count))).copy()
+    # Normalize in place on one owned buffer, including for strided inputs.
+    rows = weights.copy(order="C").reshape(groups, count)
     for group in range(groups):
         scale = np.max(rows[group])
         if scale <= 0.0 or np.any(rows[group] < 0.0):
@@ -2028,8 +1972,8 @@ def _make_sign_continuous(function: Callable[..., Any], quaternions: Any) -> np.
                 _NUMBA_ROTATION_KERNELS.pop("make_sign_continuous", None)
                 _warn_numba_failure("sign-continuous sequence", exc)
             else:
-                for index in np.flatnonzero(ambiguous):
-                    result[index] = function(sequences[index])
+                for row in np.flatnonzero(ambiguous):
+                    result[row] = function(sequences[row])
                 return _result(result.reshape(samples.shape))
     out = np.empty_like(samples)
     for index in np.ndindex(samples.shape[:-2]):
@@ -2060,8 +2004,7 @@ def _integrate_angular_velocity_samples(
     count = prod(batch_shape)
     work = count * (rates.shape[-2] - 1)
     if not count or work >= 128:
-        if frame not in ("body", "world"):
-            raise ValueError("frame must be 'body' or 'world'")
+        frame = _frame(frame)
         if method not in ("left", "midpoint"):
             raise ValueError("method must be 'left' or 'midpoint'")
     if not count:
@@ -2235,7 +2178,6 @@ def _dot_quaternions(lhs: Any, rhs: Any) -> np.ndarray:
                 _warn_numba_failure("dot product", exc)
             else:
                 if np.any(needs_exact):
-                    from .scalar import dot as scalar_dot
 
                     for index in np.flatnonzero(needs_exact):
                         result[index] = scalar_dot(left[index], right[index])
@@ -2279,7 +2221,6 @@ def _dot_quaternions(lhs: Any, rhs: Any) -> np.ndarray:
         )
 
     if np.any(needs_exact):
-        from .scalar import dot as scalar_dot
 
         flat_a = a.reshape((-1, 4))
         flat_b = b.reshape((-1, 4))
@@ -2420,7 +2361,7 @@ def _swing_twist_samples(
         raise ValueError("component batch dimensions are not broadcastable") from exc
 
     values = _normalize_samples(values)
-    direction, _, _ = _direction(axes)
+    direction = _direction(axes).unit
     if scalar_last:
         x, y, z, scalar = np.moveaxis(values, -1, 0)
     else:
@@ -2577,7 +2518,6 @@ def _from_rotation_matrix(matrix: Any, epsilon: int, scalar_last: bool,
     tolerance = _factor(atol, "atol")
     if tolerance < 0.0 or tolerance >= 1.0:
         raise ValueError("atol must be in [0, 1)")
-    from .scalar import from_rotation_matrix as _from_matrix_scalar
     flat = np.ascontiguousarray(a.reshape((-1, 3, 3)))
     if len(flat) >= 128:
         kernel = _numba_rotation_kernel("from_rotation_matrix")
@@ -2597,14 +2537,14 @@ def _from_rotation_matrix(matrix: Any, epsilon: int, scalar_last: bool,
                     # the tolerance boundary, defer to the scalar fsum-based
                     # validator so acceptance remains identical.
                     for index in np.flatnonzero(status == 2):
-                        _from_matrix_scalar(flat[index], tolerance)
+                        scalar_from_rotation_matrix(flat[index], tolerance)
                     result = quaternions.reshape(a.shape[:-2] + (4,))
                     if epsilon < 0:
                         result[..., 1:] *= -1.0
                     if scalar_last:
                         result = result[..., (1, 2, 3, 0)]
                     return _result(_canonicalize(result, scalar_last, epsilon))
-    quaternions = [_from_matrix_scalar(item, tolerance) for item in flat]
+    quaternions = [scalar_from_rotation_matrix(item, tolerance) for item in flat]
     result = np.asarray(quaternions, dtype=np.float64).reshape(a.shape[:-2] + (4,))
     if epsilon < 0:
         result[..., 1:] *= -1.0
@@ -2633,8 +2573,8 @@ def _from_two_vectors(source: Any, target: Any, epsilon: int,
                 if not valid:
                     raise ValueError("axis must be nonzero")
                 return _result(result.reshape(a.shape[:-1] + (4,)))
-    ua, _, _ = _direction(a)
-    ub, _, _ = _direction(b)
+    ua = _direction(a).unit
+    ub = _direction(b).unit
     cross = np.cross(ua, ub)
     summed = ua + ub
     sum_norm = np.hypot(np.hypot(summed[..., 0], summed[..., 1]), summed[..., 2])
@@ -2644,7 +2584,7 @@ def _from_two_vectors(source: Any, target: Any, epsilon: int,
     least_aligned = np.argmin(np.abs(ua), axis=-1)
     basis = np.eye(3, dtype=np.float64)[least_aligned]
     anti_axis = np.cross(ua, basis)
-    anti_axis, _, _ = _direction(anti_axis)
+    anti_axis = _direction(anti_axis).unit
     vector = np.divide(
         cross,
         sum_norm[..., None],

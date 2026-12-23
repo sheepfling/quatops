@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import inspect
 from contextlib import ExitStack
+from typing import get_type_hints
 from unittest.mock import patch
 
 import numpy as np
 import pytest
 
+import quatops.numpy as namespace
+import quatops.numpy.hamilton as hamilton_namespace
+import quatops.numpy.jpl as jpl_namespace
 from quatops import dataclass as legacy_dataclass
 from quatops import namedtuple as legacy_namedtuple
 from quatops import scalar as legacy_scalar
@@ -20,8 +24,6 @@ from quatops.jpl import namedtuple as j_namedtuple
 from quatops.jpl import scalar as j_scalar
 from quatops.numpy.hamilton import wxyz as h_numpy
 from quatops.numpy.jpl import xyzw as j_numpy
-
-from .typing_tests import get_type_hints
 
 SCALAR_PAIRS = ((legacy_scalar, h_scalar), (legacy_namedtuple, h_namedtuple),
                 (legacy_dataclass, h_dataclass))
@@ -175,9 +177,6 @@ class HamiltonNamespaceTests:
         np.testing.assert_array_equal(q, old)
 
     def test_numpy_namespace_requires_convention_and_layout_modules(self) -> None:
-        import quatops.numpy as namespace
-        import quatops.numpy.hamilton as hamilton_namespace
-        import quatops.numpy.jpl as jpl_namespace
 
         for module in (namespace, hamilton_namespace, jpl_namespace):
             assert not hasattr(module, 'multiply')

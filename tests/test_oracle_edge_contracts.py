@@ -32,7 +32,7 @@ def _empty_quaternions(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_zero_and_singular_quaternion_contracts(
     backend_name: str,
@@ -81,7 +81,7 @@ def test_zero_and_singular_quaternion_contracts(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_rotation_and_matrix_singular_cases_are_rejected(
     backend_name: str,
@@ -114,7 +114,7 @@ def test_rotation_and_matrix_singular_cases_are_rejected(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_matrix_conversion_tolerances_accept_only_documented_noise(
     backend_name: str,
@@ -154,7 +154,7 @@ def test_matrix_conversion_tolerances_accept_only_documented_noise(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_rotation_vector_zero_small_and_half_turn_limits(
     backend_name: str,
@@ -190,7 +190,7 @@ def test_rotation_vector_zero_small_and_half_turn_limits(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     [backend for backend in BACKENDS if backend[3]],
-    ids=[backend[0] for backend in BACKENDS if backend[3]],
+    ids=[backend.name for backend in BACKENDS if backend[3]],
 )
 def test_numpy_empty_batches_keep_component_and_matrix_axes(
     backend_name: str,

@@ -13,7 +13,7 @@ import pytest
 
 from scripts import REGISTRY, sola
 from scripts.behavior_contracts import Case, cases, results
-from scripts.core_catalog import load_catalog, rows, write_report
+from scripts.core_catalog import OperationKey, load_catalog, rows, write_report
 from tests import oracle_support
 
 
@@ -22,8 +22,8 @@ class Evidence:
 
     def __init__(self, expected: Iterable[Case]) -> None:
         self.reports: dict[str, dict[str, pytest.TestReport]] = {case["nodeid"]: {} for case in expected}
-        self.pending: set[tuple[str, str]] = set()
-        self.passed: dict[tuple[str, str], dict[str, str]] = {}
+        self.pending: set[OperationKey] = set()
+        self.passed: dict[OperationKey, dict[str, str]] = {}
 
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         self.pending.clear()
@@ -52,7 +52,7 @@ class ObservedBackend(ModuleType):
 
         def record(*args: object, **kwargs: object) -> object:
             value = operation(*args, **kwargs)
-            self.evidence.pending.add((self.module.__name__, name))
+            self.evidence.pending.add(OperationKey(self.module.__name__, name))
             return value
 
         return record
@@ -82,8 +82,8 @@ def main() -> int:
     original = oracle_support.BACKENDS
     # Oracle parametrization captures BACKENDS at collection time.
     oracle_support.BACKENDS = tuple(
-        (name, ObservedBackend(module, evidence), jpl, batch, first)
-        for name, module, jpl, batch, first in original
+        backend._replace(module=ObservedBackend(backend.module, evidence))
+        for backend in original
     )
     try:
         result = pytest.main(

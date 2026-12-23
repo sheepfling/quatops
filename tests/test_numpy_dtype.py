@@ -114,3 +114,13 @@ class NumPyDtypeTests:
         assert np.isfinite(values).all()
         with pytest.raises(ValueError):
             qnp.norm(values)
+
+
+def test_rotation_mean_preserves_strided_broadcast_weights() -> None:
+    samples = np.broadcast_to([1.0, 0.0, 0.0, 0.0], (2, 128, 4))
+    source = np.arange(1.0, 257.0)
+    weights = source[::2]
+    weights.flags.writeable = False
+    result = qnp.rotation_mean(samples, weights=weights)
+    np.testing.assert_allclose(result, samples[:, 0])
+    np.testing.assert_array_equal(source, np.arange(1.0, 257.0))

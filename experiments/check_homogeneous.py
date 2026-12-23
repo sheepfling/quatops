@@ -124,7 +124,7 @@ def extra_checks(module: ModuleType) -> bool:
     return passed == 4
 
 def array_checks(module: ModuleType) -> bool:
-    import numpy as np
+    import numpy as np  # noqa: PLC0415 - optional for scalar-only runs
 
     q = np.array([[[1.0, 0.0, 0.0, 0.0]], [[1.0, 0.0, 0.0, 1.0]]])
     v = np.array([[[1e308, 1e-308, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]])

@@ -15,6 +15,8 @@ from numpy.testing import assert_array_equal
 from quatops import _numpy, _numpy_numba_kernels
 from quatops.engines import SignedAxisMap
 from quatops.engines import numpy as engine_numpy
+from quatops.jpl import numpy_wxyz, numpy_xyzw
+from quatops.jpl import scalar as jpl_scalar
 from quatops.numpy.hamilton import wxyz, xyzw
 
 COUNT = 128
@@ -51,8 +53,6 @@ def _identity_inputs() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _assert_numpy_operations() -> None:
-    from quatops.jpl import numpy_wxyz, numpy_xyzw
-    from quatops.jpl import scalar as jpl_scalar
 
     scalar_first, scalar_last, vectors = _identity_inputs()
     axis_map = SignedAxisMap(("y", "-z", "x"))

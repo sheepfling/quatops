@@ -61,7 +61,7 @@ def _jacobians(vector: np.ndarray) -> tuple[np.ndarray, ...]:
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_left_and_right_product_matrices_match_numpy_quaternion_basis_products(
     backend_name: str,
@@ -153,7 +153,7 @@ def test_left_and_right_product_matrices_match_numpy_quaternion_basis_products(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_skew_and_so3_jacobians_match_explicit_closed_forms(
     backend_name: str,
@@ -209,7 +209,7 @@ def test_skew_and_so3_jacobians_match_explicit_closed_forms(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_homogeneous_transforms_and_adjoint_match_scipy(
     backend_name: str,
@@ -269,7 +269,7 @@ def test_homogeneous_transforms_and_adjoint_match_scipy(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_sola_rotated_vector_derivative(
     backend_name: str,

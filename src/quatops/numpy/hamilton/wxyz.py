@@ -2,7 +2,9 @@
 
 Each quaternion stores its scalar coefficient first, in ``wxyz`` order.
 
-All functions return float64 arrays (or a float64 scalar for a single norm).
+Numeric arrays use float64. For one rotation, norm and rotation distance
+return float64 scalars and rotation equivalence returns a NumPy boolean.
+Euler extraction with status also returns a gimbal-lock flag.
 Leading axes broadcast for binary operations. Inputs must have boolean, signed
 or unsigned integer, or real floating dtype. They are cast to float64, which
 can round or underflow; non-finite values after casting raise ValueError.
@@ -14,7 +16,7 @@ from typing import Any, Union
 
 import numpy as np
 
-from ... import scalar as _advanced_scalar
+from ... import scalar
 from ..._numpy import (
     _algebraic,
     _align_sign_samples,
@@ -26,9 +28,7 @@ from ..._numpy import (
     _canonicalize,
     _commutator_samples,
     _component_transform,
-    _components,
     _conjugate_samples,
-    _direction,
     _dot_quaternions,
     _euler_from_angles,
     _euler_to_angles,
@@ -53,7 +53,6 @@ from ..._numpy import (
     _power_quaternion_samples,
     _quaternion_derivative_samples,
     _random_quaternion,
-    _result,
     _right_divide,
     _rotate,
     _rotation_covariance,
@@ -73,6 +72,7 @@ from ..._numpy import (
     _to_rotvec_samples,
     _vector_part,
 )
+from ..._numpy_support import _components, _result
 from ...typing import EulerResult
 
 __all__ = [
@@ -227,27 +227,6 @@ def rotate(q: Any, v: Any) -> np.ndarray:
     return _rotate(q, v, scalar_last=False, epsilon=1)
 
 
-def _canonical_rotation_quaternion(q: np.ndarray) -> np.ndarray:
-    """Canonicalize sign before scaling; do not modify the input."""
-    w, x, y, z = np.moveaxis(q, -1, 0)
-    first = np.where(x != 0, x, np.where(y != 0, y, z))
-    flip = (w < 0) | ((w == 0) & (first < 0))
-    with np.errstate(all="ignore"):
-        out = np.where(flip[..., None], -q, q)
-    return np.where(out == 0, 0.0, out)
-
-
-def _from_unit_axis_angle(axis: np.ndarray, angle: np.ndarray) -> np.ndarray:
-    with np.errstate(all="ignore"):
-        half = angle * 0.5
-        w = np.cos(half)
-        # Treat the float values +pi and -pi as exact half turns; no tolerance.
-        w = np.where(np.abs(angle) == np.pi, 0.0, w)
-        vector = axis * np.sin(half)[..., None]
-        q = np.concatenate((w[..., None], vector), axis=-1)
-    return _canonical_rotation_quaternion(_result(q))
-
-
 def from_axis_angle(a: Any) -> np.ndarray:
     """Convert (..., 4) (axis x/y/z, radians) to canonical unit quaternions.
 
@@ -264,37 +243,8 @@ def from_rotvec(r: Any) -> np.ndarray:
     See Solà (2017), Eqs. 97–98.
     """
     return _from_rotvec_samples(
-        _advanced_scalar.from_rotvec, r, 1, _SCALAR_LAST, False
+        scalar.from_rotvec, r, 1, _SCALAR_LAST, False
     )
-
-
-def _axis_angle(q: Any) -> tuple:
-    a = _components(q, 4, "quaternion")
-    if np.any(np.all(a == 0, axis=-1)):
-        raise ValueError("zero quaternion has no rotation")
-    a = _canonical_rotation_quaternion(a)
-    axis, vector_scale, length = _direction(a[..., 1:], allow_zero=True)
-    vscale = vector_scale[..., 0]
-    magnitude = length[..., 0]
-    w = a[..., 0]
-    with np.errstate(all="ignore"):
-        scale = np.maximum(w, vscale)
-        angle = 2.0 * np.arctan2((vscale / scale) * magnitude, w / scale)
-        # For tiny ratios, preserve 2*v/w even when v/w rounds to zero.
-        # This is the linear limit of 2*atan(v/w); at this threshold the
-        # omitted cubic correction is below binary64 precision.
-        tiny = (w > 0) & (vscale <= w * 1e-8)
-        v_mantissa, v_exponent = np.frexp(vscale)
-        w_mantissa, w_exponent = np.frexp(w)
-        small_angle = np.ldexp(
-            (2.0 * v_mantissa / w_mantissa) * magnitude,
-            v_exponent - w_exponent,
-        )
-        angle = np.where(tiny, small_angle, angle)
-        axis = np.where((angle == 0)[..., None], np.array([1.0, 0.0, 0.0]), axis)
-        axis = np.where(axis == 0, 0.0, axis)
-        angle = np.where(angle == 0, 0.0, angle)
-    return _result(axis), _result(angle)
 
 
 def to_axis_angle(q: Any) -> np.ndarray:
@@ -312,7 +262,7 @@ def to_rotvec(q: Any) -> np.ndarray:
     See Solà (2017), Eqs. 102–104.
     """
     return _to_rotvec_samples(
-        _advanced_scalar.to_rotvec, q, 1, _SCALAR_LAST, False
+        scalar.to_rotvec, q, 1, _SCALAR_LAST, False
     )
 
 
@@ -362,7 +312,7 @@ def cosh(q: Any) -> np.ndarray:
 
 def tanh(q: Any) -> np.ndarray:
     """Return quaternion hyperbolic tangent as sinh(q) / cosh(q)."""
-    return _analytic_samples(_advanced_scalar.tanh, q, "tanh", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.tanh, q, "tanh", _SCALAR_LAST, False)
 
 
 def power(q: Any, exponent: Any) -> np.ndarray:
@@ -449,7 +399,7 @@ def integrate_angular_velocity(q: Any, omega: Any, dt: Any, frame: str = "body")
 
 def tan(q: Any) -> np.ndarray:
     """Return the algebraic quaternion tangent ``sin(q) / cos(q)``."""
-    return _analytic_samples(_advanced_scalar.tan, q, "tan", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.tan, q, "tan", _SCALAR_LAST, False)
 
 
 def dot(lhs: Any, rhs: Any) -> np.ndarray:
@@ -509,7 +459,7 @@ def asin(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.asin, q, "asin", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.asin, q, "asin", _SCALAR_LAST, False)
 
 
 def acos(q: Any) -> np.ndarray:
@@ -517,7 +467,7 @@ def acos(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.acos, q, "acos", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.acos, q, "acos", _SCALAR_LAST, False)
 
 
 def atan(q: Any) -> np.ndarray:
@@ -525,7 +475,7 @@ def atan(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.atan, q, "atan", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.atan, q, "atan", _SCALAR_LAST, False)
 
 
 def asinh(q: Any) -> np.ndarray:
@@ -533,7 +483,7 @@ def asinh(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.asinh, q, "asinh", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.asinh, q, "asinh", _SCALAR_LAST, False)
 
 
 def acosh(q: Any) -> np.ndarray:
@@ -541,7 +491,7 @@ def acosh(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.acosh, q, "acosh", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.acosh, q, "acosh", _SCALAR_LAST, False)
 
 
 def atanh(q: Any) -> np.ndarray:
@@ -549,7 +499,7 @@ def atanh(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.atanh, q, "atanh", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.atanh, q, "atanh", _SCALAR_LAST, False)
 
 
 def expm1(q: Any) -> np.ndarray:
@@ -557,7 +507,7 @@ def expm1(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.expm1, q, "expm1", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.expm1, q, "expm1", _SCALAR_LAST, False)
 
 
 def log1p(q: Any) -> np.ndarray:
@@ -565,7 +515,7 @@ def log1p(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.log1p, q, "log1p", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.log1p, q, "log1p", _SCALAR_LAST, False)
 
 
 def log2(q: Any) -> np.ndarray:
@@ -573,7 +523,7 @@ def log2(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.log2, q, "log2", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.log2, q, "log2", _SCALAR_LAST, False)
 
 
 def log10(q: Any) -> np.ndarray:
@@ -581,7 +531,7 @@ def log10(q: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _analytic_samples(_advanced_scalar.log10, q, "log10", _SCALAR_LAST, False)
+    return _analytic_samples(scalar.log10, q, "log10", _SCALAR_LAST, False)
 
 
 def power_quaternion(q: Any, exponent: Any) -> np.ndarray:
@@ -590,7 +540,7 @@ def power_quaternion(q: Any, exponent: Any) -> np.ndarray:
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
     return _power_quaternion_samples(
-        _advanced_scalar.power_quaternion, q, exponent, 1,
+        scalar.power_quaternion, q, exponent, 1,
         _SCALAR_LAST, False,
     )
 
@@ -645,7 +595,7 @@ def integrate_angular_velocity_samples(
     See Solà (2017), Eqs. 218–219.
     """
     return _integrate_angular_velocity_samples(
-        _advanced_scalar.integrate_angular_velocity_samples, q, omegas, times, frame, method
+        scalar.integrate_angular_velocity_samples, q, omegas, times, frame, method
     )
 
 
@@ -657,7 +607,7 @@ def boxplus(q: Any, delta: Any, frame: str = "body") -> np.ndarray:
     See Solà (2017), Eqs. 157–162.
     """
     return _boxplus_samples(
-        _advanced_scalar.from_rotvec, q, delta, frame, 1, _SCALAR_LAST, False
+        scalar.from_rotvec, q, delta, frame, 1, _SCALAR_LAST, False
     )
 
 
@@ -669,7 +619,7 @@ def boxminus(q: Any, reference: Any, frame: str = "body") -> np.ndarray:
     See Solà (2017), Eqs. 157–162.
     """
     return _boxminus_samples(
-        _advanced_scalar.to_rotvec, q, reference, frame, 1, _SCALAR_LAST, False
+        scalar.to_rotvec, q, reference, frame, 1, _SCALAR_LAST, False
     )
 
 
@@ -679,7 +629,7 @@ def nlerp(q0: Any, q1: Any, t: Any, shortest: bool = True) -> np.ndarray:
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
     return _nlerp_samples(
-        _advanced_scalar.nlerp, q0, q1, t, shortest,
+        scalar.nlerp, q0, q1, t, shortest,
         array_scalar_last=_SCALAR_LAST, function_scalar_last=False,
     )
 
@@ -707,7 +657,7 @@ def make_sign_continuous(quaternions: Any) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _make_sign_continuous(_advanced_scalar.make_sign_continuous, quaternions)
+    return _make_sign_continuous(scalar.make_sign_continuous, quaternions)
 
 
 def from_euler(angles: Any, sequence: str = "xyz", *, degrees: bool = False,
@@ -752,7 +702,7 @@ def from_mrp(sigma: Any) -> np.ndarray:
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
     return _from_mrp_samples(
-        _advanced_scalar.from_mrp, sigma, 1, _SCALAR_LAST, False
+        scalar.from_mrp, sigma, 1, _SCALAR_LAST, False
     )
 
 
@@ -762,7 +712,7 @@ def to_mrp(q: Any) -> np.ndarray:
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
     return _to_mrp_samples(
-        _advanced_scalar.to_mrp, q, 1, _SCALAR_LAST, False
+        scalar.to_mrp, q, 1, _SCALAR_LAST, False
     )
 
 
@@ -780,7 +730,7 @@ def rotation_mean(quaternions: Any, weights: Any = None, method: str = "markley"
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _rotation_mean(_advanced_scalar.rotation_mean, quaternions, weights,
+    return _rotation_mean(scalar.rotation_mean, quaternions, weights,
                           method, tolerance, max_iterations)
 
 
@@ -790,7 +740,7 @@ def rotation_covariance(quaternions: Any, mean: Any = None, weights: Any = None,
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _rotation_covariance(_advanced_scalar.rotation_covariance, quaternions,
+    return _rotation_covariance(scalar.rotation_covariance, quaternions,
                                 mean, weights, frame)
 
 
@@ -799,7 +749,7 @@ def align_vectors(source: Any, target: Any, weights: Any = None) -> np.ndarray:
 
     NumPy inputs preserve batch axes; compatible leading axes broadcast.
     """
-    return _align_vectors(_advanced_scalar.align_vectors, source, target, weights)
+    return _align_vectors(scalar.align_vectors, source, target, weights)
 
 
 def random_quaternion(size: Any = None, rng: Any = None) -> np.ndarray:

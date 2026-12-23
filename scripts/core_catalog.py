@@ -8,9 +8,15 @@ import json
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, NamedTuple, TextIO
 
 from scripts import CATALOG
+from scripts.sola import references
+
+
+class OperationKey(NamedTuple):
+    module: str
+    operation: str
 
 
 def unique_keys(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
@@ -44,10 +50,10 @@ def matrix(catalog: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def rows(
-    catalog: Mapping[str, Any], evidence: Mapping[tuple[str, str], Mapping[str, str]]
+    catalog: Mapping[str, Any], evidence: Mapping[OperationKey, Mapping[str, str]]
 ) -> Iterator[dict[str, Any]]:
     for row in matrix(catalog):
-        calls = evidence.get((row["module"], row["operation"]), {})
+        calls = evidence.get(OperationKey(row["module"], row["operation"]), {})
         test = row["expected_test"]
         primary = calls.get(test, "")
         yield {
@@ -131,8 +137,6 @@ def main() -> None:
             continue
         matches.append(row)
     if include_references:
-        from scripts.sola import references
-
         index = references(catalog)
         for row in matches:
             row["sola"] = [

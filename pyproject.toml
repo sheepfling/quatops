@@ -89,7 +89,23 @@ markers = [
     "benchmark: opt-in performance measurements; no timing thresholds",
 ]
 
+[tool.mypy]
+warn_unused_ignores = true
+disallow_untyped_defs = true
+disallow_untyped_decorators = true
+no_implicit_reexport = true
+warn_redundant_casts = true
+check_untyped_defs = true
+extra_checks = true
+
+# Numba 0.60 and the SciPy oracle lack stubs on 3.9. numpy-quaternion
+# ships no stubs. Installed type information still takes precedence.
+[[tool.mypy.overrides]]
+module = ["numba", "quaternion", "scipy.spatial.transform"]
+ignore_missing_imports = true
+
 [tool.pyright]
+strict = ["tests/typing_tests"]
 pythonVersion = "3.9"
 include = [
     "src",
@@ -102,12 +118,15 @@ include = [
 [tool.ruff]
 target-version = "py39"
 
+[tool.ruff.lint.isort]
+known-first-party = ["experiments", "quatops", "scripts", "tests"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint]
 extend-select = [
-    "F403", "RUF022", "D100", "D101", "D102", "D103", "D104", "D106", "D207", "D209",
+    "I", "PLC0415", "UP", "F403", "RUF022", "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D207", "D209",
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
 ]
 

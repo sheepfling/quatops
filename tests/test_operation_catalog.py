@@ -72,7 +72,7 @@ def test_catalog_matches_exports(
             assert getattr(alias, key) is getattr(module, key), key
 
 
-@pytest.mark.parametrize("name", [row[0] for row in BACKENDS])
+@pytest.mark.parametrize("name", [row.name for row in BACKENDS])
 def test_backend_can_be_first_import(name: str) -> None:
     script = f"""import sys
 from pathlib import Path
@@ -116,7 +116,7 @@ def test_all_documented_backends_have_oracle_entries() -> None:
             expected.update(
                 names[:1] if names[0].startswith("quatops.numpy.") else names
             )
-    actual = [backend[0] for backend in BACKENDS]
+    actual = [backend.name for backend in BACKENDS]
     assert len(actual) == len(set(actual))
     assert set(actual) == expected == set(load_catalog()["backends"])
 
@@ -274,7 +274,7 @@ def test_find_canonical_operations(
         assert callable(getattr(importlib.import_module(module), row["operation"]))
 
 
-@pytest.mark.parametrize("name", [row[0] for row in BACKENDS])
+@pytest.mark.parametrize("name", [row.name for row in BACKENDS])
 def test_public_equation_citations(name: str) -> None:
     """Every mapped operation cites at least one of its own exact equation groups."""
     catalog = load_catalog()

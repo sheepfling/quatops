@@ -13,6 +13,11 @@ import pytest
 
 from scripts import ci
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
 
 def test_clean_checkout_then_repeat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -35,6 +40,9 @@ def test_clean_checkout_then_repeat(
         "scripts.verify_core",
         "pytest",
     ]
+    assert {"src/quatops", "scripts"} <= set(checks[1])
+    consumers = Path("tests/typing_tests").glob("*consumer.py")
+    assert {path.as_posix() for path in consumers} <= set(checks[1])
     assert "--require-complete" in checks[3]
 
     python.parent.mkdir()
@@ -138,11 +146,6 @@ def test_catalog_exports_work_without_site_packages(command: str, key: str) -> N
 
 def test_alpha_python_floor() -> None:
     """The baseline is intentional even when local verification uses newer Python."""
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     with (ci.ROOT / "pyproject.toml").open("rb") as stream:
         project = tomllib.load(stream)
     assert project["project"]["requires-python"] == ">=3.9"

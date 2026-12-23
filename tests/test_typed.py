@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 
 from quatops import dataclass, namedtuple, scalar
+from quatops.jpl import dataclass as jpl_dataclass
+from quatops.jpl import namedtuple as jpl_namedtuple
 
 try:
     from scipy.spatial.transform import Rotation
@@ -156,3 +158,18 @@ class DataclassTests(BackendAssertions):
             self.assert_components_close(
                 dataclass.inverse(q), scalar.inverse(q), rel_tol=1e-15, abs_tol=0.0
             )
+
+
+@pytest.mark.parametrize("backend", [dataclass, namedtuple, jpl_dataclass, jpl_namedtuple])
+def test_same_layout_record_reuse_requires_validated_float_fields(backend: ModuleType) -> None:
+    convert = (backend.from_xyzw if backend in (jpl_dataclass, jpl_namedtuple)
+               else backend.from_wxyz)
+    original = backend.Quaternion(1.0, 2.0, 3.0, 4.0)
+    assert convert(original) is original
+    integral = backend.Quaternion(1, 2, 3, 4)
+    converted = convert(integral)
+    assert type(converted) is backend.Quaternion
+    assert all(type(value) is float for value in converted)
+    assert tuple(converted) == tuple(original)
+    with pytest.raises(ValueError, match="finite"):
+        convert(backend.Quaternion(1.0, 2.0, math.nan, 4.0))
