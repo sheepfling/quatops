@@ -1,0 +1,105 @@
+% Original QuatOps study notes. Build from the checkout as described in README.md.
+\documentclass[12pt,letterpaper]{article}
+\usepackage[margin=0.86in]{geometry}
+\usepackage{amsmath,amssymb,tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{hyperref}
+\definecolor{ink}{HTML}{18334C}
+\definecolor{sea}{HTML}{007368}
+\definecolor{rust}{HTML}{AB4826}
+\hypersetup{colorlinks=true,urlcolor=sea,pdftitle={Hamilton and JPL in QuatOps}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\newcommand{\sheet}[2]{{\small\color{sea}\sffamily\bfseries QUATOPS\quad / \quad #1}\par
+{\LARGE\color{ink}\sffamily\bfseries #2}\par\smallskip}
+\newcommand{\topic}[1]{\par\medskip{\large\color{ink}\sffamily\bfseries #1}\par}
+\newcommand{\sol}[2]{\href{https://arxiv.org/pdf/1711.02508v1\#page=#1}{#2}}
+\newcommand{\R}{\mathbb R}
+\begin{document}
+\sheet{01 \quad ALGEBRA}{Which product does the data use?}
+Start with Hamilton for new code. QuatOps applies active rotations to column
+vectors in a right-handed frame. Choose the product independently of where the
+scalar is stored. Write $p=(a,u)$ and $q=(b,v)$ with $u,v\in\R^3$.
+\begin{align*}
+H(p,q)&=(ab-u^\top v,\;av+bu+u\times v),\\
+J(p,q)&=(ab-u^\top v,\;av+bu-u\times v).
+\end{align*}
+\textbf{Hold the coefficients fixed.} Interchange the factors in $H$.
+Only the cross term changes sign, so $J(p,q)=H(q,p)$. In particular,
+$H(i,j)=k$ and $J(i,j)=-k$. This is the flip in
+\href{https://arxiv.org/pdf/1801.07478\#page=2}{Sommer et al., Eq.\ (2)}.
+
+\textbf{Hold the rotation fixed.} Apply $C(a,u)=(a,-u)$ to both inputs.
+Since conjugation reverses Hamilton products, both paths below agree.
+\begin{center}
+\begin{tikzpicture}[>=Stealth,thick,every node/.style={text=ink}]
+\node (a) at (0,0) {$(p,q)$};
+\node (b) at (7,0) {$H(p,q)$};
+\node (c) at (0,-2) {$(Cp,Cq)$};
+\node (d) at (7,-2) {$C(H(p,q))$};
+\draw[->,sea] (a)--node[above]{Hamilton product} (b);
+\draw[->,sea] (c)--node[below]{JPL product} (d);
+\draw[->] (a)--node[left]{$C$ on each} (c);
+\draw[->] (b)--node[right]{$C$} (d);
+\end{tikzpicture}
+\end{center}
+Keep the operand order after conversion. For example, let $p$ turn about
+$+z$ and $q$ about $+x$, each by $90^\circ$. Applied to $+y$, $H(p,q)$
+gives $+z$ while $H(q,p)$ gives $-x$. The converted pair must still give $+z$.
+
+\topic{A test for a scalar-last implementation}
+For $p$ stored as $(u,a)$, write $[u]_\times v=u\times v$. Left multiplication
+in the JPL algebra has the matrix
+\[
+ L_J(p)=\begin{bmatrix}aI-[u]_\times&u\\-u^\top&a\end{bmatrix}.
+\]
+Compare the upper left block with
+\href{https://mediawiki.isr.tecnico.ulisboa.pt/images/d/db/Indirect_Kalman_Filter_for_3D_Attitude_Estimation.pdf\#page=4}{Trawny and Roumeliotis, Eq.\ (9)}.
+Hamilton in the same layout has a plus sign. A permutation alone cannot
+change the product when inputs and outputs are decoded consistently.
+\newpage
+\sheet{02 \quad ACTION}{Which direction does the map take?}
+Let $s=1/\sqrt{2}$. Looking from $+z$ toward the origin, use a positive
+quarter turn to distinguish a rotation from its inverse. Both diagrams use
+the same right-handed axes.
+\begin{center}
+\begin{tikzpicture}[>=Stealth,thick]
+\foreach \x/\sign/\tone/\labeltext in {0/1/sea/Fixed action,7/-1/rust/Reorder only}{
+\begin{scope}[xshift=\x cm]
+\draw[gray!45] (-1.7,0)--(1.7,0) (0,-1.6)--(0,1.6);
+\draw[->,ink] (0,0)--(1.5,0) node[right] {$+x$};
+\draw[->,\tone] (0,0)--(0,1.5*\sign) node[left] {$\ifnum\sign=1 +\else -\fi y$};
+\draw[->,\tone] (.85,0) arc[start angle=0,end angle=90*\sign,radius=.85];
+\node[\tone] at (0,-2.1) {\sffamily\bfseries \labeltext};
+\node at (0,-2.7) {$(0,0,\ifnum\sign=1 -\else +\fi s,s)$};
+\end{scope}}
+\end{tikzpicture}
+\end{center}
+Both inputs above are read as JPL $xyzw$. The source is Hamilton
+$(s,0,0,s)$ in $wxyz$. On the left, \texttt{from\_hamilton} preserves the
+matrix. On the right, the same vector coefficients encode its transpose.
+Negating all four entries would leave either action unchanged.
+
+\topic{Why the signs cancel in Sol\`a}
+In \sol{34}{Table 2}, both maps are passive. Define $R_{GL}$ by
+$x_G=R_{GL}x_L$. A unit Hamilton quaternion $h$ for this map gives the
+following possibilities, written scalar first to isolate the signs.
+\[
+\begin{array}{c|cc}
+\text{map}&\text{Hamilton}&\text{JPL}\\ \hline
+L\to G & h & Ch \\
+G\to L & Ch & h
+\end{array}
+\]
+Read across a row for \sol{36}{Eq.\ (146)}. Read diagonally for
+\sol{38}{Eq.\ (156)}. Inverting a unit rotation and changing algebra each
+conjugate once. QuatOps keeps direction fixed during conversion.
+For nonunit coefficients conjugation alone is not an algebraic inverse.
+
+\topic{A boundary check for spacecraft data}
+\href{https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/cspice/qxq_c.html}{NAIF's CSPICE documentation}
+maps engineering $(x,y,z,w)$ to SPICE $(w,-x,-y,-z)$ for the same matrix.
+This matches \texttt{quatops.python.jpl.to\_hamilton}. Confirm the producer's
+frames before applying this rule. The test suite checks the published
+formula without invoking CSPICE.
+\end{document}

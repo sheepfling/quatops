@@ -2,30 +2,33 @@
 
 import argparse
 import platform
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from types import ModuleType
+from typing import Optional
 
 import pytest
 
-from scripts import REGISTRY
-from scripts.behavior_contracts import cases, results
-from scripts.core_catalog import load_catalog, rows, write_report
+from scripts import REGISTRY, sola
+from scripts.behavior_contracts import Case, cases, results
+from scripts.core_catalog import OperationKey, load_catalog, rows, write_report
 from tests import oracle_support
 
 
 class Evidence:
     """Credit successful public calls only after the test has passed."""
 
-    def __init__(self, expected):
-        self.reports = {case["nodeid"]: {} for case in expected}
-        self.pending = set()
-        self.passed = {}
+    def __init__(self, expected: Iterable[Case]) -> None:
+        self.reports: dict[str, dict[str, pytest.TestReport]] = {case["nodeid"]: {} for case in expected}
+        self.pending: set[OperationKey] = set()
+        self.passed: dict[OperationKey, dict[str, str]] = {}
 
-    def pytest_runtest_setup(self, item):
+    def pytest_runtest_setup(self, item: pytest.Item) -> None:
         self.pending.clear()
 
-    def pytest_runtest_logreport(self, report):
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.nodeid in self.reports:
             self.reports[report.nodeid][report.when] = report
         if report.when == "call" and report.passed:
@@ -34,25 +37,28 @@ class Evidence:
                 self.passed.setdefault(pair, {})[test] = report.nodeid
 
 
-class ObservedBackend:
-    def __init__(self, module, evidence):
+class ObservedBackend(ModuleType):
+    """Proxy an oracle backend and track successful operation calls."""
+
+    def __init__(self, module: ModuleType, evidence: Evidence) -> None:
+        super().__init__(module.__name__)
         self.module = module
         self.evidence = evidence
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         operation = getattr(self.module, name)
         if not callable(operation) or not name.islower():
             return operation
 
-        def record(*args, **kwargs):
+        def record(*args: object, **kwargs: object) -> object:
             value = operation(*args, **kwargs)
-            self.evidence.pending.add((self.module.__name__, name))
+            self.evidence.pending.add(OperationKey(self.module.__name__, name))
             return value
 
         return record
 
 
-def dependency_version(package):
+def dependency_version(package: str) -> Optional[str]:
     try:
         return version(package)
     except PackageNotFoundError:
@@ -76,8 +82,8 @@ def main() -> int:
     original = oracle_support.BACKENDS
     # Oracle parametrization captures BACKENDS at collection time.
     oracle_support.BACKENDS = tuple(
-        (name, ObservedBackend(module, evidence), *flags)
-        for name, module, *flags in original
+        backend._replace(module=ObservedBackend(backend.module, evidence))
+        for backend in original
     )
     try:
         result = pytest.main(
@@ -103,12 +109,20 @@ def main() -> int:
     gaps = [row for row in entries if row["status"] == "gap"]
     behaviors = list(results(expected, evidence.reports))
     missing = [item for item in behaviors if item["status"] != "passed"]
+    links = list(sola.results(catalog, entries))
+    unmatched = [row for row in links if row["status"] == "gap"]
     dependencies = {
         package: dependency_version(package)
         for package in ("numpy", "numpy-quaternion", "scipy", "pytest", "numba")
     }
     exit_code = int(result) or int(
-        bool(gaps or missing or (args.require_complete and unreviewed))
+        bool(
+            gaps
+            or missing
+            or unmatched
+            or not links
+            or (args.require_complete and unreviewed)
+        )
         or not entries
     )
     report = {
@@ -120,6 +134,7 @@ def main() -> int:
         "python": platform.python_version(),
         "pytest_exit": int(result),
         "rows": entries,
+        "sola": links,
     }
     write_report(report, args.output)
     print(
@@ -132,6 +147,13 @@ def main() -> int:
     for row in gaps[:20]:
         print(f"Missing primary evidence: {row['module']}.{row['operation']}")
     print(f"{len(entries) - len(gaps)}/{len(entries)} pairs with primary evidence")
+    for row in unmatched[:20]:
+        print(
+            f"Missing Solà evidence: {row['first']} {row['operation']} {row['nodeid']}"
+        )
+    print(
+        f"{len(links) - len(unmatched)}/{len(links)} Solà identity links with evidence"
+    )
     for item in missing[:20]:
         print(f"{item['status']}: {item['nodeid']}")
     print(f"{len(behaviors) - len(missing)}/{len(behaviors)} behavior cases passed")
@@ -141,7 +163,7 @@ def main() -> int:
     if unreviewed:
         print(", ".join(unreviewed))
     print(
-        f"Reports in {args.output.resolve()} (coverage.json, coverage.csv, behaviors.csv)"
+        f"Reports in {args.output.resolve()} (coverage.json, coverage.csv, behaviors.csv, sola.csv)"
     )
     return exit_code
 

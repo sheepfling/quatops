@@ -11,12 +11,12 @@ from typing import Any
 
 import numpy as np
 
-from .. import _numpy
-from .._numpy import (
-    _numba_rotation_kernel,
-    _warn_numba_failure,
-)
+from .. import _numpy_numba_kernels
+from .._numpy_numba_kernels import _numba_rotation_kernel
+from .._numpy_support import _warn_numba_failure
 from .basis import SignedAxisMap
+
+__all__ = ["map_hamilton_wxyz", "map_hamilton_xyzw", "map_jpl_wxyz", "map_jpl_xyzw"]
 
 
 def _map(
@@ -50,14 +50,14 @@ def _map(
         if kernel is not None:
             rows = np.ascontiguousarray(moved.reshape((-1, 4)))
             indices = np.asarray(axis_map._indices, dtype=np.int64)
-            signs = np.asarray(
+            kernel_signs = np.asarray(
                 axis_map._jpl_signs if jpl else axis_map._hamilton_signs,
                 dtype=np.int64,
             )
             try:
-                result = kernel(rows, indices, signs, scalar_first)
+                result = kernel(rows, indices, kernel_signs, scalar_first)
             except Exception as exc:  # noqa: BLE001
-                _numpy._NUMBA_ROTATION_KERNELS.pop("engine_axis_map", None)
+                _numpy_numba_kernels._NUMBA_ROTATION_KERNELS.pop("engine_axis_map", None)
                 _warn_numba_failure("engine axis map", exc)
             else:
                 return np.moveaxis(result.reshape(moved.shape), -1, axis)
@@ -100,11 +100,3 @@ def map_jpl_wxyz(q: Any, axis_map: SignedAxisMap,
                  component_axis: int = -1) -> np.ndarray:
     """Map active JPL WXYZ arrays directly to engine Hamilton XYZW."""
     return _map(q, axis_map, component_axis, True, True)
-
-
-__all__ = [
-    "map_hamilton_wxyz",
-    "map_hamilton_xyzw",
-    "map_jpl_wxyz",
-    "map_jpl_xyzw",
-]

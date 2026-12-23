@@ -80,3 +80,28 @@ def test_flipped_coefficients_and_fixed_action(
     for load, y in ((api.from_wxyz, -1), (api.from_hamilton, 1)):
         result = api.rotate(load(turn), (1, 0, 0))
         np.testing.assert_allclose(tuple(result), (0, y, 0), atol=1e-14)
+
+
+def test_trawny_left_product_and_naif_conversion() -> None:
+    """Trawny (9) and NAIF qxq_c, using the same scalar-last input."""
+    q = (1.0, 2.0, 3.0, 4.0)
+    # Upper left block is w I - [v]x, lower left is -v.T.
+    expected = [[4, 3, -2, 1], [-3, 4, 1, 2], [2, -1, 4, 3], [-1, -2, -3, 4]]
+    np.testing.assert_array_equal(jpl.to_left_matrix(q), expected)
+    unit = np.asarray(q) / np.sqrt(30.0)
+    spice = np.array([4, -1, -2, -3]) / np.sqrt(30.0)
+    np.testing.assert_allclose(jpl.to_hamilton(unit), spice)
+    np.testing.assert_allclose(
+        jpl.to_rotation_matrix(unit), hamilton.to_rotation_matrix(spice)
+    )
+
+
+def test_companion_quarter_turns() -> None:
+    """The two paths in the product diagram agree on +Y."""
+    s = np.sqrt(0.5)
+    p, q = (s, 0, 0, s), (s, s, 0, 0)
+    y = (0, 1, 0)
+    np.testing.assert_allclose(hamilton.rotate(hamilton.multiply(p, q), y), (0, 0, 1))
+    np.testing.assert_allclose(hamilton.rotate(hamilton.multiply(q, p), y), (-1, 0, 0))
+    converted = jpl.multiply(jpl.from_hamilton(p), jpl.from_hamilton(q))
+    np.testing.assert_allclose(jpl.rotate(converted, y), (0, 0, 1))

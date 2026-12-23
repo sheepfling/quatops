@@ -8,9 +8,15 @@ import json
 import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, NamedTuple, TextIO
 
 from scripts import CATALOG
+from scripts.sola import references
+
+
+class OperationKey(NamedTuple):
+    module: str
+    operation: str
 
 
 def unique_keys(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
@@ -44,10 +50,10 @@ def matrix(catalog: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def rows(
-    catalog: Mapping[str, Any], evidence: Mapping[tuple[str, str], Mapping[str, str]]
+    catalog: Mapping[str, Any], evidence: Mapping[OperationKey, Mapping[str, str]]
 ) -> Iterator[dict[str, Any]]:
     for row in matrix(catalog):
-        calls = evidence.get((row["module"], row["operation"]), {})
+        calls = evidence.get(OperationKey(row["module"], row["operation"]), {})
         test = row["expected_test"]
         primary = calls.get(test, "")
         yield {
@@ -76,8 +82,9 @@ def write_report(report: Mapping[str, Any], output: Path) -> None:
                 for row in report["rows"]
             ],
         )
-    with (output / "behaviors.csv").open("w", encoding="utf-8", newline="") as stream:
-        write_csv(stream, report["behaviors"])
+    for name in ("behaviors", "sola"):
+        with (output / f"{name}.csv").open("w", encoding="utf-8", newline="") as stream:
+            write_csv(stream, report[name])
 
 
 def main() -> None:
@@ -90,6 +97,10 @@ def main() -> None:
         metavar="TEXT",
         help="Look up an exact name or search names, tasks, categories and rules.",
     )
+    parser.add_argument(
+        "--references", action="store_true",
+        help="Include Solà equation groups, provenance and expected tests with --find.",
+    )
     catalog = load_catalog()
     fields = ("convention", "representation", "order", "axis")
     for field in fields:
@@ -97,6 +108,9 @@ def main() -> None:
         parser.add_argument(f"--{field}", type=str.lower, choices=choices)
     args = vars(parser.parse_args())
     query = args.pop("find")
+    include_references = args.pop("references")
+    if include_references and query is None:
+        parser.error("--references requires --find")
     filters = {k: v for k, v in args.items() if v}
     if query is None and not filters:
         write_csv(sys.stdout, list(matrix(catalog)))
@@ -122,6 +136,13 @@ def main() -> None:
         ):
             continue
         matches.append(row)
+    if include_references:
+        index = references(catalog)
+        for row in matches:
+            row["sola"] = [
+                {**group, "nodeid": f"{group['check']}[{row['module']}]"}
+                for group in index.get(row["operation"], [])
+            ]
     print(json.dumps(matches, indent=2))
 
 

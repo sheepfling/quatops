@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, NamedTuple
+from dataclasses import dataclass
+from typing import Any, TypeVar
 
 import numpy as np
 
@@ -22,7 +23,8 @@ def _warn_numba_failure(operation: str, error: Exception) -> None:
     )
 
 
-class _Scaled(NamedTuple):
+@dataclass(frozen=True, eq=False)
+class _Scaled:
     scale: np.ndarray
     unit_scale: np.ndarray
     sum_squares: np.ndarray
@@ -47,7 +49,10 @@ def _components(
     return array
 
 
-def _result(value: Any) -> Any:
+_Result = TypeVar("_Result", np.ndarray, np.float64)
+
+
+def _result(value: _Result) -> _Result:
     if not np.all(np.isfinite(value)):
         raise OverflowError("quaternion arithmetic produced a non-finite result")
     return value
@@ -60,4 +65,4 @@ def _scaled(q: np.ndarray) -> _Scaled:
     with np.errstate(all="ignore"):
         unit_scale = q / scale
         sum_squares = np.sum(unit_scale * unit_scale, axis=-1, keepdims=True)
-    return _Scaled(scale, unit_scale, sum_squares)
+    return _Scaled(scale=scale, unit_scale=unit_scale, sum_squares=sum_squares)

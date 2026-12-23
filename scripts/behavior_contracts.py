@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from scripts import REGISTRY
 from scripts.core_catalog import load_catalog, matrix, write_csv
@@ -15,8 +16,40 @@ if TYPE_CHECKING:
 # The JSON input is heterogeneous. Validation below produces flat string
 # rows so CSV exports and pytest node IDs use the same representation.
 Registry = Mapping[str, Any]
-Requirement = tuple[str, dict[str, Any], str]
-Case = dict[str, str]
+
+
+@dataclass(frozen=True)
+class Requirement:
+    identifier: str
+    spec: Mapping[str, Any]
+    parameter: str
+
+
+class Case(TypedDict):
+    requirement: str
+    variant: str
+    route: str
+    kernels: str
+    batch_size: str
+    expectation: str
+    contract: str
+    limitation: str
+    operation: str
+    module: str
+    mode: str
+    representation: str
+    convention: str
+    order: str
+    axis: str
+    limit: str
+    nodeid: str
+
+
+_Status = Literal["passed", "failed", "skipped", "gap"]
+
+
+class CaseResult(Case):
+    status: _Status
 
 
 def requirements(registry: Registry) -> Iterator[Requirement]:
@@ -27,13 +60,13 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
     """
     seen = set(registry["requirements"])
     for key, spec in registry["requirements"].items():
-        yield key, spec, key.partition(".")[2]
+        yield Requirement(identifier=key, spec=spec, parameter=key.partition(".")[2])
     for group_id, group in registry.get("groups", {}).items():
         # Optional family prefixes let suites share variant names without
         # changing public operation.variant IDs.
         variant = group_id.split(".", 1)[-1]
-        spec = group.copy()
-        operations = spec.pop("operations")
+        operations = group["operations"]
+        spec = {key: value for key, value in group.items() if key != "operations"}
         if not operations:
             raise ValueError(f"Empty operation group: {variant}")
         for operation in operations:
@@ -41,7 +74,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
             if key in seen:
                 raise ValueError(f"Duplicate requirement: {key}")
             seen.add(key)
-            yield key, spec, key
+            yield Requirement(identifier=key, spec=spec, parameter=key)
 
     # Generate a retry case only for workloads with an acceleration path.
     # A layout-specific probe may still be NumPy-only for one order.
@@ -56,7 +89,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
         if isinstance(kernels, dict):
             if set(kernels) != {"wxyz", "xyzw"}:
                 raise ValueError(f"Missing dispatch order: {key}")
-            orders = list(kernels.values())
+            orders: Collection[list[str]] = kernels.values()
         else:
             orders = [kernels]
         extra = probe.get("on_failure", [])
@@ -78,9 +111,9 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
             if requirement in seen:
                 raise ValueError(f"Duplicate requirement: {requirement}")
             seen.add(requirement)
-            yield (
-                requirement,
-                {
+            yield Requirement(
+                identifier=requirement,
+                spec={
                     "mode": "vectorized",
                     "route": "fallback" if failure else "numpy",
                     "expectation": "Disable failed kernels and preserve results on retry"
@@ -91,7 +124,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
                     "kernels": kernels,
                     "on_failure": extra if failure else [],
                 },
-                requirement,
+                parameter=requirement,
             )
 
 
@@ -104,7 +137,8 @@ def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
     reviewed = registry["reviewed"]
     supported = [row for row in matrix(catalog) if row["path"] == "canonical"]
     covered = set()
-    for requirement, spec, parameter in requirements(registry):
+    for item in requirements(registry):
+        requirement, spec, parameter = item.identifier, item.spec, item.parameter
         op, _, variant = requirement.partition(".")
         if op not in reviewed or not variant.isidentifier():
             raise ValueError(f"Invalid requirement {requirement}")
@@ -147,19 +181,14 @@ def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
                 "expectation": expectation,
                 "contract": reviewed[op]["contract"],
                 "limitation": reviewed[op].get("limitation", ""),
-                **{
-                    key: row[key]
-                    for key in (
-                        "operation",
-                        "module",
-                        "mode",
-                        "representation",
-                        "convention",
-                        "order",
-                        "axis",
-                        "limit",
-                    )
-                },
+                "operation": row["operation"],
+                "module": row["module"],
+                "mode": row["mode"],
+                "representation": row["representation"],
+                "convention": row["convention"],
+                "order": row["order"],
+                "axis": row["axis"],
+                "limit": row["limit"],
                 "nodeid": f"{spec['test']}[{module}-{parameter}]",
             }
         if not matched:
@@ -178,11 +207,11 @@ def cases(catalog: Registry, registry: Registry) -> Iterator[Case]:
 def results(
     expected: Iterable[Case],
     reports: Mapping[str, Mapping[str, TestReport]],
-) -> Iterator[Case]:
+) -> Iterator[CaseResult]:
     """A passing test without its designated assertion is a coverage gap."""
     for case in expected:
         phases = reports.get(case["nodeid"], {})
-        status = "gap"
+        status: _Status = "gap"
         if any(report.failed for report in phases.values()):
             status = "failed"
         elif any(

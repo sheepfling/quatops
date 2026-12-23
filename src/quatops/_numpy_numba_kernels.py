@@ -2618,8 +2618,8 @@ def _numba_rotation_kernel(operation: str) -> Any:
     if not _NUMBA_ROTATION_CHECKED:
         _NUMBA_ROTATION_CHECKED = True
         try:
-            import numba as numba_module
-            from numba import guvectorize, njit
+            import numba as numba_module  # noqa: PLC0415 - optional JIT, loaded on first eligible batch
+            from numba import guvectorize, njit  # noqa: PLC0415 - optional JIT, loaded on first eligible batch
 
             _NUMBA_PRANGE = getattr(numba_module, "prange", range)
 

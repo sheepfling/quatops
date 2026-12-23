@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
+__all__ = ["SignedAxisMap"]
+
 _AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
 
 
@@ -37,6 +39,7 @@ class SignedAxisMap:
     determinant: int
 
     def __setattr__(self, name: str, value: object) -> None:
+        """Reject changes to the validated axis mapping."""
         if hasattr(self, name):
             raise AttributeError("SignedAxisMap instances are immutable")
         object.__setattr__(self, name, value)
@@ -73,15 +76,13 @@ class SignedAxisMap:
         )
         permutation_sign = -1 if inversions % 2 else 1
         determinant = permutation_sign * signs[0] * signs[1] * signs[2]
-        hamilton_signs = tuple(determinant * sign for sign in signs)
-
-        self.destination_axes = tuple(normalized)  # type: ignore[assignment]
-        self._indices = tuple(indices)  # type: ignore[assignment]
-        self._vector_signs = tuple(signs)  # type: ignore[assignment]
-        self._hamilton_signs = hamilton_signs  # type: ignore[assignment]
-        self._jpl_signs = tuple(
-            -sign for sign in hamilton_signs
-        )  # type: ignore[assignment]
+        a, b, c = signs
+        self.destination_axes = normalized[0], normalized[1], normalized[2]
+        self._indices = indices[0], indices[1], indices[2]
+        self._vector_signs = a, b, c
+        self._hamilton_signs = determinant * a, determinant * b, determinant * c
+        x, y, z = self._hamilton_signs
+        self._jpl_signs = -x, -y, -z
         self.determinant = determinant
 
     @staticmethod
@@ -89,7 +90,7 @@ class SignedAxisMap:
         values = tuple(q)
         if len(values) != 4:
             raise ValueError("a quaternion must contain exactly four components")
-        return values  # type: ignore[return-value]
+        return values
 
     def vector(self, v: Iterable[float]) -> tuple[float, float, float]:
         """Map a three-vector from source to destination component axes."""
@@ -164,7 +165,5 @@ class SignedAxisMap:
         )
 
     def __repr__(self) -> str:
+        """Show the signed destination axes."""
         return f"SignedAxisMap({self.destination_axes!r})"
-
-
-__all__ = ["SignedAxisMap"]

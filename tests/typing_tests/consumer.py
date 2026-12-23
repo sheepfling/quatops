@@ -3,6 +3,7 @@
 from typing_extensions import assert_type
 
 from quatops import dataclass, namedtuple, scalar
+from quatops.typing import EulerResult
 
 q = (1.0, 0.0, 0.0, 0.0)
 assert_type(scalar.norm(q), float)
@@ -49,3 +50,7 @@ assert_type(python_hamilton.to_rotvec(q), tuple[float, float, float])
 assert_type(python_jpl.from_hamilton(q), tuple[float, float, float, float])
 assert_type(quat_types.HamiltonQuaternion(*q), h_dataclass.Quaternion)
 assert_type(quat_types.JPLQuaternion(0, 0, 0, 1), j_dataclass.Quaternion)
+
+assert_type(python_hamilton.to_euler_with_status(q), EulerResult)
+assert_type(python_jpl.to_euler_with_status((0.0, 0.0, 0.0, 1.0)), EulerResult)
+assert_type(python_hamilton.boxplus(q, (0.0, 0.0, 0.0)), python_hamilton.Quaternion)

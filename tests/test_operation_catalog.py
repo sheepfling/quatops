@@ -15,7 +15,7 @@ from types import ModuleType
 
 import pytest
 
-from scripts import ROOT
+from scripts import ROOT, SOLA_EQUATIONS, sola
 from scripts.core_catalog import load_catalog, matrix, rows, write_csv
 from tests.oracle_support import BACKENDS
 
@@ -49,6 +49,15 @@ def test_catalog_matches_exports(
         function = getattr(module, operation)
         assert inspect.isfunction(function)
         assert function.__module__.startswith("quatops.")
+        # Component-first adapters prepend layout help to the underlying summary.
+        doc = inspect.getdoc(inspect.unwrap(function)) or ""
+        summary = doc.split("\n\n", 1)[0]
+        labels = set(re.findall(r"\b(?:Hamilton|JPL)\b", summary))
+        if labels:
+            assert convention in labels, (name, operation, summary)
+        if operation in ("scalar_part", "vector_part"):
+            orders = set(re.findall(r"\b(?:wxyz|xyzw)\b", summary))
+            assert not orders or catalog["backends"][name]["order"] in orders, (name, summary)
     if not is_numpy:
         expected.update(("Quaternion", "AxisAngle", "RotVec", "EulerResult"))
         if representation == "tuple":
@@ -63,7 +72,7 @@ def test_catalog_matches_exports(
             assert getattr(alias, key) is getattr(module, key), key
 
 
-@pytest.mark.parametrize("name", [row[0] for row in BACKENDS])
+@pytest.mark.parametrize("name", [row.name for row in BACKENDS])
 def test_backend_can_be_first_import(name: str) -> None:
     script = f"""import sys
 from pathlib import Path
@@ -107,7 +116,7 @@ def test_all_documented_backends_have_oracle_entries() -> None:
             expected.update(
                 names[:1] if names[0].startswith("quatops.numpy.") else names
             )
-    actual = [backend[0] for backend in BACKENDS]
+    actual = [backend.name for backend in BACKENDS]
     assert len(actual) == len(set(actual))
     assert set(actual) == expected == set(load_catalog()["backends"])
 
@@ -156,6 +165,71 @@ def test_expected_csv_round_trip() -> None:
     assert all("status" not in entry for entry in entries)
 
 
+def test_sola_groups_match_oracle_sources() -> None:
+    groups = list(sola.groups(load_catalog()))
+    assert {g["kind"] for g in groups} == {
+        "context",
+        "candidate",
+        "identity",
+    }
+    checks = {
+        f"tests/{path.name}::{test}"
+        for path in (ROOT / "tests").glob("test_*_oracle.py")
+        for test in re.findall(
+            r"^def (test_sola_\w+)\(", path.read_text(encoding="utf-8"), re.MULTILINE
+        )
+    }
+    assert {g["check"] for g in groups if g["kind"] == "identity"} == checks
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("first,last,", "last,first,"),
+        ("1,8,", "1,eight,"),
+        ("1,8,", "2,8,"),
+        ("228,229,", "228,228,"),
+        ("scalar_part ", "unknown_operation "),
+        ("candidate,,,", "candidate,rotate,primary,"),
+        (
+            "identity,add,tests/test_sola_oracle.py::test_sola_components,",
+            "related,add,primary,",
+        ),
+        (
+            "identity,add,tests/test_sola_oracle.py::test_sola_components,",
+            "identity,add,primary,",
+        ),
+    ],
+)
+def test_invalid_sola_group_fails(tmp_path: Path, old: str, new: str) -> None:
+    path = tmp_path / "invalid.csv"
+    source = SOLA_EQUATIONS.read_text(encoding="utf-8")
+    assert old in source
+    path.write_text(source.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="Solà"):
+        list(sola.groups(load_catalog(), path))
+
+
+def test_sola_requires_matching_successful_call_per_backend() -> None:
+    catalog = load_catalog()
+    entries = list(rows(catalog, {}))
+    links = list(sola.results(catalog, entries))
+    assert all(link["status"] == "gap" for link in links)
+    sample = next(link for link in links if link["kind"] == "identity")
+    pair = sample["module"], sample["operation"]
+    for module in ("wrong.backend", sample["module"]):
+        calls = {pair: {sample["check"]: f"{sample['check']}[{module}]"}}
+        measured = sola.results(catalog, rows(catalog, calls))
+        passed = [link for link in measured if link["status"] == "passed"]
+        assert passed == [
+            {**link, "status": "passed"}
+            for link in links
+            if link["nodeid"] == sample["nodeid"]
+            and link["operation"] == pair[1]
+            and module == pair[0]
+        ]
+
+
 @pytest.mark.parametrize(
     "query, module, operations",
     [
@@ -198,3 +272,57 @@ def test_find_canonical_operations(
         assert row["path"] == "canonical"
         assert row["expected_test"] and "limit" in row and "status" not in row
         assert callable(getattr(importlib.import_module(module), row["operation"]))
+
+
+@pytest.mark.parametrize("name", [row.name for row in BACKENDS])
+def test_public_equation_citations(name: str) -> None:
+    """Every mapped operation cites at least one of its own exact equation groups."""
+    catalog = load_catalog()
+    index = sola.references(catalog)
+    module = importlib.import_module(name)
+    for operation in set(module.__all__) & catalog["operations"].keys():
+        function = getattr(module, operation)
+        assert inspect.isfunction(function)
+        doc = inspect.getdoc(function) or ""
+        citations = re.findall(r"Solà \(2017\), Eqs?\. (\d+)(?:–(\d+))?\b", doc)
+        # A direct alias shares the original docstring, but receives no test credit.
+        owner = operation
+        original = function.__name__
+        if operation not in index and getattr(module, original, None) is function:
+            owner = original
+        allowed = {(item["first"], item["last"]) for item in index.get(owner, [])}
+        assert bool(citations) == bool(allowed), (name, operation)
+        assert len(citations) == doc.count("Solà"), (name, operation)
+        for first, last in citations:
+            assert (first, last or first) in allowed, (name, operation, first, last)
+
+
+@pytest.mark.parametrize(
+    "operation,representation,groups",
+    [
+        ("to_hamilton", "tuple", ["146", "156"]),
+        ("slerp", "numpy", ["124"]),
+        ("from_mrp", "tuple", []),
+    ],
+)
+def test_offline_reference_lookup(
+    operation: str, representation: str, groups: list[str]
+) -> None:
+    result = subprocess.check_output(
+        [
+            sys.executable, "-S", "-m", "scripts.core_catalog",
+            "--find", operation, "--references", "--convention", "JPL",
+            "--representation", representation,
+        ],
+        cwd=ROOT,
+        text=True,
+    )
+    matches = json.loads(result)
+    assert matches
+    for row in matches:
+        assert row["operation"] == operation
+        assert [ref["first"] for ref in row["sola"]] == groups
+        for ref in row["sola"]:
+            assert ref["url"] == f"https://arxiv.org/pdf/1711.02508v1#page={ref['page']}"
+            assert ref["nodeid"] == f"{ref['check']}[{row['module']}]"
+            assert "status" not in ref

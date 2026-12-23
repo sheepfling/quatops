@@ -1,5 +1,24 @@
 # Repository agent guidance
 
+## Before editing Python
+
+Read the [Python engineering policy](docs/contributing/PYTHON_ENGINEERING.md)
+before changing source, tests, tooling, typing or public documentation.
+**Keep Python 3.9 as the alpha minimum.** This is an intentional project
+decision. Do not raise it for modernization or ask again during routine work.
+Python 3.12 and 3.15 are the dedicated Numba jobs. The main matrix is 3.9–3.15.
+
+Follow the [import architecture](docs/contributing/PYTHON_ENGINEERING.md#architecture-and-imports).
+Keep first-party dependencies acyclic. Import at module scope and document
+any operational exception. Never use a late import or a typing guard to
+hide a cycle. Run `tests/test_import_architecture.py` after import changes.
+
+Apply the [record and copying rules](docs/contributing/PYTHON_ENGINEERING.md#named-records-collections-and-copying)
+to nested data, test fixtures and scripts as well as return values. Name distinct
+roles. Preserve the mathematical tuple layouts and public unpacking contracts.
+Reuse stable immutable values. Explain any copy by the ownership, snapshot,
+normalization or interoperability requirement it serves.
+
 ## Reuse quaternion operations
 
 Recommend Hamilton for new code. Use `quatops.python.hamilton` for tuples
@@ -23,6 +42,9 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   backend for batches. Keep conversions at the boundary. Follow the
   [API contract](docs/API.md#convention-storage-and-rotation) for composition,
   inversion and conversion between Hamilton and JPL.
+- Add `--references` to `--find` to trace a formula to Solà and its test.
+  Read `scope`, `derivation` and `quatops_note` before attributing behavior
+  to the paper. An empty `sola` list means no direct equation mapping.
 - Check `limit` and `expected_test`. The catalog describes intended coverage.
   Run `python3 -m scripts.ci coverage` for evidence on this checkout.
   For a convention change, check a known vector action and two noncommuting
@@ -32,15 +54,25 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
   Run `python3 -m scripts.ci` before submitting changes.
 
-## Python visibility
+## Python API review
 
-Maintain the [public API contract](docs/API.md#public-api-and-visibility).
-List supported names and deliberate re-exports in `__all__`. Use leading
-underscores for internal modules and private helpers. Import dependencies
-through their public APIs using conventional names such as `np` for NumPy.
-Imported dependencies do not need private aliases.
-Keep namespace imports lightweight. Run the visibility and operation catalog
-tests when changing exports.
+- Put one explicit, sorted, literal `__all__` immediately after imports.
+  Prefer [direct imports](docs/contributing/PYTHON_ENGINEERING.md#import-style-and-symbol-references)
+  for unambiguous symbols and types. Keep qualification where it distinguishes
+  conventions, layouts or backends. Preserve conventional names like `np`.
+  Avoid wildcard imports and private aliases for visibility. Let Ruff sort imports.
+- Preserve the [public API contract](docs/API.md#public-api-and-visibility),
+  including import paths, annotated attributes, aliases, errors and defaults.
+  Trace each [domain type to its owner](docs/contributing/PYTHON_ENGINEERING.md#public-api-integrity-and-type-ownership).
+  Relocate or intentionally re-export the original type if callers lack a
+  supported path. Never create a substitute to work around visibility.
+- Fully annotate code and document public behavior. Ensure public hints
+  resolve on Python 3.9. Keep runtime and static signatures consistent.
+  Check each docstring against the backend algebra and coefficient order,
+  especially when adapting an example or copying an operation.
+- Check scalar and batched calls, optional dependencies and package imports.
+  Run `python3 -m scripts.ci` before submitting. Record new exceptions in
+  the policy with the reason and a condition for revisiting them.
 
 ## Engine integrations
 

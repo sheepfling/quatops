@@ -6,9 +6,10 @@ from typing import Literal
 
 import pytest
 
+from quatops import _numpy
 from scripts import REGISTRY, ROOT
 from scripts.behavior_contracts import cases, results
-from scripts.core_catalog import load_catalog
+from scripts.core_catalog import load_catalog, matrix
 from tests.test_algebra_contracts import ALGEBRA
 from tests.test_algebra_contracts import PARAMETERS as ALGEBRA_CASES
 from tests.test_analytic_contracts import ANALYTIC
@@ -183,8 +184,6 @@ def test_group_prefix_cannot_duplicate_a_requirement() -> None:
 
 
 def test_dispatch_inventory_covers_each_numpy_pair_and_core_kernel() -> None:
-    from quatops import _numpy
-    from scripts.core_catalog import matrix
 
     catalog = load_catalog()
     probes = [c for c in cases(catalog, load_catalog(REGISTRY)) if c["batch_size"]]

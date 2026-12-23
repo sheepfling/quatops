@@ -97,7 +97,7 @@ def _converted_values(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_coefficient_orders_and_hamilton_conversion_preserve_values(
     backend_name: str,
@@ -140,7 +140,7 @@ def test_coefficient_orders_and_hamilton_conversion_preserve_values(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_canonicalize_uses_hamilton_tie_policy_and_preserves_magnitude(
     backend_name: str,
@@ -167,7 +167,7 @@ def test_canonicalize_uses_hamilton_tie_policy_and_preserves_magnitude(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_references(
     backend_name: str,
@@ -242,7 +242,7 @@ def test_sign_alignment_and_rotation_distance_match_coefficient_and_scipy_refere
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_axis_angle_and_two_vector_conversions_match_scipy(
     backend_name: str,
@@ -368,7 +368,7 @@ def test_axis_angle_and_two_vector_conversions_match_scipy(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_euler_conversions_match_scipy_for_all_sequences(
     backend_name: str,
@@ -447,7 +447,7 @@ def test_euler_conversions_match_scipy_for_all_sequences(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_euler_gimbal_status_matches_scipy_rotations(
     backend_name: str,
@@ -509,7 +509,7 @@ def test_euler_gimbal_status_matches_scipy_rotations(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     [backend for backend in BACKENDS if backend[3]],
-    ids=[backend[0] for backend in BACKENDS if backend[3]],
+    ids=[backend.name for backend in BACKENDS if backend[3]],
 )
 @pytest.mark.parametrize("component_axis", (0, -1))
 @pytest.mark.parametrize("sequence", EULER_SEQUENCES)
@@ -566,7 +566,7 @@ def test_numpy_euler_independent_axes_and_read_only_batch(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_rotation_vector_aliases_match_scipy(
     backend_name: str,
@@ -600,7 +600,7 @@ def test_rotation_vector_aliases_match_scipy(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_modified_rodrigues_parameters_match_closed_form_and_scipy(
     backend_name: str,

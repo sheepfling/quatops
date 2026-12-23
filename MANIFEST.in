@@ -9,8 +9,11 @@ exclude tests/test_numba_report.py tests/test_one_off_benchmark_report.py
 global-exclude *.py[cod] *.nbc *.nbi
 include docs/README.md docs/API.md docs/operations.md docs/operations.json
 include docs/contributing/VERIFICATION.md docs/contributing/ORACLE_COVERAGE.md
+include docs/contributing/PYTHON_ENGINEERING.md
 include docs/behavior_contracts.json
-include scripts/__init__.py
+include scripts/__init__.py scripts/ci.py
 include scripts/behavior_contracts.py scripts/verify_core.py
 include scripts/core_catalog.py
 prune references
+include references/README.md references/conventions.tex
+include docs/sola_equations.csv scripts/sola.py

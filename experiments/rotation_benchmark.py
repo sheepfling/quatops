@@ -81,7 +81,7 @@ def main() -> None:
         scipy.__version__,
     )
 
-    def run1():
+    def run1() -> None:
         for label, q, v in cases:
             print(
                 label,

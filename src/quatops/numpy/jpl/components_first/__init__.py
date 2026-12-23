@@ -4,5 +4,10 @@ The leading axis has length four; ``wxyz`` or ``xyzw`` separately specifies
 the coefficient order within each quaternion.
 """
 
-# Python loads these submodules on an explicit or wildcard import.
+from typing import TYPE_CHECKING
+
+# Python loads these children on demand. Eager imports would load NumPy.
+if TYPE_CHECKING:
+    from . import wxyz, xyzw  # noqa: TC004
+
 __all__ = ["wxyz", "xyzw"]

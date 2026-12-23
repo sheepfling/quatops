@@ -7,6 +7,7 @@ from types import ModuleType
 
 import numpy as np
 import pytest
+from pydantic import BaseModel
 from scipy.spatial.transform import Rotation
 
 from tests.golden.engine_evidence import EngineEulerCase, EngineEulerEvidence
@@ -24,6 +25,14 @@ EVIDENCE = EngineEulerEvidence.model_validate_json(
 FIXTURES = EVIDENCE.cases
 
 
+@pytest.mark.parametrize("model", [EngineEulerCase, EngineEulerEvidence])
+def test_evidence_fields_have_descriptions(
+    model: type[BaseModel],
+) -> None:
+    for name, field in model.model_fields.items():
+        assert field.description and field.description.strip(), name
+
+
 def _engine_sequence_and_angles(case: EngineEulerCase) -> tuple[str, tuple[float, ...]]:
     by_axis = dict(zip("xyz", case.input_degrees_xyz))
     angles = tuple(by_axis[axis.lower()] for axis in case.engine_order)
@@ -35,7 +44,7 @@ def _engine_sequence_and_angles(case: EngineEulerCase) -> tuple[str, tuple[float
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_quatops_euler_matches_frozen_engine_golden(
     case: EngineEulerCase,

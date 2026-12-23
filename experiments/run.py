@@ -30,7 +30,7 @@ COMMANDS = {
 }
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:  # noqa: UP045
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Run a QuatOps experiment.")
     parser.add_argument("--list", action="store_true", help="list available experiments")
     parser.add_argument("experiment", nargs="?", choices=tuple(COMMANDS))

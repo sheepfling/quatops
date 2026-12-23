@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from importlib import import_module
 from types import ModuleType
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import quaternion
@@ -17,7 +17,7 @@ def random_rotations(count: int, rng: np.random.Generator) -> Rotation:
         return Rotation.random(count, rng=rng)
     except TypeError:
         # SciPy before 1.15 calls this parameter ``random_state``.
-        return Rotation.random(count, random_state=rng)
+        return Rotation.random(count, rng)
 
 SCALAR_MODULES = (
     "quatops.scalar",
@@ -43,8 +43,18 @@ NUMPY_MODULES = tuple(
     for component_first in (False, True)
     for order in ("wxyz", "xyzw")
 )
+
+
+class Backend(NamedTuple):
+    name: str
+    module: ModuleType
+    is_jpl: bool
+    is_numpy: bool
+    component_first: bool
+
+
 BACKENDS = tuple(
-    (
+    Backend(
         name,
         import_module(name),
         name.startswith("quatops.jpl") or ".jpl." in name

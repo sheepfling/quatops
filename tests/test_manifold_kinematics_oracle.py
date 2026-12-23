@@ -68,7 +68,7 @@ def _squad_reference(values: np.ndarray, amount: np.ndarray, is_jpl: bool) -> np
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_slerp_nlerp_and_squad_match_independent_interpolation_formulas(
     backend_name: str,
@@ -132,7 +132,7 @@ def test_slerp_nlerp_and_squad_match_independent_interpolation_formulas(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_long_arc_interpolation_flags_and_extrapolation_match_coefficient_formulas(
     backend_name: str,
@@ -209,7 +209,7 @@ def test_long_arc_interpolation_flags_and_extrapolation_match_coefficient_formul
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_boxplus_and_boxminus_match_scipy_rotation_composition(
     backend_name: str,
@@ -257,7 +257,7 @@ def test_boxplus_and_boxminus_match_scipy_rotation_composition(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_quaternion_derivative_matches_numpy_quaternion_product(
     backend_name: str,
@@ -305,7 +305,7 @@ def test_quaternion_derivative_matches_numpy_quaternion_product(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_constant_and_sampled_angular_rate_integrators_match_scipy_products(
     backend_name: str,

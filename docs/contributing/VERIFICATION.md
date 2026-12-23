@@ -1,5 +1,8 @@
 # Checkout and local CI
 
+The [Python engineering policy](PYTHON_ENGINEERING.md) keeps the alpha
+minimum at Python 3.9. The Numba jobs cover a separate pair of interpreters.
+
 Use Git and Python 3.9–3.15 with `venv` and pip. Start with a checkout
 of the branch containing the changes you want to check. For an existing
 checkout, skip the first two commands. On Windows use `py` for `python3`.
@@ -22,8 +25,8 @@ A successful run ends with `PASS` and exits zero.
 | --- | --- |
 | `python3 -m scripts.ci` | Run all five checks in order |
 | `python3 -m scripts.ci lint` | Check source, tests, scripts and experiments with Ruff |
-| `python3 -m scripts.ci mypy` | Check the three typed consumer examples |
-| `python3 -m scripts.ci pyright` | Check the package and typed examples |
+| `python3 -m scripts.ci mypy` | Check the package, checkout scripts and all four typed consumers |
+| `python3 -m scripts.ci pyright` | Check the package and apply strict checking to typed consumers |
 | `python3 -m scripts.ci coverage` | Verify strict coverage and write JSON and CSV |
 | `python3 -m scripts.ci test` | Run the default pytest suite, excluding opt-in benchmarks |
 | `python3 -m scripts.ci numba` | Check Numba on Python 3.12 and 3.15 in separate environments |
@@ -97,7 +100,8 @@ CSV files in a spreadsheet or read the JSON. The files under
 | --- | --- |
 | `coverage.csv` | One row per operation and module with the primary test ID |
 | `behaviors.csv` | One row per required case with convention, layout, route, status and pytest ID |
-| `coverage.json` | Both tables, package versions, run time, unreviewed names and exit codes |
+| `sola.csv` | One row per linked equation group, operation and supported backend |
+| `coverage.json` | All three tables, package versions, run time, unreviewed names and exit codes |
 
 For example, filter `coverage.csv` by `status = gap`. The optional `jq`
 examples below work from the repository root.
@@ -114,6 +118,46 @@ counts operation names, including synonyms. NumPy compatibility paths are
 checked for identity separately. Vectorized denotes the NumPy interface,
 without implying a particular kernel, speed or exhaustive input coverage.
 Behavioral cases have their own counts, separate from primary pairs.
+
+### Check a Solà equation
+
+[sola_equations.csv](../sola_equations.csv) partitions equations 1–229 in
+[Solà §§1–4](https://arxiv.org/pdf/1711.02508v1) into inclusive groups.
+Lettered parts share the base number. The page is where the group starts.
+Filter this source by `candidate` for possible extensions or `context` for
+background. Neither receives test credit.
+
+For the reverse lookup, run this without installing NumPy or running tests.
+
+```sh
+python3 -m scripts.core_catalog --find to_hamilton --representation numpy --order xyzw --axis first --references
+```
+
+- `source`, `url`, `first`, `last`, `section` and `page` locate the published
+  equations. `scope` describes the property exercised by QuatOps.
+- `derivation` records extra reasoning when a check uses a consequence of the
+  printed relation. `quatops_note` records implementation choices or extensions.
+  Neither field attributes these additions to the author.
+- `nodeid` names the expected test. Check the measured report for pass status.
+  An operation with no mapping can still have independent primary tests.
+
+When editing a mapped implementation, cite at least one relevant CSV group
+in its docstring, for example `Solà (2017), Eqs. 144–145`. CI compares
+each citation with the exact group for that operation on every backend.
+A direct alias shares a docstring, but only a measured call under its own
+operation name counts toward the report.
+
+The generated `sola.csv` and JSON `sola` rows expand the remaining groups.
+Each `identity` row names a dedicated numerical test. A general API test
+cannot satisfy it. The verifier requires the exact backend test ID and
+an observed successful call in a passing test phase. Multiple links can
+share one test. Read `scope` for the property and its limits.
+
+To find the JPL implementations checked against equation 189, run
+
+```sh
+jq '.sola[] | select((.first|tonumber) <= 189 and (.last|tonumber) >= 189 and .convention == "JPL") | [.module,.operation,.status]' build/core-coverage/coverage.json
+```
 
 ### Behavioral verification
 
@@ -237,7 +281,9 @@ calls in the designated passing tests. Both run in CI.
 4. Check that the wheel excludes verification tooling. The source archive
    must contain the catalogs, tests and verifier. From its unpacked root
    run `python -m scripts.verify_core --require-complete` with the development
-   dependencies installed. Generated reports stay outside both packages.
+   dependencies installed. The Solà CSV is required for the offline evidence
+   check. The source archive includes the original QuatOps companion.
+   Private sources and generated reports stay outside both packages.
 
 ## Compare hot paths across revisions
 

@@ -23,6 +23,32 @@ Dependencies use conventional imports such as `import numpy as np` and
 attribute without being part of the supported API. Import dependencies
 directly from their public modules.
 
+### Public types
+
+Function signatures, public attributes and type aliases are part of the
+compatibility contract. Use the [representation modules](#representations-and-construction)
+for `Quaternion`, `AxisAngle` and `RotVec`. Shared annotations live in
+`quatops.typing`, which works without NumPy.
+
+```python
+from quatops.python import hamilton
+from quatops.typing import EulerResult
+
+def orientation(q: hamilton.Quaternion) -> EulerResult:
+    return hamilton.to_euler_with_status(q)
+```
+
+The Python tuple backends share the `Quaternion`, `Vector`, `AxisAngle` and
+`RotVec` aliases. These describe tuple shapes. A type checker cannot tell
+Hamilton `wxyz` from JPL `xyzw` using `Quaternion` alone. Choose the backend
+that matches the producer and convert explicitly when changing conventions.
+
+`EulerResult` is the same record exported by the scalar backends. Its
+`angles` and `gimbal_lock` fields hold a triple and a Boolean for scalar
+operations, or NumPy angles and a Boolean mask for array operations.
+`FloatT` is the shared input type variable bounded by `typing.SupportsFloat`.
+A public import works regardless of where the class is implemented.
+
 ## Terminology
 
 The *scalar coefficient* is the real quaternion component `w`. The labels
@@ -180,6 +206,11 @@ values, strings, and values that cannot convert to a finite float are rejected.
 NumPy operations do not select a convention or layout at runtime and do not
 convert inputs on each call.
 
+For one quaternion, NumPy `norm` and `rotation_distance` return `numpy.float64`
+and `rotations_equivalent` returns `numpy.bool_`. A batch, even one of length
+one, returns an array. Code that requires an array in both cases can use
+`numpy.asarray(result)`.
+
 The standard NumPy modules store the four quaternion coefficients on the last
 axis: quaternions have shape `(..., 4)` and vectors have shape `(..., 3)`. The
 `components_first` adapters put that coefficient axis at axis 0, for example at
@@ -209,8 +240,12 @@ four-component iterable and return plain tuples; NamedTuple and dataclass
 modules return their own immutable `Quaternion` type for quaternion-valued
 operations, with fields in that convention's order. The frozen slotted
 dataclass is iterable but not a tuple or indexable. Constructors store values
-without validating, coercing, or normalizing; functions validate inputs. NumPy
-accepts real numeric arrays and returns float64 arrays. The standard NumPy
+without validating, coercing, or normalizing. Functions validate inputs.
+When given an existing record of the requested type with finite built-in
+float fields, Hamilton `from_wxyz` and JPL `from_xyzw` may return that same
+immutable object. Callers should rely on its value and type.
+
+NumPy accepts real numeric arrays and returns float64 arrays. The standard NumPy
 modules require final dimensions 4 for quaternions and 3 for vectors; the
 explicit `components_first` modules require first dimensions 4 and 3.
 
@@ -618,6 +653,7 @@ quaternion and angular-velocity leading dimensions.
 
 The exponential and logarithm follow the algebraic formulas in Joan Solà's
 [*Quaternion kinematics for the error-state Kalman filter*](https://arxiv.org/pdf/1711.02508v1#page=10).
+See the [edition and formula notes](#solà-formula-notes) when comparing equations.
 The general quaternion sine and cosine are included as power-series-derived
 extensions; the paper uses scalar sine and cosine in the exponential but does
 not separately develop those general functions.
@@ -756,6 +792,43 @@ a documented double-rounding limit, not a correctly-rounded conversion guarantee
   can overflow in intermediate calculations even when their exact result is representable.
   NumPy suppresses floating-point warnings locally, checks results, and preserves
   the caller's `numpy.seterr` configuration. Inputs are not mutated.
+
+## Solà formula notes
+
+The [equation catalog](sola_equations.csv) uses Joan Solà’s
+[*Quaternion kinematics for the error-state Kalman filter*](https://arxiv.org/abs/1711.02508),
+arXiv:1711.02508v1, submitted 3 November 2017. The public PDF has 95 pages.
+An earlier 93-page copy dated 12 October places local perturbations at (189).
+The public text inserts rotation composition at (189), so subsequent equation
+numbers increase by one. The following notes are QuatOps editorial guidance.
+
+- **SLERP, [Figure 7](https://arxiv.org/pdf/1711.02508v1#page=30).** Read the
+  caption as `q′₁ = −q₁`. The two signs encode the same orientation. Negating
+  the second endpoint when the dot product is negative selects the shorter arc.
+- **Direction cosines, [149](https://arxiv.org/pdf/1711.02508v1#page=37).**
+  With source axis `i` and target axis `j`, the passive coordinate map has
+  `C[j,i] = c_ij`. The first row is `(c_xx, c_yx, c_zx)`. The printed
+  matrix repeats `c_xy`. Specify the transform direction before comparing
+  with the active matrix returned by `to_rotation_matrix`.
+- **World angular rate, [210](https://arxiv.org/pdf/1711.02508v1#page=47).**
+  The public formula `[ω_world]× = Ṙ Rᵀ` is correct. October (209) has
+  `R Ṙᵀ`, which has the opposite sign by differentiation of `R Rᵀ = I`.
+  For body rates use `Rᵀ Ṙ`. These sides match `quaternion_derivative`.
+- **Varying rates, [223c](https://arxiv.org/pdf/1711.02508v1#page=50).**
+  For pure quaternions `a = mean rate` and `b = rate derivative × Δt/2`,
+  expand `(a−b)³ = a³ − a²b − aba − ba² + ab² + bab + b²a − b³`.
+  Keep the order of the factors. For bounded rate and slope the affected
+  terms enter the update at fourth order or later. QuatOps midpoint
+  integration uses (218–219) and omits the changing-axis correction (227).
+- **Transition matrix, [394](https://arxiv.org/pdf/1711.02508v1#page=84).**
+  With constant `W = [ω]×`, the quadratic rotation block is
+  `I − W Δt + W² Δt²/2`. Replacing it with `exp(−W Δt)` preserves
+  orthogonality and changes higher-order terms. This appendix is outside
+  the QuatOps equation catalog.
+
+The [verification guide](contributing/VERIFICATION.md#check-a-solà-equation)
+explains which numerical identities have direct tests. Background notes and
+possible extensions receive no test credit.
 
 ## Current scope
 

@@ -14,7 +14,7 @@ from tests.oracle_support import BACKENDS, to_wxyz
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_random_quaternions_are_seeded_unit_and_uniform_on_s3(
     backend_name: str,
@@ -57,7 +57,7 @@ def test_random_quaternions_are_seeded_unit_and_uniform_on_s3(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     [backend for backend in BACKENDS if not backend[3]],
-    ids=[backend[0] for backend in BACKENDS if not backend[3]],
+    ids=[backend.name for backend in BACKENDS if not backend[3]],
 )
 def test_scalar_random_draws_match_numpy_batch_stream(
     backend_name: str,
