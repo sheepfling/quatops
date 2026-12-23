@@ -3,6 +3,8 @@
 The product uses the negative cross term. Rotations are active and right-handed;
 ``multiply(lhs, rhs)`` composes rotations with ``rhs`` applied first. The equivalent
 Hamilton quaternion for the same rotation is ``(w, -x, -y, -z)``.
+Shared coefficient and physical vector operations such as ``dot`` and
+``skew_matrix`` are independent of quaternion multiplication convention.
 """
 
 from __future__ import annotations
@@ -13,8 +15,39 @@ from collections.abc import Callable, Iterable
 from numbers import Integral
 from typing import Optional, SupportsFloat
 
-from .. import _advanced
-from .. import _scalar_core as _h
+from .._advanced import (
+    _degrees,
+    _euler_from_components,
+    _from_euler,
+    _jacobi_largest,
+    _weights,
+    align_sign,
+    make_sign_continuous,
+)
+from .._advanced import random_quaternion as hamilton_random_quaternion
+from .._scalar_core import (
+    _apply_sign,
+    _axis,
+    _AxisRotation,
+    _checked,
+    _components,
+    _divide_components,
+    _dot3,
+    _frame,
+    _negated,
+    _nonzero_scale,
+    _positive_zero,
+    _real_scalar,
+    _scaled,
+    _vector,
+    dot,
+    norm_squared,
+    skew_matrix,
+    so3_left_jacobian,
+    so3_left_jacobian_inverse,
+    so3_right_jacobian,
+    so3_right_jacobian_inverse,
+)
 from ..typing import EulerResult, FloatT
 
 __all__ = [
@@ -42,32 +75,9 @@ Vector = tuple[float, float, float]
 AxisAngle = tuple[float, float, float, float]
 RotVec = Vector
 
-# Shape checks and scalar floating-point helpers do not select a convention.
-_components = _h._components
-_vector = _h._vector
-_real_scalar = _h._real_scalar
-_checked = _h._checked
-_dot3 = _h._dot3
-_axis = _h._axis
-# These kernels operate only on coefficient components or physical 3-vectors,
-# so their formulas are convention-independent. Re-export the function objects
-# directly instead of adding a JPL forwarding frame.
-dot = _h.dot
-norm_squared = _h.norm_squared
-skew_matrix = _h.skew_matrix
-so3_left_jacobian = _h.so3_left_jacobian
-so3_right_jacobian = _h.so3_right_jacobian
-so3_left_jacobian_inverse = _h.so3_left_jacobian_inverse
-so3_right_jacobian_inverse = _h.so3_right_jacobian_inverse
-align_sign = _advanced.align_sign
-make_sign_continuous = _advanced.make_sign_continuous
-_frame = _h._frame
-_weights = _advanced._weights
-_jacobi_largest = _advanced._jacobi_largest
-
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:
-    return _h._components(q, 4, "quaternion")
+    return _components(q, 4, "quaternion")
 
 
 def exp(q: Iterable[FloatT]) -> Quaternion:
@@ -249,7 +259,7 @@ def slerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
     a, b = normalize(q0), normalize(q1)
     dot = math.fsum(x * y for x, y in zip(a, b))
     if shortest and dot < 0.0:
-        b = _h._negated(b)
+        b = _negated(b)
         dot = -dot
     dot = min(1.0, max(-1.0, dot))
     if dot > 1.0 - 1e-12:
@@ -280,12 +290,6 @@ def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt:
     attitude = normalize(q)
     return normalize(multiply(attitude, increment) if frame == "body"
                      else multiply(increment, attitude))
-
-
-# Scaling is independent of coefficient order.
-_scaled = _h._scaled
-_nonzero_scale = _h._nonzero_scale
-_divide_components = _h._divide_components
 
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
@@ -366,7 +370,7 @@ def subtract(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
 
 def negate(q: Iterable[FloatT]) -> Quaternion:
     """Negate every JPL quaternion component."""
-    return _h._negated(_quaternion(q))
+    return _negated(_quaternion(q))
 
 
 def scale(q: Iterable[FloatT], factor: SupportsFloat) -> Quaternion:
@@ -413,7 +417,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
     """
     parts = _scaled(_quaternion(q))
     length = math.hypot(*parts)
-    return _h._divide_components(parts, length)
+    return _divide_components(parts, length)
 
 
 def inverse(q: Iterable[FloatT]) -> Quaternion:
@@ -426,7 +430,7 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
     parts = _divide_components(components, scale)
     x, y, z, w = parts
     denominator = sum(value * value for value in parts)
-    return _checked(_h._divide_components(_h._divide_components((-x, -y, -z, w), denominator), scale))
+    return _checked(_divide_components(_divide_components((-x, -y, -z, w), denominator), scale))
 
 
 def divide(lhs: Iterable[FloatT], rhs: Iterable[FloatT]) -> Quaternion:
@@ -579,7 +583,7 @@ def _canonical(q: Quaternion) -> Quaternion:
     if w == 0:
         first = next((c for c in (x, y, z) if c != 0), -1.0)
         flip = first > 0
-    return _h._apply_sign(q, flip)
+    return _apply_sign(q, flip)
 
 
 def _from_unit_axis(axis: Vector, angle: float) -> Quaternion:
@@ -591,7 +595,7 @@ def _from_unit_axis(axis: Vector, angle: float) -> Quaternion:
     return _canonical((-x*sine, -y*sine, -z*sine, cosine))
 
 
-def _axis_angle_from_q(q: Iterable[FloatT]) -> _h._AxisRotation:
+def _axis_angle_from_q(q: Iterable[FloatT]) -> _AxisRotation:
     """Extract canonical physical axis and angle without rounding a unit q."""
     x, y, z, w = _canonical(_quaternion(q))
     x, y, z = -x, -y, -z
@@ -599,11 +603,11 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> _h._AxisRotation:
     if scale == 0:
         if w == 0:
             raise ValueError("zero quaternion has no rotation")
-        return _h._AxisRotation(axis=(1.0, 0.0, 0.0), angle=0.0)
+        return _AxisRotation(axis=(1.0, 0.0, 0.0), angle=0.0)
     a, b, c = x / scale, y / scale, z / scale
     length = math.hypot(a, b, c)
-    axis = (_h._positive_zero(a / length), _h._positive_zero(b / length),
-            _h._positive_zero(c / length))
+    axis = (_positive_zero(a / length), _positive_zero(b / length),
+            _positive_zero(c / length))
     if w > 0 and scale < w * 1e-8:
         vm, ve = math.frexp(scale)
         wm, we = math.frexp(w)
@@ -612,8 +616,8 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> _h._AxisRotation:
         base = max(w, scale)
         angle = 2.0 * math.atan2((scale / base) * length, w / base)
     if angle == 0:
-        return _h._AxisRotation(axis=(1.0, 0.0, 0.0), angle=0.0)
-    return _h._AxisRotation(axis=axis, angle=angle)
+        return _AxisRotation(axis=(1.0, 0.0, 0.0), angle=0.0)
+    return _AxisRotation(axis=axis, angle=angle)
 
 
 def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
@@ -626,17 +630,17 @@ def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
             if value == 0:
                 return 0.0
             m, e = math.frexp(value)
-            return _h._positive_zero(math.ldexp(2.0 * (m / wm), e - we))
+            return _positive_zero(math.ldexp(2.0 * (m / wm), e - we))
         return component(x), component(y), component(z)
     rotation = _axis_angle_from_q((-x, -y, -z, w))
     axis, angle = rotation.axis, rotation.angle
-    return (_h._positive_zero(axis[0] * angle), _h._positive_zero(axis[1] * angle),
-            _h._positive_zero(axis[2] * angle))
+    return (_positive_zero(axis[0] * angle), _positive_zero(axis[1] * angle),
+            _positive_zero(axis[2] * angle))
 
 
 def from_axis_angle(a: Iterable[FloatT]) -> Quaternion:
     """Explicitly normalize a nonzero axis and convert radians to JPL."""
-    x, y, z, angle = _h._components(a, 4, "axis-angle")
+    x, y, z, angle = _components(a, 4, "axis-angle")
     return _from_unit_axis(_axis((x, y, z)), angle)
 
 
@@ -907,7 +911,7 @@ def nlerp(q0: Iterable[FloatT], q1: Iterable[FloatT], t: SupportsFloat,
         raise ValueError("shortest must be a bool")  # noqa: TRY004
     a, b = normalize(q0), normalize(q1)
     if shortest and dot(a, b) < 0.0:
-        b = _h._negated(b)
+        b = _negated(b)
     return normalize(tuple((1.0 - amount) * x + amount * y
                            for x, y in zip(a, b)))
 
@@ -925,7 +929,7 @@ def from_euler(
     angles: Iterable[FloatT], sequence: str = "xyz", *, degrees: bool = False
 ) -> Quaternion:
     """Construct a JPL rotation from extrinsic or intrinsic Euler angles."""
-    return _advanced._from_euler(
+    return _from_euler(
         angles, sequence, degrees, algebra_epsilon=-1, scalar_last=True
     )
 
@@ -938,10 +942,10 @@ def to_euler(
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
     x, y, z, w = _quaternion(q)
-    angles = _advanced._euler_from_components(w, -x, -y, -z, sequence,
+    angles = _euler_from_components(w, -x, -y, -z, sequence,
                                                gimbal_tolerance)
     if degrees:
-        return _advanced._degrees(angles)
+        return _degrees(angles)
     return angles
 
 
@@ -953,13 +957,13 @@ def to_euler_with_status(
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
     x, y, z, w = _quaternion(q)
-    result = _advanced._euler_from_components(w, -x, -y, -z, sequence,
+    result = _euler_from_components(w, -x, -y, -z, sequence,
                                                gimbal_tolerance,
                                                with_status=True)
     if not degrees:
         return result
     return EulerResult(
-        _advanced._degrees(result.angles), result.gimbal_lock
+        _degrees(result.angles), result.gimbal_lock
     )
 
 
@@ -1102,7 +1106,7 @@ def align_vectors(source: Iterable[Iterable[FloatT]], target: Iterable[Iterable[
 
 def random_quaternion(rng: Optional[object] = None) -> Quaternion:
     """Draw a uniform unit JPL quaternion on S3 using Shoemake's method."""
-    w, x, y, z = _advanced.random_quaternion(rng)
+    w, x, y, z = hamilton_random_quaternion(rng)
     return -x, -y, -z, w
 
 

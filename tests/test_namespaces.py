@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 from contextlib import ExitStack
+from typing import get_type_hints
 from unittest.mock import patch
 
 import numpy as np
@@ -23,8 +24,6 @@ from quatops.jpl import namedtuple as j_namedtuple
 from quatops.jpl import scalar as j_scalar
 from quatops.numpy.hamilton import wxyz as h_numpy
 from quatops.numpy.jpl import xyzw as j_numpy
-
-from .typing_tests import get_type_hints
 
 SCALAR_PAIRS = ((legacy_scalar, h_scalar), (legacy_namedtuple, h_namedtuple),
                 (legacy_dataclass, h_dataclass))

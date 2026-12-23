@@ -13,7 +13,7 @@ from typing import Any, Callable, Literal, overload
 
 import numpy as np
 
-from ._euler_sequence import euler_metadata as _euler_sequence_metadata
+from ._euler_sequence import euler_metadata
 from ._numpy_numba_kernels import (
     _NUMBA_ROTATION_KERNEL_NAMES,  # noqa: F401 - preserved internal test/experiment hook
     _NUMBA_ROTATION_KERNELS,
@@ -22,7 +22,7 @@ from ._numpy_numba_kernels import (
 from ._numpy_support import _components, _result, _scaled, _warn_numba_failure
 from ._scalar_core import _frame
 from ._scalar_core import dot as scalar_dot
-from ._scalar_core import from_rotation_matrix as _from_matrix_scalar
+from ._scalar_core import from_rotation_matrix as scalar_from_rotation_matrix
 from .typing import EulerResult
 
 
@@ -81,7 +81,7 @@ def _euler_from_angles(
     values = _components(moved, 3, "angles")
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
-    metadata = _euler_sequence_metadata(sequence)
+    metadata = euler_metadata(sequence)
     intrinsic, proper = metadata.intrinsic, metadata.proper
     i, j, k = metadata.first, metadata.second, metadata.third
     ell, epsilon = metadata.remaining, metadata.parity
@@ -186,7 +186,7 @@ def _euler_to_angles(
     tolerance = _factor(gimbal_tolerance, "gimbal_tolerance")
     if tolerance < 0.0 or tolerance >= np.pi / 2.0:
         raise ValueError("gimbal_tolerance must be in [0, pi/2)")
-    metadata = _euler_sequence_metadata(sequence)
+    metadata = euler_metadata(sequence)
     intrinsic, proper = metadata.intrinsic, metadata.proper
     i, j, k = metadata.first, metadata.second, metadata.third
     ell, epsilon = metadata.remaining, metadata.parity
@@ -2537,14 +2537,14 @@ def _from_rotation_matrix(matrix: Any, epsilon: int, scalar_last: bool,
                     # the tolerance boundary, defer to the scalar fsum-based
                     # validator so acceptance remains identical.
                     for index in np.flatnonzero(status == 2):
-                        _from_matrix_scalar(flat[index], tolerance)
+                        scalar_from_rotation_matrix(flat[index], tolerance)
                     result = quaternions.reshape(a.shape[:-2] + (4,))
                     if epsilon < 0:
                         result[..., 1:] *= -1.0
                     if scalar_last:
                         result = result[..., (1, 2, 3, 0)]
                     return _result(_canonicalize(result, scalar_last, epsilon))
-    quaternions = [_from_matrix_scalar(item, tolerance) for item in flat]
+    quaternions = [scalar_from_rotation_matrix(item, tolerance) for item in flat]
     result = np.asarray(quaternions, dtype=np.float64).reshape(a.shape[:-2] + (4,))
     if epsilon < 0:
         result[..., 1:] *= -1.0

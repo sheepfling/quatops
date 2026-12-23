@@ -57,7 +57,10 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
 ## Python API review
 
 - Put one explicit, sorted, literal `__all__` immediately after imports.
-  Keep dependency imports conventional. Avoid private aliases for visibility.
+  Prefer [direct imports](docs/contributing/PYTHON_ENGINEERING.md#import-style-and-symbol-references)
+  for unambiguous symbols and types. Keep qualification where it distinguishes
+  conventions, layouts or backends. Preserve conventional names like `np`.
+  Avoid wildcard imports and private aliases for visibility. Let Ruff sort imports.
 - Preserve the [public API contract](docs/API.md#public-api-and-visibility),
   including import paths, annotated attributes, aliases, errors and defaults.
   A supported re-export can expose a privately implemented type.

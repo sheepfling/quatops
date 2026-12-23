@@ -62,6 +62,29 @@ modules behind a typed boundary.
   types while its CSV command runs without site packages. Preserve runtime
   resolution of public annotations and framework fields.
 
+### Import style and symbol references
+
+Prefer direct imports for unambiguous functions, classes, constants, enums,
+protocols and aliases. Keep annotations concise. For example, import
+`EulerResult` from `quatops.typing` and annotate the return as `EulerResult`.
+Use supported public paths. Package code can import its own private helpers
+directly from their defining modules.
+
+Retain qualification when it communicates a distinction. In a NumPy
+implementation of `normalize`, `scalar.normalize` identifies the scalar
+operation and prevents accidental recursion. In a component-first adapter,
+`wxyz.rotate` identifies the trailing layout. Preserve conventional names
+such as `np`. Resolve actual collisions with descriptive aliases, such as
+`hamilton_random_quaternion` in the JPL implementation.
+
+Use `__all__` to declare the API independently of imports. Never use wildcard
+imports. Avoid underscore aliases for dependencies and extra forwarding
+modules or re-exports just to shorten a reference. Import style must preserve
+the dependency graph. Ruff groups standard library, third-party and
+first-party imports. Run `python3 -m scripts.ci lint` to check them or
+`.venv/bin/python -m ruff check --select I --fix src scripts tests experiments`
+to sort a checkout. Review naming and namespace choices separately.
+
 ## Public modules and types
 
 1. Put the module docstring first, then imports, then one literal, sorted
