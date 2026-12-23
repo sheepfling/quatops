@@ -26,6 +26,10 @@ from .._advanced import (
 )
 from .._advanced import random_quaternion as hamilton_random_quaternion
 from .._scalar_core import (
+    AxisAngle,
+    Quaternion,
+    RotVec,
+    Vector,
     _apply_sign,
     _axis,
     _AxisRotation,
@@ -69,11 +73,6 @@ __all__ = [
     "to_mrp", "to_right_matrix", "to_rotation_matrix", "to_rotation_vector", "to_rotvec",
     "to_wxyz", "to_xyzw", "vector_part",
 ]
-
-Quaternion = tuple[float, float, float, float]
-Vector = tuple[float, float, float]
-AxisAngle = tuple[float, float, float, float]
-RotVec = Vector
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:

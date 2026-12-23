@@ -63,7 +63,9 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   Avoid wildcard imports and private aliases for visibility. Let Ruff sort imports.
 - Preserve the [public API contract](docs/API.md#public-api-and-visibility),
   including import paths, annotated attributes, aliases, errors and defaults.
-  A supported re-export can expose a privately implemented type.
+  Trace each [domain type to its owner](docs/contributing/PYTHON_ENGINEERING.md#public-api-integrity-and-type-ownership).
+  Relocate or intentionally re-export the original type if callers lack a
+  supported path. Never create a substitute to work around visibility.
 - Fully annotate code and document public behavior. Ensure public hints
   resolve on Python 3.9. Keep runtime and static signatures consistent.
   Check each docstring against the backend algebra and coefficient order,

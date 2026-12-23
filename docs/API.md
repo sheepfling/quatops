@@ -38,6 +38,11 @@ def orientation(q: hamilton.Quaternion) -> EulerResult:
     return hamilton.to_euler_with_status(q)
 ```
 
+The Python tuple backends share the `Quaternion`, `Vector`, `AxisAngle` and
+`RotVec` aliases. These describe tuple shapes. A type checker cannot tell
+Hamilton `wxyz` from JPL `xyzw` using `Quaternion` alone. Choose the backend
+that matches the producer and convert explicitly when changing conventions.
+
 `EulerResult` is the same record exported by the scalar backends. Its
 `angles` and `gimbal_lock` fields hold a triple and a Boolean for scalar
 operations, or NumPy angles and a Boolean mask for array operations.

@@ -23,6 +23,7 @@ def _frame(frame: str) -> Literal["body", "world"]:
     raise ValueError("frame must be 'body' or 'world'")
 
 
+# Both tuple backends share these shapes. Each backend defines its coefficient order.
 Quaternion = tuple[float, float, float, float]
 Vector = tuple[float, float, float]
 AxisAngle = tuple[float, float, float, float]

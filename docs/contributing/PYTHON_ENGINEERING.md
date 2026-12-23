@@ -122,6 +122,26 @@ bound type variable if needed to keep the scalar runtime dependency-free.
 Use `Iterator` for lazy output unless callers need generator-specific methods.
 Use direct attributes for known fields. Reserve reflection for generic code.
 
+### Public API integrity and type ownership
+
+Keep one authoritative definition per domain concept. Before adding a type,
+trace the operation's annotations and runtime results to their definitions.
+If consumers cannot import the original type, move it to the appropriate
+module or intentionally re-export it through a public module's `__all__`.
+Keep dependencies directed from consumers to the owner.
+
+Do not create a duplicate record, wrapper, protocol, alias or conversion layer
+to work around an inaccessible type. Retain a compatibility mechanism only
+when an established public contract requires it. Document the contract it
+preserves.
+
+Check identity across supported import paths in
+[`test_api_visibility.py`](../../tests/test_api_visibility.py). For example,
+all backends return the same `quatops.typing.EulerResult` class. The plain
+tuple backends share structural aliases in `_scalar_core`. Hamilton and JPL
+record classes have different field orders for quaternions and retain their
+own identities. Matching field types alone cannot establish equivalence.
+
 ## Type checking and review boundaries
 
 Run `python3 -m scripts.ci mypy` against the package, checkout scripts and
