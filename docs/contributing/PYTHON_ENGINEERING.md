@@ -115,6 +115,55 @@ Do not export helpers to satisfy a checker's visibility heuristic.
   where practical, preserve exception chaining, and allow normal traceback,
   cause and note updates.
 
+## Named records, collections and copying
+
+### Choose the representation by role
+
+- Distinct roles must have named fields, even when all values share one
+  Python type. Apply this to multiple results, nested records, mapping keys
+  and collection elements. Positional unpacking alone cannot define a record.
+  Use a dataclass for a value object, a `NamedTuple` for positional interop
+  and a Pydantic model for validated external data. For instance, the Euler
+  sequence metadata names the axis indices, parity and rotation mode.
+- Use `tuple[T, ...]` only for immutable collections of values with the same
+  role. Keep a naturally produced list when callers can own it. Use
+  `collections.abc.Set` for read-only set inputs. Read-only access, immutable
+  membership and ownership are separate guarantees. Tuple members can be
+  mutable or unhashable.
+- Preserve mathematical coefficient tuples, vectors, axis-angle coordinates
+  and matrix rows. Their positions encode the selected convention and layout.
+  The existing public `swing_twist` result preserves the ordered factor pair
+  across all backends. Changing its concrete type requires compatibility
+  review. Prefer a named result for any new multi-result API.
+- Keep positional tuples at the Numba kernel boundary for existing compiled
+  signatures, at JSON object-pair hooks and where an external protocol
+  prescribes them. Translate structured data into names when it leaves that
+  boundary. Keep immutable dispatch keys compatible with existing lookups.
+  Avoid expanding these exceptions to ordinary Python records.
+
+### Preserve ownership and identity
+
+- Reuse stable immutable objects. A matching record class alone cannot
+  establish validity because the quaternion constructors accept unchecked
+  fields. Same-layout converters validate first and can reuse a record
+  containing built-in floats. Preserve coercion, coefficient reordering and
+  the requested output type when a conversion is necessary.
+- Avoid materializing inputs twice. Copy only for independent identity,
+  isolation of mutable state or a required snapshot. Document observable
+  snapshots including which nested values remain shared. For example, weight
+  normalization needs one writable buffer because callers can supply shared,
+  strided or read-only views. Preserve input arrays and aliases.
+- Preserve dynamic types when copying. Use `dataclasses.replace` for a
+  modified dataclass when normal initialization is intended. Unchanged fields
+  remain shared. Pydantic `model_copy(update=...)` trusts updates, so validate
+  external changes at the boundary. Use deep copies only for recursive
+  isolation. Reserve `asdict` and `model_dump` for representation changes.
+  Avoid round trips through mappings and helpers that only recreate values.
+- Review every new positional group for distinct roles, every conversion for
+  a required representation and every copy for the state it protects.
+  Treat incompatible changes to collection types, named fields, unpacking
+  and documented snapshot behavior as breaking changes.
+
 ## Validated models
 
 Use Pydantic v2 where parsing, serialization or schema generation warrants

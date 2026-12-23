@@ -74,7 +74,7 @@ def _assert_coefficients(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_random_generic_quaternion_operations_match_numpy_quaternion(
     backend_name: str,
@@ -220,7 +220,7 @@ def test_random_generic_quaternion_operations_match_numpy_quaternion(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_integer_powers_match_numpy_quaternion(
     backend_name: str,
@@ -265,7 +265,7 @@ def test_integer_powers_match_numpy_quaternion(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_random_rotation_vectors_and_actions_match_numpy_quaternion(
     backend_name: str,

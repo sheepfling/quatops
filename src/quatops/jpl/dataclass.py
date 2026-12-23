@@ -80,7 +80,12 @@ class RotVec:
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:
-    return Quaternion(*_s._quaternion(q))
+    components = _s._quaternion(q)
+    # Constructors accept unchecked fields. Reuse only after validation and
+    # only when no conversion to built-in floats was necessary.
+    if type(q) is Quaternion and all(type(value) is float for value in q):
+        return q
+    return Quaternion(*components)
 
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
@@ -205,7 +210,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eq. 31.
     """
-    _, p = _s._scaled(_s._quaternion(q))
+    p = _s._scaled(_s._quaternion(q))
     length = hypot(*p)
     return Quaternion(*(value / length for value in p))
 
@@ -215,7 +220,9 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    scale, p = _s._scaled(_s._quaternion(q))
+    components = _s._quaternion(q)
+    scale = _s._nonzero_scale(components)
+    p = _s._divide_components(components, scale)
     den = sum(value * value for value in p)
     x, y, z, w = p
     out = ((-x / den) / scale, (-y / den) / scale,

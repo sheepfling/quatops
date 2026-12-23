@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from math import (
     isfinite,
     prod,
 )
 from numbers import Integral, Real
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 import numpy as np
 
@@ -20,6 +21,19 @@ from ._numpy_numba_kernels import (
 )
 from ._numpy_support import _components, _result, _scaled, _warn_numba_failure
 from .typing import EulerResult
+
+
+class _ComponentArgument(NamedTuple):
+    width: int
+    name: str
+
+
+# Scalar adapters always receive the component arguments first.
+_QUATERNION_ARGS = (_ComponentArgument(4, "quaternion"),)
+_QUATERNION_POWER_ARGS = (*_QUATERNION_ARGS, _ComponentArgument(4, "exponent"))
+_QUATERNION_PAIR_ARGS = (_ComponentArgument(4, "q0"), _ComponentArgument(4, "q1"))
+_ROTVEC_ARGS = (_ComponentArgument(3, "rotation vector"),)
+_MRP_ARGS = (_ComponentArgument(3, "sigma"),)
 
 
 def _factor(value: Any, name: str = "factor") -> float:
@@ -434,7 +448,7 @@ def _analytic_samples(
     return _map_scalar_ordered(
         function,
         q,
-        component_arguments={0: (4, "quaternion")},
+        component_arguments=_QUATERNION_ARGS,
         result_shape=(4,),
         array_scalar_last=scalar_last,
         function_scalar_last=jpl,
@@ -478,7 +492,7 @@ def _power_quaternion_samples(
         function,
         quaternions,
         exponents,
-        component_arguments={0: (4, "quaternion"), 1: (4, "exponent")},
+        component_arguments=_QUATERNION_POWER_ARGS,
         result_shape=(4,),
         array_scalar_last=scalar_last,
         function_scalar_last=function_scalar_last,
@@ -504,7 +518,7 @@ def _from_axis_angle_samples(
                     raise ValueError("axis must be nonzero")
                 return _result(result.reshape(values.shape[:-1] + (4,)))
 
-    axis, _, _ = _direction(values[..., :3])
+    axis = _direction(values[..., :3]).unit
     angle = values[..., 3]
     with np.errstate(all="ignore"):
         half = angle * 0.5
@@ -1231,110 +1245,13 @@ def _matrix_components(q: Any, epsilon: int, scalar_last: bool, kind: str) -> np
     return _result(out)
 
 
+class _Direction(NamedTuple):
+    unit: np.ndarray
+    scale: np.ndarray
+    scaled_norm: np.ndarray
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _direction(v: np.ndarray, allow_zero: bool = False) -> tuple:
+def _direction(v: np.ndarray, allow_zero: bool = False) -> _Direction:
     """Return unit directions, maximum magnitude, and scaled norms."""
     with np.errstate(all="ignore"):
         scale = np.max(np.abs(v), axis=-1, keepdims=True)
@@ -1343,21 +1260,20 @@ def _direction(v: np.ndarray, allow_zero: bool = False) -> tuple:
         parts = np.divide(v, scale, out=np.zeros_like(v), where=scale != 0)
         length = np.sqrt(np.sum(parts * parts, axis=-1, keepdims=True))
         unit = np.divide(parts, length, out=np.zeros_like(parts), where=length != 0)
-    return unit, scale, length
+    return _Direction(unit, scale, length)
 
 
 def _map_scalar(
     function: Callable[..., Any],
     *values: Any,
-    component_arguments: dict[int, tuple[int, str]],
+    component_arguments: Sequence[_ComponentArgument],
     result_shape: tuple[int, ...],
     dtype: Any = np.float64,
 ) -> np.ndarray:
     """Apply a scalar reference operation over broadcast NumPy batch axes."""
-    indices = sorted(component_arguments)
     arrays = [
-        _components(values[index], *component_arguments[index])
-        for index in indices
+        _components(values[index], argument.width, argument.name)
+        for index, argument in enumerate(component_arguments)
     ]
     # Component widths differ for mixed operations such as boxplus (4 and 3),
     # so broadcast only the leading batch shapes and keep each final
@@ -1372,7 +1288,7 @@ def _map_scalar(
     out = np.empty(shape + result_shape, dtype=dtype)
     for batch_index in np.ndindex(shape):
         arguments = list(values)
-        for index, array in zip(indices, broadcast):
+        for index, array in enumerate(broadcast):
             arguments[index] = tuple(float(value) for value in array[batch_index])
         out[batch_index] = function(*arguments)
     return _result(out)
@@ -1381,7 +1297,7 @@ def _map_scalar(
 def _map_scalar_ordered(
     function: Callable[..., Any],
     *values: Any,
-    component_arguments: dict[int, tuple[int, str]],
+    component_arguments: Sequence[_ComponentArgument],
     result_shape: tuple[int, ...],
     array_scalar_last: bool,
     function_scalar_last: bool,
@@ -1398,11 +1314,12 @@ def _map_scalar_ordered(
                            result_shape=result_shape, dtype=dtype)
 
     quaternion_arguments = tuple(
-        index for index, (width, _) in component_arguments.items() if width == 4
+        index for index, argument in enumerate(component_arguments) if argument.width == 4
     )
 
-    def reorder_quaternion(value: Any, source_scalar_last: bool) -> tuple[float, ...]:
-        coefficients = tuple(float(component) for component in value)
+    def reorder_quaternion(
+        coefficients: Sequence[float], source_scalar_last: bool
+    ) -> tuple[float, float, float, float]:
         if source_scalar_last:
             x, y, z, w = coefficients
             return w, x, y, z
@@ -1451,7 +1368,7 @@ def _from_rotvec_samples(
     return _map_scalar_ordered(
         function,
         vectors,
-        component_arguments={0: (3, "rotation vector")},
+        component_arguments=_ROTVEC_ARGS,
         result_shape=(4,),
         array_scalar_last=array_scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1483,7 +1400,7 @@ def _to_rotvec_samples(
     return _map_scalar_ordered(
         function,
         quaternions,
-        component_arguments={0: (4, "quaternion")},
+        component_arguments=_QUATERNION_ARGS,
         result_shape=(3,),
         array_scalar_last=scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1521,7 +1438,7 @@ def _nlerp_samples(
                     return _result(result.reshape(shape + (4,)))
     return _map_scalar_ordered(
         function, q0, q1, t, shortest,
-        component_arguments={0: (4, "q0"), 1: (4, "q1")},
+        component_arguments=_QUATERNION_PAIR_ARGS,
         result_shape=(4,),
         array_scalar_last=array_scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1576,7 +1493,7 @@ def _from_mrp_samples(
                 return _result(result.reshape(values.shape[:-1] + (4,)))
     return _map_scalar_ordered(
         function, mrps,
-        component_arguments={0: (3, "sigma")},
+        component_arguments=_MRP_ARGS,
         result_shape=(4,),
         array_scalar_last=array_scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1603,7 +1520,7 @@ def _to_mrp_samples(
                     return _result(result.reshape(values.shape[:-1] + (3,)))
     return _map_scalar_ordered(
         function, quaternions,
-        component_arguments={0: (4, "quaternion")},
+        component_arguments=_QUATERNION_ARGS,
         result_shape=(3,),
         array_scalar_last=scalar_last,
         function_scalar_last=function_scalar_last,
@@ -1759,7 +1676,8 @@ def _normalized_weight_rows(
     """Normalize valid weight rows without overflowing their finite sum."""
     if weights is None:
         return np.full((groups, count), 1.0 / count, dtype=np.float64)
-    rows = np.ascontiguousarray(weights.reshape((groups, count))).copy()
+    # Normalize in place on one owned buffer, including for strided inputs.
+    rows = weights.copy(order="C").reshape(groups, count)
     for group in range(groups):
         scale = np.max(rows[group])
         if scale <= 0.0 or np.any(rows[group] < 0.0):
@@ -2417,7 +2335,7 @@ def _swing_twist_samples(
         raise ValueError("component batch dimensions are not broadcastable") from exc
 
     values = _normalize_samples(values)
-    direction, _, _ = _direction(axes)
+    direction = _direction(axes).unit
     if scalar_last:
         x, y, z, scalar = np.moveaxis(values, -1, 0)
     else:
@@ -2630,8 +2548,8 @@ def _from_two_vectors(source: Any, target: Any, epsilon: int,
                 if not valid:
                     raise ValueError("axis must be nonzero")
                 return _result(result.reshape(a.shape[:-1] + (4,)))
-    ua, _, _ = _direction(a)
-    ub, _, _ = _direction(b)
+    ua = _direction(a).unit
+    ub = _direction(b).unit
     cross = np.cross(ua, ub)
     summed = ua + ub
     sum_norm = np.hypot(np.hypot(summed[..., 0], summed[..., 1]), summed[..., 2])
@@ -2641,7 +2559,7 @@ def _from_two_vectors(source: Any, target: Any, epsilon: int,
     least_aligned = np.argmin(np.abs(ua), axis=-1)
     basis = np.eye(3, dtype=np.float64)[least_aligned]
     anti_axis = np.cross(ua, basis)
-    anti_axis, _, _ = _direction(anti_axis)
+    anti_axis = _direction(anti_axis).unit
     vector = np.divide(
         cross,
         sum_norm[..., None],

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 from scripts import REGISTRY
 from scripts.core_catalog import load_catalog, matrix, write_csv
@@ -15,7 +15,12 @@ if TYPE_CHECKING:
 # The JSON input is heterogeneous. Validation below produces flat string
 # rows so CSV exports and pytest node IDs use the same representation.
 Registry = Mapping[str, Any]
-Requirement = tuple[str, dict[str, Any], str]
+
+
+class Requirement(NamedTuple):
+    identifier: str
+    spec: Mapping[str, Any]
+    parameter: str
 
 
 class Case(TypedDict):
@@ -53,13 +58,13 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
     """
     seen = set(registry["requirements"])
     for key, spec in registry["requirements"].items():
-        yield key, spec, key.partition(".")[2]
+        yield Requirement(key, spec, key.partition(".")[2])
     for group_id, group in registry.get("groups", {}).items():
         # Optional family prefixes let suites share variant names without
         # changing public operation.variant IDs.
         variant = group_id.split(".", 1)[-1]
-        spec = group.copy()
-        operations = spec.pop("operations")
+        operations = group["operations"]
+        spec = {key: value for key, value in group.items() if key != "operations"}
         if not operations:
             raise ValueError(f"Empty operation group: {variant}")
         for operation in operations:
@@ -67,7 +72,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
             if key in seen:
                 raise ValueError(f"Duplicate requirement: {key}")
             seen.add(key)
-            yield key, spec, key
+            yield Requirement(key, spec, key)
 
     # Generate a retry case only for workloads with an acceleration path.
     # A layout-specific probe may still be NumPy-only for one order.
@@ -82,7 +87,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
         if isinstance(kernels, dict):
             if set(kernels) != {"wxyz", "xyzw"}:
                 raise ValueError(f"Missing dispatch order: {key}")
-            orders = list(kernels.values())
+            orders: Collection[list[str]] = kernels.values()
         else:
             orders = [kernels]
         extra = probe.get("on_failure", [])
@@ -104,7 +109,7 @@ def requirements(registry: Registry) -> Iterator[Requirement]:
             if requirement in seen:
                 raise ValueError(f"Duplicate requirement: {requirement}")
             seen.add(requirement)
-            yield (
+            yield Requirement(
                 requirement,
                 {
                     "mode": "vectorized",

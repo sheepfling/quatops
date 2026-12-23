@@ -65,7 +65,12 @@ class Quaternion(NamedTuple):
 
 
 def _quaternion(q: Iterable[FloatT]) -> Quaternion:
-    return Quaternion(*scalar._quaternion(q))
+    components = scalar._quaternion(q)
+    # Constructors accept unchecked fields. Reuse only after validation and
+    # only when no conversion to built-in floats was necessary.
+    if type(q) is Quaternion and all(type(value) is float for value in q):
+        return q
+    return Quaternion(*components)
 
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
@@ -171,7 +176,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eq. 31.
     """
-    _, parts = scalar._scaled(scalar._quaternion(q))
+    parts = scalar._scaled(scalar._quaternion(q))
     length = hypot(*parts)
     return Quaternion(*(value / length for value in parts))
 
@@ -181,7 +186,9 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    scale, parts = scalar._scaled(scalar._quaternion(q))
+    components = scalar._quaternion(q)
+    scale = scalar._nonzero_scale(components)
+    parts = scalar._divide_components(components, scale)
     denominator = sum(value * value for value in parts)
     w, x, y, z = parts
     values = (w / denominator / scale, -x / denominator / scale,

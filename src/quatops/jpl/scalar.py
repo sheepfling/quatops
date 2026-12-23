@@ -62,9 +62,6 @@ so3_right_jacobian_inverse = _h.so3_right_jacobian_inverse
 align_sign = _advanced.align_sign
 make_sign_continuous = _advanced.make_sign_continuous
 _frame = _advanced._frame
-_euler_angles = _advanced._euler_angles
-_euler_from_matrix = _advanced._euler_from_matrix
-_sequence = _advanced._sequence
 _weights = _advanced._weights
 _jacobi_largest = _advanced._jacobi_largest
 
@@ -287,6 +284,8 @@ def integrate_angular_velocity(q: Iterable[FloatT], omega: Iterable[FloatT], dt:
 
 # Scaling is independent of coefficient order.
 _scaled = _h._scaled
+_nonzero_scale = _h._nonzero_scale
+_divide_components = _h._divide_components
 
 
 def from_xyzw(q: Iterable[FloatT]) -> Quaternion:
@@ -412,7 +411,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eq. 31.
     """
-    _, parts = _scaled(_quaternion(q))
+    parts = _scaled(_quaternion(q))
     length = math.hypot(*parts)
     return _h._divide_components(parts, length)
 
@@ -422,7 +421,9 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    scale, parts = _scaled(_quaternion(q))
+    components = _quaternion(q)
+    scale = _nonzero_scale(components)
+    parts = _divide_components(components, scale)
     x, y, z, w = parts
     denominator = sum(value * value for value in parts)
     return _checked(_h._divide_components(_h._divide_components((-x, -y, -z, w), denominator), scale))
@@ -470,7 +471,7 @@ def rotate(q: Iterable[FloatT], v: Iterable[FloatT]) -> Vector:
 
     See Solà (2017), Eqs. 107–109.
     """
-    _, (x, y, z, w) = _scaled(_quaternion(q))
+    (x, y, z, w) = _scaled(_quaternion(q))
     vx, vy, vz = _vector(v)
     w2, x2, y2, z2 = w*w, x*x, y*y, z*z
     den = w2 + x2 + y2 + z2
@@ -493,7 +494,7 @@ def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[Vector, Vector, Vector]:
 
     See Solà (2017), Eqs. 117–118.
     """
-    _, (x, y, z, w) = _scaled(_quaternion(q))
+    (x, y, z, w) = _scaled(_quaternion(q))
     d = w*w + x*x + y*y + z*z
     rows = (((w*w+x*x-y*y-z*z)/d, 2*(x*y+w*z)/d, 2*(x*z-w*y)/d),
             (2*(x*y-w*z)/d, (w*w-x*x+y*y-z*z)/d, 2*(y*z+w*x)/d),
@@ -590,7 +591,7 @@ def _from_unit_axis(axis: Vector, angle: float) -> Quaternion:
     return _canonical((-x*sine, -y*sine, -z*sine, cosine))
 
 
-def _axis_angle_from_q(q: Iterable[FloatT]) -> tuple[Vector, float]:
+def _axis_angle_from_q(q: Iterable[FloatT]) -> _h._AxisRotation:
     """Extract canonical physical axis and angle without rounding a unit q."""
     x, y, z, w = _canonical(_quaternion(q))
     x, y, z = -x, -y, -z
@@ -598,7 +599,7 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> tuple[Vector, float]:
     if scale == 0:
         if w == 0:
             raise ValueError("zero quaternion has no rotation")
-        return (1.0, 0.0, 0.0), 0.0
+        return _h._AxisRotation((1.0, 0.0, 0.0), 0.0)
     a, b, c = x / scale, y / scale, z / scale
     length = math.hypot(a, b, c)
     axis = (_h._positive_zero(a / length), _h._positive_zero(b / length),
@@ -611,8 +612,8 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> tuple[Vector, float]:
         base = max(w, scale)
         angle = 2.0 * math.atan2((scale / base) * length, w / base)
     if angle == 0:
-        return (1.0, 0.0, 0.0), 0.0
-    return axis, angle
+        return _h._AxisRotation((1.0, 0.0, 0.0), 0.0)
+    return _h._AxisRotation(axis, angle)
 
 
 def _rotvec_from_q(q: Iterable[FloatT]) -> RotVec:
@@ -923,18 +924,8 @@ def from_euler(
     angles: Iterable[FloatT], sequence: str = "xyz", *, degrees: bool = False
 ) -> Quaternion:
     """Construct a JPL rotation from extrinsic or intrinsic Euler angles."""
-    values = _vector(angles)
-    intrinsic, i, j, k, ell, epsilon, proper = _advanced._euler_sequence_metadata(sequence)
-    if not isinstance(degrees, bool):
-        raise ValueError("degrees must be a bool")  # noqa: TRY004
-    if degrees:
-        values = _advanced._radians(values)
-    if not intrinsic:
-        values = values[::-1]
-    first, second, third = values
-    return _advanced._euler_from_validated_angles(
-        first, second, third, i, j, k, ell, epsilon, proper, algebra_epsilon=-1,
-        scalar_last=True,
+    return _advanced._from_euler(
+        angles, sequence, degrees, algebra_epsilon=-1, scalar_last=True
     )
 
 
@@ -1032,7 +1023,7 @@ def rotation_mean(quaternions: Iterable[Iterable[FloatT]],
     scatter = [[math.fsum(weight * sample[i] * sample[j]
                           for sample, weight in zip(samples, sample_weights))
                 for j in range(4)] for i in range(4)]
-    _, eigenvector, _ = _jacobi_largest(scatter)
+    eigenvector = _jacobi_largest(scatter).eigenvector
     mean = canonicalize(normalize(eigenvector))
     if method == "markley":
         return mean

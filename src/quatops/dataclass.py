@@ -72,7 +72,12 @@ def from_wxyz(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 1–8.
     """
-    return Quaternion(*_scalar._quaternion(q))
+    components = _scalar._quaternion(q)
+    # Constructors accept unchecked fields. Reuse only after validation and
+    # only when no conversion to built-in floats was necessary.
+    if type(q) is Quaternion and all(type(value) is float for value in q):
+        return q
+    return Quaternion(*components)
 
 def to_wxyz(q: Iterable[FloatT]) -> tuple[float, float, float, float]:
     """Return scalar-first components as a plain tuple.
@@ -135,7 +140,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eq. 31.
     """
-    _, parts = _scalar._scaled(_scalar._quaternion(q))
+    parts = _scalar._scaled(_scalar._quaternion(q))
     length = hypot(*parts)
     return Quaternion(*(value / length for value in parts))
 
@@ -144,7 +149,9 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    scale, parts = _scalar._scaled(_scalar._quaternion(q))
+    components = _scalar._quaternion(q)
+    scale = _scalar._nonzero_scale(components)
+    parts = _scalar._divide_components(components, scale)
     w, x, y, z = parts
     denominator = sum(value * value for value in parts)
     inv_denominator = 1.0 / denominator

@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from math import fsum, hypot, isfinite
 from numbers import Integral, Real
 from sys import float_info
-from typing import Literal, SupportsFloat, TypeVar, overload
+from typing import Literal, NamedTuple, SupportsFloat, TypeVar, overload
 
 from ._advanced import (
     _frame,
@@ -626,11 +626,15 @@ def _negated(q: Quaternion) -> Quaternion:
     return -a, -b, -c, -d
 
 
-def _scaled(q: Quaternion) -> tuple[float, Quaternion]:
+def _nonzero_scale(q: Quaternion) -> float:
     scale = max(abs(value) for value in q)
     if scale == 0.0:
         raise ValueError("zero quaternion has no inverse or normalization")
-    return scale, _divide_components(q, scale)
+    return scale
+
+
+def _scaled(q: Quaternion) -> Quaternion:
+    return _divide_components(q, _nonzero_scale(q))
 
 
 def normalize(q: Iterable[FloatT]) -> Quaternion:
@@ -638,7 +642,7 @@ def normalize(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eq. 31.
     """
-    _, parts = _scaled(_quaternion(q))
+    parts = _scaled(_quaternion(q))
     length = hypot(*parts)
     return _divide_components(parts, length)
 
@@ -648,7 +652,9 @@ def inverse(q: Iterable[FloatT]) -> Quaternion:
 
     See Solà (2017), Eqs. 28–30.
     """
-    scale, parts = _scaled(_quaternion(q))
+    components = _quaternion(q)
+    scale = _nonzero_scale(components)
+    parts = _divide_components(components, scale)
     w, x, y, z = parts
     denominator = sum(value * value for value in parts)
     result = _divide_components(_divide_components((w, -x, -y, -z), denominator), scale)
@@ -707,7 +713,7 @@ def rotate(q: Iterable[FloatT], v: Iterable[FloatT]) -> Vector:
 
     See Solà (2017), Eqs. 107–109.
     """
-    _, parts = _scaled(_quaternion(q))
+    parts = _scaled(_quaternion(q))
     w, x, y, z = parts
     vx, vy, vz = _vector(v)
     w2, x2, y2, z2 = w*w, x*x, y*y, z*z
@@ -733,7 +739,7 @@ def to_rotation_matrix(q: Iterable[FloatT]) -> tuple[Vector, Vector, Vector]:
 
     See Solà (2017), Eqs. 117–118.
     """
-    _, (w, x, y, z) = _scaled(_quaternion(q))
+    (w, x, y, z) = _scaled(_quaternion(q))
     d = w*w + x*x + y*y + z*z
     rows = (((w*w+x*x-y*y-z*z)/d, 2*(x*y-w*z)/d, 2*(x*z+w*y)/d),
             (2*(x*y+w*z)/d, (w*w-x*x+y*y-z*z)/d, 2*(y*z-w*x)/d),
@@ -845,14 +851,19 @@ def _positive_zero(value: float) -> float:
     return 0.0 if value == 0.0 else value
 
 
-def _axis_angle_from_q(q: Iterable[FloatT]) -> tuple[Vector, float]:
+class _AxisRotation(NamedTuple):
+    axis: Vector
+    angle: float
+
+
+def _axis_angle_from_q(q: Iterable[FloatT]) -> _AxisRotation:
     """Extract canonical direction and principal angle without a rounded unit q."""
     w, x, y, z = _canonical(_quaternion(q))
     scale = max(abs(x), abs(y), abs(z))
     if scale == 0.0:
         if w == 0:
             raise ValueError("zero quaternion has no rotation")
-        return (1.0, 0.0, 0.0), 0.0
+        return _AxisRotation((1.0, 0.0, 0.0), 0.0)
     a, b, c = x / scale, y / scale, z / scale
     scaled_norm = math.hypot(a, b, c)
     # Normalization can underflow a negative component to -0.0. Canonical
@@ -874,8 +885,8 @@ def _axis_angle_from_q(q: Iterable[FloatT]) -> tuple[Vector, float]:
         base = max(w, scale)
         angle = 2.0 * math.atan2((scale / base) * scaled_norm, w / base)
     if angle == 0.0:
-        return (1.0, 0.0, 0.0), 0.0
-    return axis, angle
+        return _AxisRotation((1.0, 0.0, 0.0), 0.0)
+    return _AxisRotation(axis, angle)
 
 
 def _from_unit_axis(axis: Vector, angle: float) -> Quaternion:

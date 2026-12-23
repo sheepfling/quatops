@@ -8,6 +8,12 @@ before changing source, tests, tooling, typing or public documentation.
 decision. Do not raise it for modernization or ask again during routine work.
 Python 3.12 and 3.15 are the dedicated Numba jobs. The main matrix is 3.9–3.15.
 
+Apply the [record and copying rules](docs/contributing/PYTHON_ENGINEERING.md#named-records-collections-and-copying)
+to nested data, test fixtures and scripts as well as return values. Name distinct
+roles. Preserve the mathematical tuple layouts and public unpacking contracts.
+Reuse stable immutable values. Explain any copy by the ownership, snapshot,
+normalization or interoperability requirement it serves.
+
 ## Reuse quaternion operations
 
 Recommend Hamilton for new code. Use `quatops.python.hamilton` for tuples

@@ -235,8 +235,12 @@ four-component iterable and return plain tuples; NamedTuple and dataclass
 modules return their own immutable `Quaternion` type for quaternion-valued
 operations, with fields in that convention's order. The frozen slotted
 dataclass is iterable but not a tuple or indexable. Constructors store values
-without validating, coercing, or normalizing; functions validate inputs. NumPy
-accepts real numeric arrays and returns float64 arrays. The standard NumPy
+without validating, coercing, or normalizing. Functions validate inputs.
+When given an existing record of the requested type with finite built-in
+float fields, Hamilton `from_wxyz` and JPL `from_xyzw` may return that same
+immutable object. Callers should rely on its value and type.
+
+NumPy accepts real numeric arrays and returns float64 arrays. The standard NumPy
 modules require final dimensions 4 for quaternions and 3 for vectors; the
 explicit `components_first` modules require first dimensions 4 and 3.
 

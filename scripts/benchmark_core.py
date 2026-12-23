@@ -13,7 +13,7 @@ import timeit
 from collections.abc import Callable, Sequence
 from importlib.metadata import version
 from pathlib import Path
-from typing import TypedDict, Union
+from typing import NamedTuple, TypedDict, Union
 
 REPETITIONS = 5
 SCALAR_CALLS = 5000
@@ -56,9 +56,14 @@ def measure() -> dict[str, float]:
     assert "scripts.behavior_contracts" not in sys.modules
     q, v = (1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0)
     timings: dict[str, float] = {"scalar_import": imported - start, "numpy_import": ready - imported}
-    calls: dict[str, tuple[Callable[[], Union[tuple[float, ...], np.ndarray]], int]] = {
-        "scalar_rotate": (lambda: scalar.rotate(q, v), SCALAR_CALLS),
-        "scalar_multiply": (lambda: scalar.multiply(q, q), SCALAR_CALLS),
+
+    class Workload(NamedTuple):
+        operation: Callable[[], Union[tuple[float, ...], np.ndarray]]
+        repetitions: int
+
+    calls = {
+        "scalar_rotate": Workload(lambda: scalar.rotate(q, v), SCALAR_CALLS),
+        "scalar_multiply": Workload(lambda: scalar.multiply(q, q), SCALAR_CALLS),
     }
     for n in (32, 128, 4096):
         a, b = np.tile(q, (n, 1)), np.tile(v, (n, 1))
@@ -66,7 +71,7 @@ def measure() -> dict[str, float]:
         def rotate_batch(a: np.ndarray = a, b: np.ndarray = b) -> np.ndarray:
             return batch.rotate(a, b)
 
-        calls[f"rotate_{n}"] = (rotate_batch, BATCH_CALLS)
+        calls[f"rotate_{n}"] = Workload(rotate_batch, BATCH_CALLS)
     for name, (fn, repeat) in calls.items():
         start = time.perf_counter_ns()
         value = fn()

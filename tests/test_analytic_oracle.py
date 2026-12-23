@@ -41,7 +41,7 @@ def _complex_slice(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_analytic_functions_match_independent_complex_slices(
     backend_name: str,
@@ -96,7 +96,7 @@ def test_analytic_functions_match_independent_complex_slices(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_analytic_real_axis_branch_and_component_extraction(
     backend_name: str,
@@ -133,7 +133,7 @@ def test_analytic_real_axis_branch_and_component_extraction(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_log_negative_real_branch_matches_numpy_quaternion(
     backend_name: str,
@@ -162,7 +162,7 @@ def test_log_negative_real_branch_matches_numpy_quaternion(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_analytic_log_rejects_zero_for_every_representation(
     backend_name: str,

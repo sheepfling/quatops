@@ -10,7 +10,7 @@ import cmath
 import math
 import random
 from collections.abc import Iterable, Sequence
-from typing import Callable, Literal, Optional, SupportsFloat, overload
+from typing import Callable, Literal, NamedTuple, Optional, SupportsFloat, overload
 
 from ._euler_sequence import euler_metadata as _euler_sequence_metadata
 from .typing import EulerResult, FloatT
@@ -22,78 +22,6 @@ def _frame(frame: str) -> Literal["body", "world"]:
     if frame == "world":
         return "world"
     raise ValueError("frame must be 'body' or 'world'")
-
-
-def _sequence(sequence: str) -> tuple[str, bool]:
-    if not isinstance(sequence, str) or len(sequence) != 3:
-        raise ValueError("sequence must contain three axis letters")
-    if sequence.islower():
-        intrinsic = False
-    elif sequence.isupper():
-        intrinsic = True
-    else:
-        raise ValueError("sequence must use all lowercase or all uppercase letters")
-    axes = sequence.lower()
-    if any(axis not in "xyz" for axis in axes):
-        raise ValueError("sequence must contain only x, y, and z")
-    if len(set(axes)) == 2 and axes[0] == axes[2] and axes[0] != axes[1]:
-        return axes, intrinsic
-    if set(axes) != {"x", "y", "z"}:
-        raise ValueError("sequence must be Tait-Bryan or proper Euler")
-    return axes, intrinsic
-
-
-def _euler_angles(angles: Iterable[FloatT], sequence: str) -> tuple[scalar.Vector, str]:
-    xyz = scalar._vector(angles)
-    axes, intrinsic = _sequence(sequence)
-    if intrinsic:
-        return (xyz[2], xyz[1], xyz[0]), axes[::-1]
-    return xyz, axes
-
-
-def _static_euler_from_matrix(
-    matrix: Sequence[Sequence[float]], axes: str
-) -> tuple[scalar.Vector, bool]:
-    """Extract static-axis Tait-Bryan angles and report gimbal lock."""
-    i = "xyz".index(axes[0])
-    parity = 0 if axes in ("xyz", "yzx", "zxy") else 1
-    next_axis = (1, 2, 0, 1)
-    j = next_axis[i + parity]
-    k = next_axis[i - parity + 1]
-    cy = math.hypot(matrix[i][i], matrix[j][i])
-    if cy > 1e-15:
-        first = math.atan2(matrix[k][j], matrix[k][k])
-        second = math.atan2(-matrix[k][i], cy)
-        third = math.atan2(matrix[j][i], matrix[i][i])
-        singular = False
-    else:
-        first = math.atan2(-matrix[j][k], matrix[j][j])
-        second = math.atan2(-matrix[k][i], cy)
-        third = 0.0
-        singular = True
-    if parity:
-        first, second, third = -first, -second, -third
-    return (first, second, third), singular
-
-
-def _euler_from_matrix(matrix: Sequence[Sequence[float]], sequence: str) -> scalar.Vector:
-    """Extract Tait-Bryan angles, setting the final angle to zero at lock."""
-    axes, intrinsic = _sequence(sequence)
-    if not intrinsic:
-        return _static_euler_from_matrix(matrix, axes)[0]
-
-    reversed_axes = axes[::-1]
-    result, singular = _static_euler_from_matrix(matrix, reversed_axes)
-    if not singular:
-        return result[2], result[1], result[0]
-
-    # Intrinsic abc equals extrinsic cba with the angles reversed. The static
-    # singular branch sets the last cba angle to zero (the original first
-    # angle); choose the equivalent locked solution with the original final
-    # angle zero instead, matching the public policy for every sequence.
-    parity = 0 if reversed_axes in ("xyz", "yzx", "zxy") else 1
-    direction = 1.0 if ((result[1] > 0.0) == (parity == 1)) else -1.0
-    return direction * result[0], result[1], 0.0
 
 
 def _wrap_euler_outer(angle: float) -> float:
@@ -194,37 +122,26 @@ def from_euler(
     intrinsic (body-axis). All six Tait-Bryan and six proper Euler sequences
     are supported. Angles use radians unless ``degrees=True``.
     """
+    return _from_euler(angles, sequence, degrees, algebra_epsilon=1, scalar_last=False)
+
+
+def _from_euler(
+    angles: Iterable[FloatT], sequence: str, degrees: bool, *,
+    algebra_epsilon: int, scalar_last: bool,
+) -> scalar.Quaternion:
+    """Build canonical quaternion coefficients in the requested storage order."""
     values = scalar._vector(angles)
-    intrinsic, i, j, k, ell, epsilon, proper = _euler_sequence_metadata(sequence)
+    metadata = _euler_sequence_metadata(sequence)
     if not isinstance(degrees, bool):
         raise ValueError("degrees must be a bool")  # noqa: TRY004
     if degrees:
         values = _radians(values)
-    if not intrinsic:
-        values = values[::-1]
     a1, a2, a3 = values
-    return _euler_from_validated_angles(
-        a1, a2, a3, i, j, k, ell, epsilon, proper,
-        algebra_epsilon=1, scalar_last=False,
-    )
-
-
-def _euler_from_validated_angles(
-    a1: float,
-    a2: float,
-    a3: float,
-    i: int,
-    j: int,
-    k: int,
-    ell: int,
-    epsilon: int,
-    proper: bool,
-    *,
-    algebra_epsilon: int,
-    scalar_last: bool,
-) -> scalar.Quaternion:
-    """Build canonical quaternion coefficients in the requested storage order."""
-    if proper:
+    if not metadata.intrinsic:
+        a1, a3 = a3, a1
+    i, j, k = metadata.first, metadata.second, metadata.third
+    ell, epsilon = metadata.remaining, metadata.parity
+    if metadata.proper:
         u = 0.5 * a1 + 0.5 * a3
         v = 0.5 * a1 - 0.5 * a3
         w = math.cos(0.5 * a2) * math.cos(u)
@@ -505,7 +422,13 @@ def swing_twist(q: Iterable[FloatT], axis: Iterable[FloatT]) -> tuple[scalar.Qua
     return swing, twist
 
 
-def _jacobi_largest(matrix: Sequence[Sequence[float]]) -> tuple[float, tuple[float, ...], float]:
+class _DominantEigenpair(NamedTuple):
+    eigenvalue: float
+    eigenvector: tuple[float, ...]
+    runner_up: float
+
+
+def _jacobi_largest(matrix: Sequence[Sequence[float]]) -> _DominantEigenpair:
     """Return the largest eigenpair and runner-up for a real symmetric matrix."""
     size = len(matrix)
     a = [list(row) for row in matrix]
@@ -538,7 +461,7 @@ def _jacobi_largest(matrix: Sequence[Sequence[float]]) -> tuple[float, tuple[flo
     order = sorted(range(size), key=lambda i: a[i][i], reverse=True)
     largest_index = order[0]
     eigenvector = tuple(vectors[i][largest_index] for i in range(size))
-    return a[largest_index][largest_index], eigenvector, a[order[1]][order[1]]
+    return _DominantEigenpair(a[largest_index][largest_index], eigenvector, a[order[1]][order[1]])
 
 
 def _weights(values: Optional[Iterable[FloatT]], count: int) -> tuple[float, ...]:
@@ -580,7 +503,7 @@ def rotation_mean(
     scatter = [[math.fsum(weight * sample[i] * sample[j]
                           for sample, weight in zip(samples, sample_weights))
                 for j in range(4)] for i in range(4)]
-    _, eigenvector, _ = _jacobi_largest(scatter)
+    eigenvector = _jacobi_largest(scatter).eigenvector
     mean = scalar.canonicalize(scalar.normalize(eigenvector))
     if method == "markley":
         return mean

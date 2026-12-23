@@ -61,7 +61,7 @@ def _make_batches(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
     backend_name: str,
@@ -229,7 +229,7 @@ def test_markley_intrinsic_means_and_tangent_covariance_match_scipy(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_weighted_wahba_alignment_matches_scipy_for_batched_inputs(
     backend_name: str,
@@ -302,7 +302,7 @@ def test_weighted_wahba_alignment_matches_scipy_for_batched_inputs(
 @pytest.mark.parametrize(
     "backend_name,module,is_jpl,is_numpy,component_first",
     BACKENDS,
-    ids=[backend[0] for backend in BACKENDS],
+    ids=[backend.name for backend in BACKENDS],
 )
 def test_swing_twist_factors_match_independent_scipy_factorization(
     backend_name: str,
