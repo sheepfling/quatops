@@ -225,6 +225,45 @@ transition matrix. The extra disturbance must be independent of the modeled
 IMU noise and bias walks. In particular, leave it off if the accelerometer
 noise already accounts for the same uncertainty.
 
+### Choose the state separately from the noise
+
+`chains.transition` returns the exact transition `phi` and discrete covariance
+`noise` for a free chain. Each letter adds three world axes. The highest
+derivative in the state stays constant in the nominal prediction.
+
+| State | Continuous white input | Example discrete excitation |
+| --- | --- | --- |
+| P | velocity | position jump |
+| PV | acceleration | acceleration held over one interval |
+| PVA | jerk | acceleration jump before flow |
+| PVAJ | snap | jerk jump before flow |
+
+```python
+from quatops_estimation.chains import transition
+
+coast = transition("PV", 0.2)
+diffusion = transition("PV", 0.2, spectral_density=0.04)
+held = transition("PV", 0.2, held_acceleration=0.04)
+kick = transition("PVAJ", 0.0, start_increment=0.01)
+```
+
+The first three calls have the same nominal flow. White acceleration uses
+m²/s³, held acceleration uses m²/s⁴. Splitting a continuous step preserves
+its covariance. Redrawing a held value on each substep changes the model.
+Supply an increment covariance only when the event occurs. A zero-duration
+event changes uncertainty even though time has not advanced.
+
+For the ESKF use `model=motion.free_chain` in `eskf.predict_motion`.
+A 15-error state coasts at constant velocity. An 18-error state carries
+net world acceleration in `residual_acceleration`. Use `process_noise=`
+with the matching `WhiteNoise` driver above or a callable returning the
+desired discrete covariance. For example, use
+`lambda dt: transition("PV", dt, held_acceleration=0.04).noise` for a fresh
+acceleration draw per prediction. Reconcile the acceleration baseline
+before switching to IMU propagation, where only the residual is stored.
+P and PVAJ are standalone transitions. The ESKF requires velocity and has
+no jerk state.
+
 ### Vehicle motion models
 
 Use `eskf.predict_motion` when a vehicle model owns the position and velocity
@@ -276,23 +315,58 @@ equally before and after the exact drag step. Use shorter steps if gravity
 or thrust changes velocity substantially. Lift, stall and rotational
 aerodynamics require a different model.
 
+#### Prescribe changing air conditions and directional loads
+
+Use a fresh set of conditions per interval. This example chooses a
+flow-relative load and a world z reference.
+
+```python
+from dataclasses import replace
+from quatops_estimation.aerodynamics import Aerodynamics
+
+air = Aerodynamics(
+    representation="vtc", coefficient=(-0.002, 0.0012, 0.0008),
+    density=1.2, wind=(3.0, 0.0, 0.0), reference_axis=(0.0, 0.0, 1.0),
+    external_acceleration=(0.0, 0.0, -9.81),
+)
+load = air.load((36.0, 22.0, 0.0))
+next_nav = eskf.predict_motion(
+    nav, model=air, dt=0.02, gyro=(0.0, 0.0, 0.1),
+    gyro_std=0.01, gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+next_air = replace(air, density=1.18, wind=(3.5, 0.0, 0.0))
+```
+
+Acceleration equals density (kg/m³) times squared airspeed times the
+coefficient vector (m²/kg). Include the factor ½, reference area and
+inverse mass in the coefficients.
+
+- `scalar` uses one coefficient. Positive values oppose the relative flow.
+- `cartesian` uses signed components along fixed world axes.
+- `vtc` uses unit relative velocity V, normalized reference × V for T,
+  and V × T for C. Negative V gives drag. Parallel flow and reference
+  make the frame singular. At zero airspeed the load vanishes.
+
+One RK4 step advances translation and its Jacobian together. Check step
+convergence for strong loads or rapid changes. Density, wind, reference
+and coefficients are prescribed independently of the estimate and held
+over the step. Spatial gradients, moments and stall are outside this model.
+
+For known coefficients use the model directly. For separate coefficient
+studies, `air.coefficient_transition(dt)` preserves a constant uncertain
+coefficient. Supply `spectral_density=` for diffusion, `increment=` on jump
+events or `constant_rate=True` to carry coefficient then rate. Covariances
+are 1×1 for scalar and 3×3 for vector loads. At a specified flow,
+`load.acceleration_covariance(P)` projects the coefficient block into
+acceleration uncertainty. Persistent coefficient errors correlate across
+time. Adding this projection as independent step noise loses that correlation.
+Joint estimation requires additional states and cross-covariances.
+
 #### Supply your own translation model
 
 Pass a function or callable object with signature
-`(state: eskf.State, dt: float) -> eskf.TranslationStep`. For example, a
-constant-velocity coast for the base 15-error configuration is
-
-```python
-def coast(state: eskf.State, dt: float) -> eskf.TranslationStep:
-    transition = np.eye(6, 15)
-    transition[:3, 3:6] = dt * np.eye(3)
-    x, y, z = np.asarray(state.position) + dt * np.asarray(state.velocity)
-    return eskf.TranslationStep(
-        position=(float(x), float(y), float(z)),
-        velocity=state.velocity,
-        jacobian=transition,
-    )
-```
+`(state: eskf.State, dt: float) -> eskf.TranslationStep`. See
+`motion.free_chain` for a minimal example.
 
 - Return the **next** world position and velocity and their six discrete
   Jacobian rows with respect to the complete starting error state. Columns

@@ -10,7 +10,8 @@ from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
 from quatops_estimation import eskf
-from quatops_estimation.motion import KinematicBicycle, QuadraticDrag
+from quatops_estimation.aerodynamics import Aerodynamics
+from quatops_estimation.motion import KinematicBicycle, QuadraticDrag, free_chain
 from quatops_estimation.process_noise import ProcessNoise, WhiteNoise
 
 
@@ -125,6 +126,13 @@ def _perturb(state: eskf.State, d: np.ndarray) -> eskf.State:
             coefficient=0.17, wind=(0.3, 0.4, -0.6), external_acceleration=(0, 0, -9.81)
         ),
         KinematicBicycle(wheelbase=2.4, speed=7.0, steering=-0.3),
+        free_chain,
+        Aerodynamics(
+            representation="vtc",
+            coefficient=(-0.02, 0.01, 0.005),
+            density=1.1,
+            wind=(1.0, 2.0, 3.0),
+        ),
     ],
 )
 def test_entire_transition_by_local_differences(model: eskf.TranslationModel) -> None:
@@ -234,3 +242,54 @@ def test_invalid_vehicle_inputs() -> None:
             jacobian=np.eye(6, 15),
             noise=-np.eye(6),
         )
+
+
+def test_free_chain_propagates_acceleration_and_cross_covariance() -> None:
+    state = _start()
+    coast = _advance(state, free_chain, 2.0)
+    assert_allclose(coast.position, [15.0, -2.0, 5.0])
+    assert_allclose(coast.velocity, state.velocity)
+    augmented = state.with_residual_acceleration(std=2.0, mean=(1.0, 0.0, -1.0))
+    model = WhiteNoise(driver="CWCJ", spectral_density=1.0)
+    step = _advance(augmented, free_chain, 2.0, model)
+    assert_allclose(step.position, [17.0, -2.0, 3.0])
+    assert_allclose(step.velocity, [9.0, -2.0, -1.0])
+    assert_allclose(step.covariance[:3, 15:], (8.0 + 8.0 / 6) * np.eye(3))
+    split = _advance(
+        _advance(augmented, free_chain, 0.2, model), free_chain, 1.8, model
+    )
+    assert_allclose(split.covariance, step.covariance, atol=1e-13)
+
+
+def test_air_model_converges_to_exact_drag() -> None:
+    model = Aerodynamics(
+        representation="scalar", density=1.2, coefficient=0.02, wind=(1.0, 0.0, 2.0)
+    )
+    exact = QuadraticDrag(coefficient=0.024, wind=model.wind)(_start(), 1.0)
+
+    def error(count: int) -> float:
+        step = _start()
+        for _ in range(count):
+            step = _advance(step, model, 1.0 / count)
+        return float(
+            np.max(
+                np.abs(
+                    np.subtract(
+                        [step.position, step.velocity], [exact.position, exact.velocity]
+                    )
+                )
+            )
+        )
+
+    fine = error(20)
+    assert fine < 1e-8
+    assert 14 < error(10) / fine < 18
+
+
+@pytest.mark.parametrize("dt", [0.0, -0.1, np.nan, np.inf])
+def test_direct_prediction_requires_positive_elapsed_time(dt: float) -> None:
+    air = Aerodynamics(representation="scalar", coefficient=0.1, density=1.0)
+    with pytest.raises(ValueError, match="dt"):
+        air(_start(), dt)
+    with pytest.raises(ValueError, match="dt"):
+        free_chain(_start(), dt)

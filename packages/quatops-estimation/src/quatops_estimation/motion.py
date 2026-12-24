@@ -7,10 +7,32 @@ import numpy as np
 
 from quatops.python import hamilton
 
+from ._chain import free_flow
 from ._filter import components, vector
 from .eskf import State, TranslationStep
 
-__all__ = ["KinematicBicycle", "QuadraticDrag"]
+__all__ = ["KinematicBicycle", "QuadraticDrag", "free_chain"]
+
+
+def free_chain(state: State, dt: float) -> TranslationStep:
+    """Coast at constant velocity or retain the state's net world acceleration.
+
+    Use with predict_motion and independent process_noise. In this model
+    residual_acceleration is the entire acceleration, including gravity.
+    """
+    if not isfinite(dt) or dt <= 0:
+        raise ValueError("dt must be finite and positive")
+    acceleration = state.residual_acceleration
+    phi = np.kron(free_flow(2 if acceleration is None else 3, dt), np.eye(3))
+    jacobian = np.zeros((6, len(state.covariance)))
+    jacobian[:, :6] = phi[:6, :6]
+    mean = phi[:6, :6] @ np.concatenate([state.position, state.velocity])
+    if acceleration is not None:
+        jacobian[:, 15:18] = phi[:6, 6:]
+        mean += phi[:6, 6:] @ acceleration
+    return TranslationStep(
+        position=components(mean[:3]), velocity=components(mean[3:]), jacobian=jacobian
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

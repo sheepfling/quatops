@@ -3,16 +3,19 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
-from typing import Literal, get_args
+from typing import Literal
 
 import numpy as np
 
+from ._chain import continuous_noise
 from ._filter import covariance
 
 __all__ = ["Driver", "ProcessNoise", "WhiteNoise"]
 
 type Driver = Literal["CWCV", "CWCA", "CWCJ"]
 type ProcessNoise = Callable[[float], np.ndarray]
+
+_ORDER: dict[Driver, int] = {"CWCV": 1, "CWCA": 2, "CWCJ": 3}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -29,7 +32,7 @@ class WhiteNoise:
 
     def __post_init__(self) -> None:
         """Validate the driver and spectral density once at construction."""
-        if self.driver not in get_args(Driver.__value__):
+        if self.driver not in _ORDER:
             raise ValueError("unknown white noise driver")
         density = self.spectral_density
         if isinstance(density, np.ndarray):
@@ -47,14 +50,4 @@ class WhiteNoise:
             raise ValueError("dt must be finite and positive")
         density = self.spectral_density
         axes = density if isinstance(density, np.ndarray) else np.eye(3) * density
-        if self.driver == "CWCV":
-            return dt * axes
-        if self.driver == "CWCA":
-            kernel = [[dt**3 / 3, dt**2 / 2], [dt**2 / 2, dt]]
-        else:
-            kernel = [
-                [dt**5 / 20, dt**4 / 8, dt**3 / 6],
-                [dt**4 / 8, dt**3 / 3, dt**2 / 2],
-                [dt**3 / 6, dt**2 / 2, dt],
-            ]
-        return np.kron(kernel, axes)
+        return continuous_noise(_ORDER[self.driver], dt, axes)

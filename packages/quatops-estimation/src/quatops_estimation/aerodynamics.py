@@ -1,0 +1,204 @@
+"""World-frame aerodynamic translation under interval-held conditions."""
+
+from dataclasses import dataclass
+from math import hypot, isfinite
+from typing import Literal, get_args
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from quatops.python import hamilton
+
+from ._chain import free_flow
+from ._filter import components, covariance, vector
+from .chains import Transition
+from .eskf import State, TranslationStep
+
+__all__ = ["Aerodynamics", "Load", "Representation"]
+
+type Representation = Literal["scalar", "cartesian", "vtc"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Load:
+    """Aerodynamic acceleration and local derivatives at fixed wind and reference."""
+
+    acceleration: np.ndarray
+    velocity_jacobian: np.ndarray
+    coefficient_jacobian: np.ndarray
+    density_derivative: np.ndarray
+
+    def acceleration_covariance(self, coefficient_covariance: np.ndarray) -> np.ndarray:
+        """Project 1×1 or 3×3 coefficient covariance at fixed flow and density."""
+        j = self.coefficient_jacobian
+        return j @ covariance(coefficient_covariance, j.shape[1]) @ j.T
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Aerodynamics:
+    """Prescribed air density (kg/m³), world wind (m/s) and coefficients (m²/kg).
+
+    Include the area, inverse mass and dynamic pressure factor 1/2 in
+    coefficient. Positive scalar means drag. Cartesian components use
+    world axes. VTC components use relative velocity V, transverse
+    T = unit(reference_axis × V), and C = V × T, with negative V for drag.
+    Include gravity in external_acceleration (world m/s²) when applicable.
+    """
+
+    representation: Representation
+    coefficient: float | hamilton.Vector
+    density: float
+    wind: hamilton.Vector = (0.0, 0.0, 0.0)
+    reference_axis: hamilton.Vector = (0.0, 0.0, 1.0)
+    external_acceleration: hamilton.Vector = (0.0, 0.0, 0.0)
+
+    def __post_init__(self) -> None:
+        """Check the coefficient layout and normalize the chart reference."""
+        if self.representation not in get_args(Representation.__value__):
+            raise ValueError("unknown aerodynamic representation")
+        if not isfinite(self.density) or self.density < 0:
+            raise ValueError("expected finite nonnegative density")
+        if self.representation == "scalar":
+            if not isinstance(self.coefficient, (float, int)) or not isfinite(
+                self.coefficient
+            ):
+                raise ValueError("expected a finite scalar coefficient")
+        else:
+            object.__setattr__(
+                self, "coefficient", components(vector(self.coefficient))
+            )
+        object.__setattr__(self, "wind", components(vector(self.wind)))
+        object.__setattr__(
+            self,
+            "external_acceleration",
+            components(vector(self.external_acceleration)),
+        )
+        axis = vector(self.reference_axis)
+        norm = hypot(*axis)
+        if not norm:
+            raise ValueError("expected nonzero reference axis")
+        object.__setattr__(self, "reference_axis", components(axis / norm))
+
+    def coefficient_transition(
+        self,
+        dt: float,
+        *,
+        spectral_density: np.ndarray | None = None,
+        increment: np.ndarray | None = None,
+        constant_rate: bool = False,
+    ) -> Transition:
+        """Propagate a separate uncertain coefficient or [coefficient, rate].
+
+        Omit both matrices for deterministic evolution. Supply covariance
+        per second for continuous diffusion and covariance per event only
+        on steps admitting a jump. Both drive the coefficient directly.
+        Fixed known coefficients need no transition. The navigation filter
+        does not automatically estimate these additional states.
+        """
+        if not isfinite(dt) or dt < 0:
+            raise ValueError("dt must be finite and nonnegative")
+        size = 1 if self.representation == "scalar" else 3
+        phi = np.kron(free_flow(2 if constant_rate else 1, dt), np.eye(size))
+        noise = np.zeros_like(phi)
+        if spectral_density is not None:
+            noise[:size, :size] += dt * covariance(spectral_density, size)
+        if increment is not None:
+            noise[:size, :size] += covariance(increment, size)
+        return Transition(phi=phi, noise=noise)
+
+    def load(self, velocity: ArrayLike) -> Load:
+        """Evaluate the air load at world velocity, excluding external forces.
+
+        Zero relative speed yields zero load and first derivatives. Nonzero
+        flow parallel to the VTC reference has no defined transverse axis.
+        """
+        u = vector(velocity) - self.wind
+        speed = hypot(*u)
+        alpha = np.atleast_1d(self.coefficient)
+        if speed == 0:
+            return Load(
+                acceleration=np.zeros(3),
+                velocity_jacobian=np.zeros((3, 3)),
+                coefficient_jacobian=np.zeros((3, len(alpha))),
+                density_derivative=np.zeros(3),
+            )
+        v = u / speed
+        dv = (np.eye(3) - np.outer(v, v)) / speed
+        if self.representation == "cartesian":
+            basis = np.eye(3)
+            derivative = np.zeros((3, 3))
+        elif self.representation == "scalar":
+            basis = -v[:, None]
+            derivative = -alpha[0] * dv
+        else:
+            cross = np.cross(self.reference_axis, v)
+            length = hypot(*cross)
+            if length <= 1e-10:
+                raise ValueError("singular VTC reference for this flow")
+            t = cross / length
+            basis = np.column_stack([v, t, np.cross(v, t)])
+            dt = (
+                (np.eye(3) - np.outer(t, t))
+                @ hamilton.skew_matrix(self.reference_axis)
+                @ dv
+                / length
+            )
+            dc = (
+                np.asarray(hamilton.skew_matrix(v)) @ dt
+                - np.asarray(hamilton.skew_matrix(t)) @ dv
+            )
+            derivative = alpha[0] * dv + alpha[1] * dt + alpha[2] * dc
+        direction = basis @ alpha
+        density_derivative = speed**2 * direction
+        return Load(
+            acceleration=self.density * density_derivative,
+            density_derivative=density_derivative,
+            coefficient_jacobian=self.density * speed**2 * basis,
+            velocity_jacobian=self.density
+            * (2 * np.outer(direction, u) + speed**2 * derivative),
+        )
+
+    def __call__(self, state: State, dt: float) -> TranslationStep:
+        """Advance nominal translation and its sensitivities by one RK4 step.
+
+        Choose dt small enough to resolve changes in velocity and flow.
+        Any residual world acceleration is held over the step.
+        """
+        if not isfinite(dt) or dt <= 0:
+            raise ValueError("dt must be finite and positive")
+        # Column zero is the mean. Other columns differentiate with respect
+        # to initial velocity and, when present, residual acceleration.
+        augmented = state.residual_acceleration is not None
+        y = np.zeros((6, 7 if augmented else 4))
+        y[:3, 0] = state.position
+        y[3:, 0] = state.velocity
+        y[3:, 1:4] = np.eye(3)
+        forcing = np.zeros_like(y[3:])
+        forcing[:, 0] = self.external_acceleration
+        if state.residual_acceleration is not None:
+            forcing[:, 0] += state.residual_acceleration
+            forcing[:, 4:] = np.eye(3)
+
+        def rhs(stage: np.ndarray) -> np.ndarray:
+            load = self.load(stage[3:, 0])
+            rates = np.empty_like(stage)
+            rates[:3] = stage[3:]
+            rates[3:, 0] = load.acceleration
+            rates[3:, 1:] = load.velocity_jacobian @ stage[3:, 1:]
+            rates[3:] += forcing
+            return rates
+
+        k1 = rhs(y)
+        k2 = rhs(y + 0.5 * dt * k1)
+        k3 = rhs(y + 0.5 * dt * k2)
+        k4 = rhs(y + dt * k3)
+        y += dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        jacobian = np.eye(6, len(state.covariance))
+        jacobian[:, 3:6] = y[:, 1:4]
+        if augmented:
+            jacobian[:, 15:18] = y[:, 4:]
+        return TranslationStep(
+            position=components(y[:3, 0]),
+            velocity=components(y[3:, 0]),
+            jacobian=jacobian,
+        )
