@@ -61,3 +61,25 @@ def test_rotation_error_reaches_world_acceleration() -> None:
     for row in (clean, gap, gated):
         assert row.attitude_deg < 1 and row.acceleration_m_s2 < 0.25
         assert row.velocity_m_s < 0.5 and row.position_m < 1
+
+
+def test_profile_channel_scales_and_seeded_replay() -> None:
+    # The two SBG outputs use different counts per SI unit.
+    row = coupled.run(coupled.Case.GATED, profile="sbg_pulse_40", trials=1)
+    assert row == coupled.run(
+        coupled.Case.GATED, profile="hardware_estimates/sbg_pulse_40.yaml", trials=1
+    )
+    assert row.profile and row.profile.endswith("sbg_pulse_40.yaml")
+    assert row.imu_hz == 20 and row.nominal_period_s == 0.0005
+    assert row.attitude_deg < 1 and row.acceleration_m_s2 < 0.3
+    assert row.false_used == 0 and row.clean_after_used == 20
+
+
+def test_nominal_rate_preserves_aiding_schedule() -> None:
+    row = coupled.run(
+        coupled.Case.UNCHECKED, profile="ideal", native_rate=True, trials=1
+    )
+    assert row.imu_hz == 100
+    assert row.false_used == row.clean_after_used == 20
+    with pytest.raises(ValueError, match="requires a profile"):
+        coupled.run(coupled.Case.CLEAN, native_rate=True)

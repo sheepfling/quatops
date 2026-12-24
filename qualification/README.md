@@ -199,6 +199,53 @@ These synthetic cases cover a well-initialized filter under a large abrupt
 fault. Slowly drifting faults and simultaneous loss of trusted references
 remain separate qualification questions.
 
+### Packaged IMU profiles
+
+Use the simulator's catalog directly. Omitting the profile preserves the
+synthetic baseline above. After quick setup, run from the repository root.
+
+```sh
+.venv-qualification/bin/python -m qualification.coupled_stress --list-profiles
+.venv-qualification/bin/python -m qualification.coupled_stress --profile ideal --profile hg9900 --case gated
+.venv-qualification/bin/python -m qualification.coupled_stress --all-profiles --trials 4 --seed 2027
+.venv-qualification/bin/python -m qualification.coupled_stress --all-profiles --native-rate --case gated --trials 1
+```
+
+Each JSON line identifies the simulator version, packaged resource, nominal
+sample period and actual IMU frequency. The 20 Hz default compares profiles
+at equal bandwidth. Native mode subdivides each held 50 ms motion interval
+at the profile rate, allowing for rounded periods in the YAML. GPS, tracker,
+outage and reversal times stay fixed. RMS includes every IMU sample.
+Higher sampling rates change per-sample white noise and random draws.
+
+Only the moving IMU changes. The independent static alignment samples,
+external aids and estimator assumptions stay fixed. The filter scales its
+assumed white noise with the actual timestep. This tests sensitivity to
+model mismatch. Even the ideal IMU has initial estimate and aiding errors.
+Decode both channel and global output multipliers before using SI rates.
+Keep physical distortions, biases and noise. No temperature history is supplied.
+
+Selected gated results at 20 Hz, seed 2027, four trials per profile using
+`imu-error-model==0.1.3`. All rejected the 80 false fixes. Check the number
+of good fixes admitted afterward to distinguish rejection from lockout.
+
+| Profile | Attitude RMS | Acceleration RMS (m/s²) | Good fixes accepted / 80 |
+|---|---:|---:|---:|
+| ideal | 0.275° | 0.061 | 80 |
+| hg9900 | 0.275° | 0.061 | 80 |
+| sbg_pulse_40 | 0.329° | 0.104 | 80 |
+| ICM-42688-P | 2.014° | 1.778 | 12 |
+| iphone_like | 2.012° | 1.771 | 10 |
+| ADIS16470 | 55.251° | 26.933 | 1 |
+
+These are notional simulations. In a separate ADIS16470 diagnostic with
+seed 1, identity attitude and one 50 ms interval at 9.81 m/s² along Z,
+decoded Z acceleration was 24.01 m/s². Changing only the accelerometer
+`nonlinear_factor` from 0.015 to zero gave 9.83 m/s². Version 0.1.3 applies
+this coefficient to squared signal magnitude. Check its normalization
+against the profile's full-scale interpretation before drawing conclusions
+about hardware. All benchmark runs retain the packaged coefficient.
+
 ## Debug one trial
 
 From the repository root, the fusion command creates the editable environment
