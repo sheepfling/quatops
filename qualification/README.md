@@ -827,6 +827,61 @@ the reference band at ascent end, entry end and landing in both arms.
 This small run exposes overconfidence in translation under model mismatch.
 Successful switching alone does not qualify the covariance.
 
+### Effective drag comparison
+
+Run each model with the same seed and trial indices. Each command produces
+one JSON report containing nominal and varied flights.
+
+```sh
+for model in fixed constant ou; do
+  .venv-qualification/bin/python -m qualification.friendship_ensemble \
+    --seed 41 --trials 12 --drag "$model" > "/tmp/flight-$model.json"
+done
+```
+
+The default `fixed` keeps the original force laws. Both estimators start
+each incoming capsule or canopy hypothesis with its own nominal drag
+factor and 5% prior standard deviation. Self transitions carry the joint
+posterior. The reported `drag_coefficient` belongs to the truth-labelled
+mode at the phase endpoint. It is absent from the shared navigation
+marginal and is null for unestimated coefficients. Here an effective drag
+factor absorbs the density scale because the observations constrain their
+product.
+
+The `constant` estimate changes through correction and IMM mixing. The
+`ou` option adds a weak interior rate of 1/3600 s⁻¹ within ±5% of the
+nominal factor and 0.2 s⁻¹ on either side. The equilibrium is nominal.
+Diffusion spectral density is (0.0005 × nominal factor)² per second.
+These are illustrative choices. The interval matches the simulated
+density envelope. The filter receives no per-flight truth draws.
+
+The model follows *Class-Conditioned Kinematic Feature Filter Banks*,
+v09 incremental evidence, §3, equations (3.1)–(3.7), supplied with the
+kinematic sandbox study. The [scalar implementation](../packages/quatops-estimation/src/quatops_estimation/parameters.py)
+uses the mean-crossing approximation and differentiates the split flow.
+The two rates describe regions of parameter space within a single mode.
+They add no discrete IMM hypotheses.
+
+Seed 41, indices 0–11, varied return conditions, 12 flights per row.
+Position is the mean of endpoint Euclidean errors.
+
+| Model | Entry PV NEES | Landing PV NEES | Landing PV NIS | Landing position (m) |
+|---|---:|---:|---:|---:|
+| Fixed | 48.65 | 181.90 | 7.77 | 3.73 |
+| Estimated constant | 3.73 | 3.01 | 5.06 | 0.52 |
+| Piecewise OU | 3.83 | 3.18 | 5.09 | 0.58 |
+
+The 95% reference interval for each six-dimensional mean is 4.20–8.11.
+Both estimators reduced error but landed below the NEES band. Nominal
+landing NEES was 3.98, 4.07 and 4.34 respectively. All 72 flights
+detected ignition and cutoff in 1 s and deployment in 0.5 s, with no
+early canopy selections. Drag timing ranged from 700 to 810 s.
+
+Use the constant estimate as a starting point for persistent offsets.
+The simulation holds each draw constant. It does not establish how the
+models rank with changing drag or repeated outliers. The [excursion test](../packages/quatops-estimation/tests/test_parameters.py)
+isolates the effect of an unexpected braking measurement.
+
 ## Orbital coast
 
 After [quick setup](#everyday-development), replay three synthetic laps.

@@ -19,7 +19,7 @@ from quatops_estimation.measurements import MeasurementModel
 
 from . import friendship as flight
 from ._imu_study import score
-from .friendship import Conditions, Phase
+from .friendship import Conditions, DragModel, Phase
 
 __all__ = ["Endpoint", "Statistics", "Study", "Switch", "Trial", "compare"]
 
@@ -94,6 +94,7 @@ class Endpoint:
     pv_nis: float
     position_m: float
     velocity_m_s: float
+    drag_coefficient: float | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -111,7 +112,7 @@ def _gravity(point: flight._Point) -> np.ndarray:
     return -flight._MU * point.position / hypot(*point.position) ** 3
 
 
-def _trial(seed: int, index: int, varied: bool) -> Trial:
+def _trial(seed: int, index: int, varied: bool, drag: DragModel) -> Trial:
     sensor, fix, density, thrust, mass = SeedSequence(seed, spawn_key=(index,)).spawn(5)
     conditions = (
         Conditions(
@@ -126,7 +127,7 @@ def _trial(seed: int, index: int, varied: bool) -> Trial:
     imu = ImuModel(_IMU, rng=default_rng(sensor))
     velocity = np.zeros(3)
     imu.measure(0.0, velocity, np.eye(3))
-    bank = flight._initial(accel_std=_ACCEL_BIAS, gyro_std=_GYRO_BIAS)
+    bank = flight._initial(drag=drag, accel_std=_ACCEL_BIAS, gyro_std=_GYRO_BIAS)
     previous = flight._ascent(0.0)
     seconds = 0.0
     endpoints: dict[Phase, Endpoint] = {}
@@ -176,6 +177,11 @@ def _trial(seed: int, index: int, varied: bool) -> Trial:
             error = pv - np.concatenate([state.position, state.velocity])
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
             endpoints[epoch.phase] = Endpoint(
+                drag_coefficient=next(
+                    m.state.parameters.get("drag")
+                    for m in bank.modes
+                    if m.name == epoch.phase
+                ),
                 pv_nis=score(innovation, prior.covariance[:6, :6] + _FIX_COV),
                 pv_nees=score(error, state.covariance[:6, :6]),
                 attitude_nees=score(
@@ -244,14 +250,22 @@ def _study(trials: list[Trial]) -> Study:
 
 
 def compare(
-    *, seed: int = 41, trials: int = 4, first_trial: int = 0
+    *,
+    seed: int = 41,
+    trials: int = 4,
+    first_trial: int = 0,
+    drag: DragModel = DragModel.FIXED,
 ) -> dict[str, Study]:
     """Pair nominal and independently perturbed returns by trial index."""
     if trials < 1 or first_trial < 0:
         raise ValueError("expected positive trials and nonnegative first_trial")
+    drag = DragModel(drag)
     return {
         name: _study(
-            [_trial(seed, i, varied) for i in range(first_trial, first_trial + trials)]
+            [
+                _trial(seed, i, varied, drag)
+                for i in range(first_trial, first_trial + trials)
+            ]
         )
         for name, varied in [("nominal", False), ("varied", True)]
     }
@@ -262,12 +276,16 @@ def _main() -> None:
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--first-trial", type=int, default=0)
     parser.add_argument("--trials", type=int, default=4)
+    parser.add_argument(
+        "--drag", type=DragModel, choices=list(DragModel), default=DragModel.FIXED
+    )
     args = parser.parse_args()
     reports = compare(**vars(args))
     print(
         dumps(
             {
                 "seed": args.seed,
+                "drag": args.drag,
                 **{name: asdict(value) for name, value in reports.items()},
             },
             allow_nan=False,

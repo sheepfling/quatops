@@ -2,8 +2,9 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import hypot, isfinite
+from types import MappingProxyType
 from typing import Self
 
 import numpy as np
@@ -15,6 +16,7 @@ from ._integration import rk4
 from ._transform import checked_matrix
 from .eskf import MotionModel, Nominal, State, TranslationStep
 from .inference import Partition
+from .parameters import ParameterStep, PiecewiseOU
 
 __all__ = [
     "BodyThrust",
@@ -225,11 +227,17 @@ class TranslationalDynamics(MotionModel):
     Navigation predictors bind the raw gyro sample automatically. For direct
     calls use with_gyro or leave gyro unset to hold attitude fixed. Split at
     control changes. Biases and residual acceleration are held across substeps.
+    Optional named scalar models evolve during RK stages. Independent scalar
+    innovations enter at step end and affect motion on subsequent predictions.
+    Unassigned parameters keep their force-defined rates or remain constant.
     """
 
     forces: Sequence[Force]
     substeps: int = 1
     gyro: hamilton.Vector | None = None
+    parameter_models: Mapping[str, PiecewiseOU] = field(
+        default_factory=dict[str, PiecewiseOU], hash=False
+    )
 
     def __post_init__(self) -> None:
         """Fix the membership and order of the force combination."""
@@ -237,6 +245,9 @@ class TranslationalDynamics(MotionModel):
             raise ValueError("expected positive integer substeps")
         if self.gyro is not None:
             object.__setattr__(self, "gyro", components(vector(self.gyro)))
+        object.__setattr__(
+            self, "parameter_models", MappingProxyType(dict(self.parameter_models))
+        )
         terms = tuple(self.forces)
         if not terms:
             raise ValueError("expected at least one Force")
@@ -265,6 +276,13 @@ class TranslationalDynamics(MotionModel):
     def prediction_partition(self, state: Nominal) -> Partition:
         """Include stage velocity and residual feedback for position-dependent loads."""
         active = {axis for term in self.forces for axis in term.dependencies(state)}
+        active.update(
+            i
+            for i, name in enumerate(
+                state.parameters, state.dimension - len(state.parameters)
+            )
+            if name in self.parameter_models
+        )
         if any(type(i) is not int or not 0 <= i < state.dimension for i in active):
             raise ValueError("invalid force dependency")
         if self.gyro is not None and active.intersection(range(6, 9)):
@@ -305,11 +323,34 @@ class TranslationalDynamics(MotionModel):
                 )
             parameter_rates.update(changes)
 
-        def parameters(t: float) -> Mapping[str, float]:
-            if not parameter_rates:
+        if (
+            not self.parameter_models.keys() <= state.parameters.keys()
+            or self.parameter_models.keys() & parameter_rates.keys()
+        ):
+            raise ValueError(
+                "scalar models require existing parameters without force-defined rates"
+            )
+        axes = {
+            name: i
+            for i, name in enumerate(state.parameters, n - len(state.parameters))
+            if name in self.parameter_models
+        }
+
+        def steps(t: float) -> dict[str, ParameterStep]:
+            return {
+                name: model(state.parameters[name], t)
+                for name, model in self.parameter_models.items()
+            }
+
+        def parameters(
+            t: float, updates: Mapping[str, ParameterStep]
+        ) -> Mapping[str, float]:
+            if not parameter_rates and not updates:
                 return state.parameters
             return {
-                k: v + t * parameter_rates.get(k, 0.0)
+                k: updates[k].value
+                if k in updates
+                else v + t * parameter_rates.get(k, 0.0)
                 for k, v in state.parameters.items()
             }
 
@@ -333,13 +374,14 @@ class TranslationalDynamics(MotionModel):
                 if angle is None
                 else hamilton.boxplus(state.attitude, angle, frame="body")
             )
+            updates = steps(elapsed) if axes else {}
             point = Nominal(
                 position=components(stage[:3, 0]),
                 velocity=components(stage[3:, 0]),
                 attitude=attitude,
                 accel_bias=state.accel_bias,
                 gyro_bias=state.gyro_bias,
-                parameters=parameters(elapsed),
+                parameters=parameters(elapsed, updates),
                 residual_acceleration=state.residual_acceleration,
             )
             term = self._evaluate(point, elapsed)
@@ -348,6 +390,8 @@ class TranslationalDynamics(MotionModel):
             rates[3:, 0] = term.acceleration
             rates[3:, 1:] = term.jacobian[:, :6] @ stage[:, 1:]
             direct = term.jacobian[:, 6:]
+            for name, axis in axes.items():
+                direct[:, axis - 6] *= updates[name].derivative
             if angle is not None:
                 body = direct[:, :3].copy()
                 direct[:, :3] = (
@@ -371,10 +415,20 @@ class TranslationalDynamics(MotionModel):
         jacobian[:6] = final[:, 1 : n + 1]
         if count:
             jacobian[6:] = np.eye(n)[-count:]
+        updates = steps(dt)
+        noise = None
+        if axes:
+            noise = np.zeros((6 + count, 6 + count))
+            for name, axis in axes.items():
+                step = updates[name]
+                row = 6 + count + axis - n
+                jacobian[row, axis] = step.derivative
+                noise[row, row] = step.variance
         return TranslationStep(
+            noise=noise,
             position=components(final[:3, 0]),
             velocity=components(final[3:, 0]),
-            parameters=parameters(dt),
+            parameters=parameters(dt, updates),
             gyro_jacobian=np.pad(final[:, -3:], ((0, count), (0, 0)))
             if rotating
             else None,

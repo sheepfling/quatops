@@ -1,9 +1,13 @@
 """Paired mission noise, model mismatch and transition scoring."""
 
+from dataclasses import replace
+
 import pytest
 
-from qualification.friendship import Conditions, Phase
+from qualification import friendship as flight
+from qualification.friendship import Conditions, DragModel, Phase
 from qualification.friendship_ensemble import Switch, compare
+from quatops_estimation.forces import TranslationalDynamics
 
 
 def test_paired_flights() -> None:
@@ -42,3 +46,25 @@ def test_invalid_trial_range() -> None:
         compare(trials=0)
     with pytest.raises(ValueError, match="first_trial"):
         compare(first_trial=-1)
+
+
+def test_drag_hypotheses() -> None:
+    for choice in (DragModel.CONSTANT, DragModel.OU):
+        bank = flight._initial(drag=choice)
+        for mode in bank.modes:
+            if mode.name not in (Phase.ENTRY, Phase.CHUTE):
+                assert "drag" not in mode.state.parameters
+                continue
+            assert isinstance(mode.model, TranslationalDynamics)
+            assert mode.enter is not None
+            initial = mode.enter(bank.modes[0].state)
+            nominal = initial.parameters["drag"]
+            high = 1.1 * nominal
+            updated = replace(initial, parameters={"drag": high})
+            predicted = mode.model(updated, 0.1)
+            if choice == DragModel.OU:
+                assert nominal < predicted.parameters["drag"] < high
+                assert predicted.noise is not None
+            else:
+                assert predicted.parameters["drag"] == high
+                assert predicted.noise is None

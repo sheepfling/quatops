@@ -459,7 +459,8 @@ advanced = filtering.predict(
   The exponential model uses the air density at its reference sphere,
   adds atmospheric rotation to wind and propagates both position gradients.
   The prescribed aero coefficients include inverse mass. Update them separately
-  if they vary. Named coefficients remain constant through a prediction.
+  if they vary. Named coefficients default to constant during prediction.
+  See [scalar dynamics](#choose-a-scalar-parameter-model) for soft bounds.
 - Choose [process noise](#choose-a-translation-process-noise-model) separately.
   A residual acceleration state adds to the force sum once. Existing
   free-chain noise is an additive discrete approximation under nonlinear
@@ -921,6 +922,45 @@ between corrections, with no positivity constraint. Rate, diffusion and event
 transitions above remain separate studies. Keep the same physical coefficient
 meaning and reference convention across steps. For a different representation,
 marginalize and initialize a new prior or transform the entire joint state.
+
+### Choose a scalar parameter model
+
+For a **known** coefficient, leave it out of the state. For an **unknown
+constant**, initialize its prior once. Measurements can still move it via
+cross-covariance, including outside a plausible interval. Use a **piecewise
+OU** process when a changing estimate should relax back toward a typical
+value. This choice belongs to each named parameter and can differ by IMM mode.
+
+```python
+from quatops_estimation.parameters import PiecewiseOU
+
+capsule = Aerodynamics.csac(coefficient=0.002, density=1.0)
+joint = capsule.initialize(pv, prior=np.array([[0.0001**2]]))
+constant_drag = TranslationalDynamics(forces=[capsule])
+relaxation = PiecewiseOU(
+    lower=0.0019, upper=0.0021, equilibrium=0.002,
+    lower_rate=0.2, upper_rate=0.2, spectral_density=1e-12,
+)
+soft_drag = replace(constant_drag, parameter_models={"drag": relaxation})
+step = soft_drag(joint, 0.02)
+```
+
+The example uses zero drift inside the interval. Set a positive
+`interior_rate` for weak reversion. The exterior rates can differ. Rates
+are in s⁻¹ and spectral density is in squared parameter units per second.
+Here `drag` is the effective factor Cd A / (2 m), or 1 / (2 β) for
+β = m / (Cd A). An interval on β reverses endpoints under this conversion.
+Soft bounds allow excursions. Use a separate positive parameterization
+if negative values would invalidate a force law.
+
+Each name must already exist in the state and have no force-owned rate.
+The model evaluates the deterministic scalar flow at RK stages and splits
+it at a mean crossing. The EKF derivative includes crossing-time sensitivity.
+Independent scalar variance follows the nominal rate schedule and enters
+at step end. This approximates boundary-straddling distributions and omits
+within-step diffusion into velocity and position. Shorten prediction
+intervals to check convergence. Increasing RK substeps alone only refines
+the deterministic flow. See the [paired trials](../../qualification/README.md#effective-drag-comparison).
 
 ### Switch between CSAC and CVAC with an IMM
 

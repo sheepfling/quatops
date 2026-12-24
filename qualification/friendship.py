@@ -23,9 +23,10 @@ from quatops_estimation.aerodynamics import (
 )
 from quatops_estimation.forces import BodyThrust, CentralGravity, TranslationalDynamics
 from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.parameters import PiecewiseOU
 from quatops_estimation.process_noise import WhiteNoise
 
-__all__ = ["BurnEstimate", "Conditions", "Phase", "Score", "run"]
+__all__ = ["BurnEstimate", "Conditions", "DragModel", "Phase", "Score", "run"]
 
 _R = 6378137.0
 _MU = 3.986004418e14
@@ -38,6 +39,14 @@ _BOOST = 400.0
 _TURN = _BOOST * (_SPIN + _RATE) / 2
 _RETRO = BodyThrust(thrust=(0.0, -4950.0, 0.0), mass=1510.0, mass_flow=1.0)
 _PERIOD = 2 * pi / _RATE
+
+
+class DragModel(StrEnum):
+    """Treatment of each mode's effective drag coefficient."""
+
+    FIXED = "fixed"
+    CONSTANT = "constant"
+    OU = "ou"
 
 
 class Phase(StrEnum):
@@ -269,7 +278,9 @@ class Score:
     burn: BurnEstimate | None
 
 
-def _initial(*, accel_std: float = 0.0, gyro_std: float = 0.0) -> Bank:
+def _initial(
+    *, drag: DragModel = DragModel.FIXED, accel_std: float = 0.0, gyro_std: float = 0.0
+) -> Bank:
     start = _ascent(0.0)
     nav = eskf.State(
         position=tuple(start.position),
@@ -287,24 +298,43 @@ def _initial(*, accel_std: float = 0.0, gyro_std: float = 0.0) -> Bank:
     )
     coast = TranslationalDynamics(forces=[_GRAVITY])
     retro = TranslationalDynamics(forces=[_GRAVITY, _RETRO])
-    enter = partial(_RETRO.initialize, prior=np.diag([25.0**2] * 3 + [10.0**2]))
+    burn = partial(_RETRO.initialize, prior=np.diag([25.0**2] * 3 + [10.0**2]))
     modes = []
     for phase in Phase:
+        enter = None
         model = coast
         if phase == Phase.RETRO:
             model = retro
+            enter = burn
         elif phase in (Phase.ENTRY, Phase.CHUTE):
+            layer = _CAPSULE if phase == Phase.ENTRY else _CANOPY
+            models = {}
+            if drag != DragModel.FIXED:
+                nominal = layer.air.coefficient
+                assert isinstance(nominal, float)
+                enter = partial(
+                    layer.air.initialize, prior=np.array([[(0.05 * nominal) ** 2]])
+                )
+                if drag == DragModel.OU:
+                    models["drag"] = PiecewiseOU(
+                        lower=0.95 * nominal,
+                        upper=1.05 * nominal,
+                        equilibrium=nominal,
+                        interior_rate=1 / 3600,
+                        lower_rate=0.2,
+                        upper_rate=0.2,
+                        spectral_density=(0.0005 * nominal) ** 2,
+                    )
             model = TranslationalDynamics(
-                forces=[_GRAVITY, _CAPSULE if phase == Phase.ENTRY else _CANOPY],
-                substeps=4,
+                forces=[_GRAVITY, layer], substeps=4, parameter_models=models
             )
         modes.append(
             Mode(
                 name=phase,
                 model=model,
                 probability=float(phase == Phase.ASCENT),
-                state=enter(nav) if phase == Phase.RETRO else nav,
-                enter=enter if phase == Phase.RETRO else None,
+                state=enter(nav) if enter else nav,
+                enter=enter,
                 process_noise=WhiteNoise(
                     driver="CWCA",
                     spectral_density=1e-8 if phase == Phase.COAST else 0.005,
