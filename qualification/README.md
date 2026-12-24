@@ -65,6 +65,48 @@ data generation. Compare timing only under similar machine loads.
   the body-local rotation error in radians. Synthetic data tests the
   stated model assumptions. It does not establish field performance.
 
+### Nonlinear stress replay
+
+Use the same command with `--stress` to run seven additional cases instead
+of the clean and fault pair. The smoke test uses one trial. Use more trials
+and independent seeds before comparing methods.
+
+```sh
+.venv-qualification/bin/python -m qualification.fusion --stress --trials 1 --table
+.venv-qualification/bin/python -m qualification.fusion --stress --trials 32 --seed 2027 > stress-2027.json
+.venv-qualification/bin/python -m qualification.fusion --stress --trials 32 --seed 47 > stress-47.json
+```
+
+Each trial resets the same independent IMU, initial-state, GPS and tracker
+random streams across cases. Every method gets the same replay. The fifth
+stream supplies only the aligned case's independent startup reading.
+
+| Scenario | Change from the clean replay | What to inspect |
+|---|---|---|
+| `maneuver` | Four half-second segments with reversing acceleration and noncommuting body rates up to 4.12 rad/s | Position, local attitude error and NEES during a fast change of direction |
+| `overconfident` | Add 45° of body roll error while retaining a 0.02 rad prior standard deviation | Tracker lockout when the innovation gate rejects valid fixes |
+| `wide` | Same error, increase initial roll standard deviation to 0.35 rad | Whether attitude recovery also restores position and consistency |
+| `aligned` | Initialize from an independent noisy star-tracker reading at time zero with matching covariance | Startup reference with a calibrated prior |
+| `scale` | Multiply all measured acceleration components by 1.05, including the gravity response, without informing the estimator | Persistent calibration mismatch and underestimated uncertainty |
+| `thin` | Scale vertical position error and its standard deviation by 10⁻⁷, starting at a covariance condition number of 10¹⁴ | Numerical stability with a nearly singular prior |
+| `outage` | Six seconds with both aids absent from 0.6 through 4.5 s | Position drift after four seconds without aiding and recovery by 6 s |
+
+Only the three startup cases apply the 16.27 gate in the stress suite.
+`no_tracker_trials` counts runs with no accepted tracker update after
+startup. `outage_end_rmse_m` is measured at the final missing epoch.
+`worst_condition` is the maximum 2-norm condition number of the initial
+and end-of-epoch fused covariances in the chosen units. Changing units can
+change that number. Every such covariance must be finite and pass Cholesky.
+A numerical failure stops the run and identifies the case, method, seed and
+zero-based trial index. Failed trials are never silently dropped.
+
+Use the `scenario` field to identify results. The original `faults` flag
+continues to identify the baseline spike replay only. The chi-square bands
+are comparison points under a matched Gaussian model. Deliberate mismatch,
+gating and multimodal mixtures can invalidate that assumption. Read terminal
+errors alongside the consistency scores. A small angular error alone can
+hide large position and bias errors.
+
 ## Other studies
 
 For the 15-state navigation filter, jump to [inertial navigation](#inertial-navigation).

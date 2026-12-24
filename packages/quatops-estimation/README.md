@@ -65,6 +65,13 @@ For the equations, simulation setup and consistency checks see
 
 ## Reject a suspect measurement
 
+**Initialize before gating.** A tight attitude covariance around a poor
+initial guess can cause every valid tracker reading to be rejected.
+When a trusted independent startup attitude is available, initialize from
+it and its body-local angular covariance. Use the next independent reading
+for correction. Monitor consecutive rejections and position drift as well
+as attitude error. See the [startup and outage replays](../../qualification/README.md#nonlinear-stress-replay).
+
 Individual filter observations accept an optional `max_nis`. Compare the returned
 state by identity to tell whether the filter rejected the sample.
 

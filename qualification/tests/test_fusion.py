@@ -54,3 +54,60 @@ def test_schedule_and_local_linear_map() -> None:
     assert_allclose(actual, reference, atol=1e-14)
     with pytest.raises(ValueError):
         fusion.compare(trials=0)
+
+
+def test_stress_histories_are_paired() -> None:
+    def history(case: fusion.Scenario) -> fusion._Replay:
+        return fusion._generate(np.random.SeedSequence(47), case)
+
+    tight = history(fusion.Scenario.OVERCONFIDENT)
+    wide = history(fusion.Scenario.WIDE)
+    aligned = history(fusion.Scenario.ALIGNED)
+    scale = history(fusion.Scenario.SCALE)
+    assert_allclose(tight.initial.point.attitude, wide.initial.point.attitude)
+    assert_allclose(
+        [
+            tight.initial.factor[6, 6],
+            wide.initial.factor[6, 6],
+            aligned.initial.factor[6, 6],
+        ],
+        [0.02, 0.35, 0.005],
+    )
+    for a, b, c, d in zip(
+        tight.epochs, wide.epochs, aligned.epochs, scale.epochs, strict=True
+    ):
+        assert a.control == b.control == c.control
+        assert_allclose(d.control.force.accel, np.array(a.control.force.accel) * 1.05)
+        assert d.control.gyro == a.control.gyro
+        if a.stars is not None:
+            assert c.stars is not None
+            assert_allclose(a.stars.attitude, c.stars.attitude)
+        if a.gps is not None:
+            assert b.gps is not None
+            assert_allclose(a.gps.position, b.gps.position)
+    gap = history(fusion.Scenario.OUTAGE)
+    assert len(gap.epochs) == 60
+    assert [i for i in range(1, 61) if gap.case.missing(i)] == list(range(6, 46))
+    end = history(fusion.Scenario.MANEUVER).epochs[-1].truth
+    assert_allclose(end.position, [5.5, -1.0, 1.75], atol=1e-12)
+    assert_allclose(end.velocity, [0.0, 0.0, 1.0], atol=1e-12)
+
+
+def test_stress_observability_and_conditioning() -> None:
+    report = fusion.compare(trials=1, seed=47, stress=True)
+    assert len(report.results) == 35
+    for row in report.results:
+        assert isfinite(row.worst_condition)
+        assert isfinite(row.nees.mean)
+        assert row.outliers_rejected == 0
+        assert (row.outage_end_rmse_m is not None) == (
+            row.scenario is fusion.Scenario.OUTAGE
+        )
+        if row.scenario is fusion.Scenario.THIN:
+            assert_allclose(row.worst_condition, 1e14, rtol=1e-8)
+        if row.scenario is fusion.Scenario.OVERCONFIDENT:
+            assert row.no_tracker_trials == 1
+            assert row.attitude_rmse_rad > 0.5
+        if row.scenario is fusion.Scenario.ALIGNED:
+            assert row.no_tracker_trials == 0
+            assert row.attitude_rmse_rad < 0.05

@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from importlib.metadata import version
 from json import dumps
 from math import sqrt
@@ -27,7 +28,7 @@ from quatops_estimation.inference import (
 )
 from quatops_estimation.measurements import GpsPosition, StarTracker
 
-__all__ = ["Method", "Report", "Result", "compare"]
+__all__ = ["Method", "Report", "Result", "Scenario", "compare"]
 
 type Method = Rule | Literal["imm"]
 type _Bank = mixture.Bank[eskf.Nominal, _Input, Observation[eskf.Nominal]]
@@ -38,6 +39,112 @@ _ACCEL = np.array([0.8, -0.3, 0.2])
 _GPS = np.diag([0.2, 0.2, 0.4])
 _STAR = np.diag([0.005, 0.005, 0.01])
 _GATE = 16.27
+
+
+class Scenario(StrEnum):
+    """Reproducible changes to motion, prior, sensor calibration or availability."""
+
+    CLEAN = "clean"
+    FAULT = "fault"
+    MANEUVER = "maneuver"
+    OVERCONFIDENT = "overconfident"
+    WIDE = "wide"
+    ALIGNED = "aligned"
+    SCALE = "scale"
+    THIN = "thin"
+    OUTAGE = "outage"
+
+    @property
+    def steps(self) -> int:
+        """Number of IMU intervals."""
+        return 60 if self is Scenario.OUTAGE else _STEPS
+
+    @property
+    def gate(self) -> float | None:
+        """Apply the same gate to both sides of the initialization comparison."""
+        return (
+            _GATE
+            if self
+            in (Scenario.FAULT, Scenario.OVERCONFIDENT, Scenario.WIDE, Scenario.ALIGNED)
+            else None
+        )
+
+    def missing(self, i: int) -> bool:
+        """Return whether external aiding is unavailable at this epoch."""
+        return (self is Scenario.FAULT and 6 <= i <= 12) or (
+            self is Scenario.OUTAGE and 5 < i <= 45
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _Truth:
+    position: np.ndarray
+    velocity: np.ndarray
+    rotation: Rotation
+
+
+def _trajectory(case: Scenario) -> list[_Truth]:
+    # Piecewise constant world acceleration and body rates, with no
+    # filter dynamics or estimated state in the reference integration.
+    p = np.zeros(3)
+    v = np.zeros(3)
+    r = Rotation.identity()
+    result = []
+    for i in range(case.steps):
+        t = (i + 1) * _DT
+        if case is Scenario.MANEUVER:
+            phase = i // 5
+            a = np.array(
+                [
+                    [12.0, -5.0, 3.0],
+                    [-9.0, 14.0, -6.0],
+                    [4.0, -17.0, 9.0],
+                    [-7.0, 8.0, -4.0],
+                ]
+            )[phase]
+            rate = np.array(
+                [[3.0, 0.0, 1.0], [0.0, -4.0, 1.0], [1.0, 1.0, -3.0], [-2.0, 3.0, 0.0]]
+            )[phase]
+            p = p + v * _DT + 0.5 * a * _DT**2
+            v = v + a * _DT
+            r = r * Rotation.from_rotvec(rate * _DT)
+        else:
+            p = 0.5 * t * t * _ACCEL
+            v = t * _ACCEL
+            r = Rotation.from_rotvec(t * study.RATE)
+        result.append(_Truth(position=p, velocity=v, rotation=r))
+    return result
+
+
+def _initial(
+    base: eskf.State, case: Scenario, alignment: SeedSequence
+) -> Estimate[eskf.Nominal]:
+    if case is Scenario.ALIGNED:
+        # Independent t=0 tracker reading. No reuse at the next observation.
+        rotation = Rotation.from_rotvec(_STAR @ default_rng(alignment).normal(size=3))
+        p = base.covariance.copy()
+        p[6:9, 6:9] = _STAR @ _STAR.T
+        base = replace(
+            base, attitude=hamilton.from_xyzw(rotation.as_quat()), covariance=p
+        )
+    initial = filtering.as_estimate(base)
+    if case in (Scenario.OVERCONFIDENT, Scenario.WIDE):
+        delta = np.zeros(15)
+        delta[6] = np.deg2rad(45.0)
+        factor = initial.factor.copy()
+        if case is Scenario.WIDE:
+            factor[6, 6] = 0.35
+        return replace(initial, point=base.plus(delta), factor=factor)
+    if case is Scenario.THIN:
+        # Scale the actual vertical position error with its prior uncertainty.
+        factor = initial.factor.copy()
+        factor[2, 2] *= 1e-7
+        x, y, z = base.position
+        point = base.plus(np.zeros(15))
+        return replace(
+            initial, point=replace(point, position=(x, y, z * 1e-7)), factor=factor
+        )
+    return initial
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -121,6 +228,7 @@ def _bank(initial: Estimate[eskf.Nominal], method: Method) -> _Bank:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Epoch:
+    truth: _Truth
     control: _Input
     gps: GpsPosition | None
     stars: StarTracker | None
@@ -128,26 +236,38 @@ class _Epoch:
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class _Replay:
+    case: Scenario
     initial: Estimate[eskf.Nominal]
     epochs: list[_Epoch]
     accel_bias: np.ndarray
     gyro_bias: np.ndarray
 
 
-def _generate(seed: SeedSequence) -> _Replay:
-    imu_seed, initial_seed, gps_seed, star_seed = seed.spawn(4)
+def _generate(seed: SeedSequence, case: Scenario = Scenario.CLEAN) -> _Replay:
+    imu_seed, initial_seed, gps_seed, star_seed, alignment = seed.spawn(5)
     imu = study.navigation_imu(imu_seed)
     gps_rng, star_rng = default_rng(gps_seed), default_rng(star_seed)
-    initial = filtering.as_estimate(study.navigation_initial(default_rng(initial_seed)))
+    initial = _initial(
+        study.navigation_initial(default_rng(initial_seed)), case, alignment
+    )
     imu.measure(0.0, np.zeros(3), np.eye(3))
     epochs = []
-    for i in range(1, _STEPS + 1):
+    for i, truth in enumerate(_trajectory(case), 1):
         t = i * _DT
-        rotation = Rotation.from_rotvec(t * study.RATE)
-        sample = imu.measure(t, t * (_ACCEL + study.UP), rotation.as_matrix())
+        rotation = truth.rotation
+        sample = imu.measure(
+            t,
+            truth.velocity + t * study.UP
+            if case is Scenario.MANEUVER
+            else t * (_ACCEL + study.UP),
+            rotation.as_matrix(),
+        )
         control = _Input(
             force=eskf.SpecificForce(
-                accel=tuple(sample.acceleration),
+                accel=tuple(
+                    np.asarray(sample.acceleration)
+                    * (1.05 if case is Scenario.SCALE else 1.0)
+                ),
                 gravity=(0.0, 0.0, -9.81),
                 accel_std=study.ACCEL_DENSITY / sqrt(_DT),
             ),
@@ -156,7 +276,7 @@ def _generate(seed: SeedSequence) -> _Replay:
         gps = None
         stars = None
         if i % 5 == 0:
-            position = 0.5 * t * t * _ACCEL + _GPS @ gps_rng.normal(size=3)
+            position = truth.position + _GPS @ gps_rng.normal(size=3)
             gps = GpsPosition(position=tuple(position), covariance=_GPS @ _GPS.T)
         if i % 2 == 0:
             attitude = rotation * Rotation.from_rotvec(_STAR @ star_rng.normal(size=3))
@@ -164,9 +284,10 @@ def _generate(seed: SeedSequence) -> _Replay:
                 attitude=hamilton.from_xyzw(attitude.as_quat()),
                 covariance=_STAR @ _STAR.T,
             )
-        epochs.append(_Epoch(control=control, gps=gps, stars=stars))
+        epochs.append(_Epoch(truth=truth, control=control, gps=gps, stars=stars))
     snapshot = imu.snapshot()
     return _Replay(
+        case=case,
         initial=initial,
         epochs=epochs,
         accel_bias=np.asarray(snapshot.accelerometer_turn_on_bias)
@@ -186,26 +307,46 @@ class _Score:
     rejected: int
     false_rejections: int
     elapsed_ms: float
+    no_tracker: bool
+    peak_condition: float
+    before_recovery2: float | None
 
 
-def _run(replay: _Replay, method: Method, faults: bool) -> _Score:
+def _condition(estimate: Estimate[eskf.Nominal]) -> float:
+    p = estimate.covariance
+    if not np.isfinite(p).all():
+        raise FloatingPointError("nonfinite covariance")
+    np.linalg.cholesky(p)
+    condition = float(np.linalg.cond(p))
+    if not np.isfinite(condition):
+        raise FloatingPointError("singular covariance")
+    return condition
+
+
+def _run(replay: _Replay, method: Method) -> _Score:
+    case = replay.case
+    peak = _condition(replay.initial)
+    before = None
     bank = _bank(replay.initial, method)
     transition = (
         np.array([[0.98, 0.02], [0.18, 0.82]]) if method == "imm" else np.eye(1)
     )
     rejected = false_rejections = 0
+    no_tracker = True
     gps_nis = star_nis = None
     start = perf_counter_ns()
     for i, epoch in enumerate(replay.epochs, 1):
         bank = bank.predict(transition=transition, control=epoch.control, dt=_DT)
         for sensor in (epoch.gps, epoch.stars):
-            if sensor is None or (faults and 6 <= i <= 12):
+            if sensor is None or case.missing(i):
                 continue
-            spike = faults and i == 15 and isinstance(sensor, GpsPosition)
+            spike = (
+                case is Scenario.FAULT and i == 15 and isinstance(sensor, GpsPosition)
+            )
             if spike and isinstance(sensor, GpsPosition):
                 x, y, z = sensor.position
                 sensor = replace(sensor, position=(x + 10.0, y, z))
-            if i == _STEPS:
+            if i == case.steps:
                 # Compare every method at the same point in the sensor schedule.
                 prior = bank.estimate()
                 if isinstance(sensor, GpsPosition):
@@ -222,33 +363,41 @@ def _run(replay: _Replay, method: Method, faults: bool) -> _Score:
                         (predicted.inv() * measured).as_rotvec(),
                         prior.covariance[6:9, 6:9] + sensor.covariance,
                     )
-            updated = bank.update(sensor, max_nis=_GATE if faults else None)
+            updated = bank.update(sensor, max_nis=case.gate)
             if updated is bank:
                 if spike:
                     rejected += 1
                 else:
                     false_rejections += 1
+            elif isinstance(sensor, StarTracker):
+                no_tracker = False
             bank = updated
-    estimate = bank.estimate()
+        estimate = bank.estimate()
+        peak = max(peak, _condition(estimate))
+        if case.missing(i) and not case.missing(i + 1):
+            dp = epoch.truth.position - estimate.point.position
+            before = float(dp @ dp)
     elapsed = (perf_counter_ns() - start) / 1e6
     assert gps_nis is not None and star_nis is not None
     point = estimate.point
-    t = _STEPS * _DT
-    position = 0.5 * t * t * _ACCEL - point.position
+    truth = replay.epochs[-1].truth
+    position = truth.position - point.position
     rotation = Rotation.from_quat(hamilton.to_xyzw(point.attitude))
-    angle = (rotation.inv() * Rotation.from_rotvec(t * study.RATE)).as_rotvec()
+    angle = (rotation.inv() * truth.rotation).as_rotvec()
     error = np.concatenate(
         [
             position,
-            t * _ACCEL - point.velocity,
+            truth.velocity - point.velocity,
             angle,
             replay.accel_bias - point.accel_bias,
             replay.gyro_bias - point.gyro_bias,
         ]
     )
     p = estimate.covariance
-    np.linalg.cholesky(p)
     return _Score(
+        peak_condition=peak,
+        no_tracker=no_tracker,
+        before_recovery2=before,
         nees=study.score(error, p),
         gps=gps_nis,
         stars=star_nis,
@@ -276,6 +425,10 @@ class Result:
     outliers_rejected: int
     valid_rejected: int
     median_replay_ms: float
+    scenario: Scenario
+    no_tracker_trials: int
+    worst_condition: float
+    outage_end_rmse_m: float | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -289,19 +442,34 @@ class Report:
     results: list[Result]
 
 
-def compare(*, trials: int = 20, seed: int = 2027) -> Report:
+def compare(*, trials: int = 20, seed: int = 2027, stress: bool = False) -> Report:
     """Reuse each independently generated sensor history across methods and scenarios."""
     if type(trials) is not int or trials < 1:
         raise ValueError("trials must be a positive integer")
-    histories = [_generate(s) for s in SeedSequence(seed).spawn(trials)]
+    baseline = (Scenario.CLEAN, Scenario.FAULT)
+    cases = [c for c in Scenario if c not in baseline] if stress else list(baseline)
     results = []
-    for faults in (False, True):
+    for case in cases:
+        histories = [_generate(s, case) for s in SeedSequence(seed).spawn(trials)]
         for method in _METHODS:
-            rows = [_run(h, method, faults) for h in histories]
+            rows = []
+            for index, history in enumerate(histories):
+                try:
+                    rows.append(_run(history, method))
+                except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                    exc.add_note(
+                        f"seed={seed} trial={index} case={case.value} method={method}"
+                    )
+                    raise
+            gaps = [r.before_recovery2 for r in rows if r.before_recovery2 is not None]
             results.append(
                 Result(
                     method=method,
-                    faults=faults,
+                    faults=case is Scenario.FAULT,
+                    scenario=case,
+                    no_tracker_trials=sum(r.no_tracker for r in rows),
+                    worst_condition=max(r.peak_condition for r in rows),
+                    outage_end_rmse_m=sqrt(sum(gaps) / trials) if gaps else None,
                     nees=study.summary([r.nees for r in rows], 15),
                     gps_nis=study.summary([r.gps for r in rows], 3),
                     star_nis=study.summary([r.stars for r in rows], 3),
@@ -338,15 +506,15 @@ def _table(report: Report) -> None:
         f"95% reference ranges   NEES {row.nees.lower:.3f}–{row.nees.upper:.3f}   NIS {row.gps_nis.lower:.3f}–{row.gps_nis.upper:.3f}"
     )
     print(
-        "Replay   Method      NEES   GPS NIS  Star NIS   Pos m   RMS σ m  Rad     Spike  Valid   ms"
+        "Replay         Method      NEES   GPS NIS  Star NIS   Pos m   RMS σ m  Rad     Spike  Valid   ms     Max cond  Gap m  No star"
     )
     for r in report.results:
-        case = "fault" if r.faults else "clean"
+        gap = "-" if r.outage_end_rmse_m is None else f"{r.outage_end_rmse_m:.3f}"
         print(
-            f"{case:8} {r.method:7} {r.nees.mean:8.3f} {r.gps_nis.mean:8.3f} {r.star_nis.mean:9.3f} {r.position_rmse_m:7.4f} {r.position_rms_sigma_m:8.4f} {r.attitude_rmse_rad:7.5f} {r.outliers_rejected:5} {r.valid_rejected:6} {r.median_replay_ms:6.1f}"
+            f"{r.scenario.value:14} {r.method:7} {r.nees.mean:8.3f} {r.gps_nis.mean:8.3f} {r.star_nis.mean:9.3f} {r.position_rmse_m:7.4f} {r.position_rms_sigma_m:8.4f} {r.attitude_rmse_rad:7.5f} {r.outliers_rejected:5} {r.valid_rejected:6} {r.median_replay_ms:6.1f} {r.worst_condition:10.2e} {gap:>6} {r.no_tracker_trials:7}"
         )
     print(
-        "Spike and Valid count rejected observations. Times are median milliseconds per replay."
+        "Spike and Valid count rejected observations. No star counts trials without an accepted tracker update. Times are median milliseconds per replay."
     )
 
 
@@ -357,11 +525,16 @@ def _main() -> None:
     parser.add_argument(
         "--table", action="store_true", help="show a compact comparison instead of JSON"
     )
+    parser.add_argument(
+        "--stress",
+        action="store_true",
+        help="run the stress cases instead of clean and fault",
+    )
     args = parser.parse_args()
     try:
-        report = compare(trials=args.trials, seed=args.seed)
+        report = compare(trials=args.trials, seed=args.seed, stress=args.stress)
     except ValueError as exc:
-        parser.error(str(exc))
+        parser.error(" ".join([str(exc), *getattr(exc, "__notes__", ())]))
     if args.table:
         _table(report)
     else:
