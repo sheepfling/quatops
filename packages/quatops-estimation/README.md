@@ -549,6 +549,53 @@ Additive process covariance is evaluated at the nominal state.
   and likelihoods, converting at each factored operation. Use a standalone
   root state for continuous factor storage.
 
+### Mix cubature and linear updates for aerodynamic models
+
+Select `algorithm="hybrid"` for CSAC or CVAC prediction and PVA projection.
+You can also select it on an aerodynamic `imm.Mode`. Both covariance forms
+use the same conditional cubature rule. Keep direct world position and
+velocity observations linear.
+
+```python
+predicted = filtering.predict(
+    track, model=next_air, algorithm="hybrid", dt=0.02,
+    gyro=(0.0, 0.0, 0.1), gyro_std=0.01,
+    gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+corrected = filtering.observe_velocity(predicted, (0.3, 0.0, -0.6), std=0.05)
+projected = filtering.project(corrected, model=next_air, frame="world", algorithm="hybrid")
+# Only when an independent net acceleration observation is available.
+corrected = filtering.observe_acceleration(
+    corrected, (0.02, 0.0, -9.8), model=next_air, frame="world", std=0.2,
+)
+```
+
+The acceleration observation is **net physical acceleration** in m/s².
+A raw accelerometer measures specific force. Reusing a sample from prediction,
+a derived acceleration sharing the same velocity observations, or a gravity
+correction computed with the estimated attitude can violate independence.
+
+| Operation | Cubature coordinates | Analytic or linearized treatment |
+| --- | --- | --- |
+| RK4 prediction | Velocity, estimated coefficients and any residual acceleration | Initial position enters additively. Gyro and bias errors follow the local EKF. |
+| World acceleration or PVA | Velocity (6 points) | Coefficients, residual acceleration and position are affine at each flow. |
+| Body acceleration or PVA | Velocity and local attitude (12 points) | The affine terms rotate with each sampled attitude. |
+| Direct world position or velocity | None | Exact linear measurement map with joint state correction. |
+
+RK4 changes the flow inside a step, so even a constant uncertain coefficient
+can affect the next velocity nonlinearly. With no residual acceleration,
+prediction uses 8 points for estimated scalar drag and 12 for an estimated
+vector, compared with 32 and 36 for full CKF. These counts exclude the
+nominal step used to evaluate the transition and noise.
+
+For a custom observation that reads only a subset of local error coordinates,
+pass `algorithm="ckf"` and `active_axes=` to `filtering.observe`. For example,
+body velocity depends on world velocity and attitude, axes
+`(3, 4, 5, 6, 7, 8)`. Include every coordinate the observation reads.
+Omitted coordinates can still receive corrections through cross-covariance.
+Choosing a subset is an explicit modeling assumption. Full CKF and reduced
+CKF can give different higher-order moments.
+
 ### Project a model to position, velocity and acceleration
 
 ```python

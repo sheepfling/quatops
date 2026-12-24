@@ -452,8 +452,8 @@ After `python3.12 -m scripts.ci qualification`, run
 .venv-qualification/bin/python -m qualification.filter_methods --trials 100 --seed 2027
 ```
 
-The [benchmark](filter_methods.py) uses the same random draws for all six
-combinations of EKF, CKF and UKF with full and factored storage. Each
+The [benchmark](filter_methods.py) uses the same random draws for all eight
+combinations of EKF, CKF, UKF and hybrid prediction with full and factored storage. Each
 independent trial begins with noisy navigation coordinates and known VTC
 coefficients. It predicts 100 ms of planar turning flight from 24 m/s, then
 observes body velocity with independent 0.1 m/s noise per axis. The body
@@ -465,6 +465,38 @@ and median wall time in microseconds for prediction plus correction.
 Timing excludes initialization, conversion for scoring and simulation.
 Small differences can be timing noise. This short test does not establish
 long-horizon calibration or a speed advantage for any storage format.
+
+### Conditional cubature reference and checks
+
+The implementation follows the supplied LaTeX transcription
+`Davis_Sigma_Point_Update.tex` of Benjamin P. Davis, *Efficient Square-Root
+Sigma-Point Filters Through Iterated Expectation Hybridization*, Revision 1,
+pp. 4–9. The reference for this implementation is the transcription.
+No external document is needed to run the code.
+
+- The [conditional split](../packages/quatops-estimation/src/quatops_estimation/_sigma.py)
+  implements the coordinate-permutation case of the orthonormal basis.
+  Reorder the rows of the lower factor, triangularize by QR, then restore
+  state row order. Only a leading block can skip refactorization. Keep all
+  rows of the sampled columns. The remaining columns describe conditional
+  uncertainty. The implementation uses the full posterior QR array, without
+  assuming full rank for a truncated factor.
+- [Prediction](../packages/quatops-estimation/src/quatops_estimation/filtering.py)
+  applies Algorithm 3 to aerodynamic RK4 and the local gyro error transition.
+  The unsampled columns have a constant linearized map. For instantaneous
+  loads the coefficient map depends on the sampled flow. Each point therefore
+  contributes a separate weighted conditional block. Invariant directions
+  enter joint QR with zero measurement columns. The attitude reset follows
+  conditioning.
+- The paired benchmark uses **known** CVAC coefficients. Hybrid prediction
+  samples velocity, then the body-velocity correction samples velocity and
+  attitude using the Algorithm 4d reduction. Timing excludes acceleration
+  observations and coefficient estimation.
+- [Numerical checks](../packages/quatops-estimation/tests/test_hybrid.py)
+  include the transcription's two-state example in leading and non-leading
+  order, an independent conditional Gaussian calculation for all three
+  load representations, a body-frame angular spread check and a separate
+  marginal cubature calculation for RK4 with estimated coefficients.
 
 ## Paired motion comparison
 

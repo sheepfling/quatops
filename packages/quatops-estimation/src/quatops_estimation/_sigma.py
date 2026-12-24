@@ -38,10 +38,10 @@ class Points:
 
 
 def points(factor: np.ndarray, *, unscented: bool) -> Points:
-    n = len(factor)
+    dimension, n = factor.shape
     # UKF alpha=1, beta=2, kappa=1 keeps all covariance weights positive.
     radius = n + int(unscented)
-    offsets = np.zeros((2 * n + int(unscented), n))
+    offsets = np.zeros((2 * n + int(unscented), dimension))
     offsets[:n] = sqrt(radius) * factor.T
     offsets[n : 2 * n] = -offsets[:n]
     weights = np.full(len(offsets), 0.5 / radius)
@@ -113,3 +113,35 @@ def attitude_mean(
             return q
         q = hamilton.boxplus(q, shift, frame="body")
     raise ValueError("rotation mean failed to converge")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Split:
+    cloud: Points
+    linear: np.ndarray
+    invariant: np.ndarray
+
+
+def split(
+    factor: np.ndarray, nonlinear: tuple[int, ...], linear: tuple[int, ...] = ()
+) -> Split:
+    """Davis conditional lift. Reorder rows before triangularizing, then undo row order."""
+    n = len(factor)
+    active = nonlinear + linear
+    if (
+        not nonlinear
+        or any(type(i) is not int or not 0 <= i < n for i in active)
+        or len(set(active)) != len(active)
+    ):
+        raise ValueError(
+            "expected distinct in-range axes and at least one nonlinear axis"
+        )
+    if active != tuple(range(len(active))):
+        order = [*active, *(i for i in range(n) if i not in active)]
+        factor = qr_root(factor[order])[np.argsort(order)]
+    q = len(nonlinear)
+    return Split(
+        cloud=points(factor[:, :q], unscented=False),
+        linear=factor[:, q : len(active)],
+        invariant=factor[:, len(active) :],
+    )

@@ -20,8 +20,10 @@ from ._sigma import (
     points,
     qr_root,
     root,
+    split,
     validated_factor,
 )
+from .aerodynamics import Aerodynamics
 from .eskf import MotionModel, Nominal, State
 from .process_noise import ProcessNoise
 
@@ -29,8 +31,10 @@ __all__ = [
     "PVA",
     "Algorithm",
     "Frame",
+    "MotionAlgorithm",
     "RootState",
     "observe",
+    "observe_acceleration",
     "observe_attitude",
     "observe_position",
     "observe_velocity",
@@ -38,6 +42,7 @@ __all__ = [
     "project",
 ]
 
+type MotionAlgorithm = Algorithm | Literal["hybrid"]
 type Frame = Literal["world", "body"]
 
 
@@ -111,12 +116,13 @@ def predict[T: (State, RootState)](
     gyro_walk_std: float,
     accel_walk_std: float,
     process_noise: ProcessNoise | None = None,
-    algorithm: Algorithm = "ekf",
+    algorithm: MotionAlgorithm = "ekf",
 ) -> T:
     """Propagate navigation under additive noise evaluated at the nominal point.
 
     EKF requires TranslationStep. CKF and UKF use the model's nominal outputs
-    on the local rotation manifold. Gyro and walk units follow predict_motion.
+    on the local rotation manifold. Hybrid samples the aerodynamic inputs
+    and linearizes gyro propagation. Gyro and walk units follow predict_motion.
     """
     base = _point(state)
     rate = vector(gyro)
@@ -140,6 +146,28 @@ def predict[T: (State, RootState)](
                 mean, phi @ state.covariance @ phi.T + dynamics.noise
             )
         columns = phi @ state.factor
+    elif algorithm == "hybrid":
+        if not isinstance(model, Aerodynamics) or dynamics.transition is None:
+            raise TypeError("hybrid prediction requires an aerodynamic model")
+        # Davis Algorithm 3. Through RK4 even coefficients and residual
+        # acceleration change intermediate velocity. Sample all of them.
+        active = (*range(3, 6), *range(15, base.dimension))
+        remaining = (*range(3), *range(6, 15))
+        block = split(_factor(state), active, remaining)
+        cloud = block.cloud
+        inputs = [base.plus(d) for d in cloud.offsets]
+        steps = model.propagate_many(inputs, dt)
+        pv = np.array(
+            [np.concatenate([step.position, step.velocity]) for step in steps]
+        )
+        center = cloud.mean_weights @ pv
+        shift = np.zeros(base.dimension)
+        shift[:6] = center - np.concatenate([mean.position, mean.velocity])
+        mean = mean.plus(shift)
+        # Keep the lifted correlations in the attitude, biases and parameters.
+        lifted = dynamics.transition @ (cloud.offsets.T * cloud.scales)
+        lifted[:6] = cloud.columns(pv, center)
+        columns = np.hstack([lifted, dynamics.transition @ block.linear])
     else:
         cloud = _points(state, algorithm)
         samples: list[Nominal] = []
@@ -182,12 +210,15 @@ def observe[T: (State, RootState)](
     std: float,
     algorithm: Algorithm = "ekf",
     jacobian: np.ndarray | None = None,
+    active_axes: tuple[int, ...] | None = None,
     max_nis: float | None = None,
 ) -> T:
     """Fuse an independent three-vector with isotropic per-axis standard deviation.
 
     EKF uses an analytic 3×n Jacobian or centered local differences. CKF and
-    UKF evaluate expected at each point. Reject above the optional NIS gate.
+    UKF evaluate expected at each point. For CKF, active_axes lists every
+    error coordinate read by expected, in cubature order. Omitted directions
+    must be invariant. Reject above the optional NIS gate.
     """
     if (
         not isfinite(std)
@@ -195,6 +226,8 @@ def observe[T: (State, RootState)](
         or (max_nis is not None and (not isfinite(max_nis) or max_nis < 0))
     ):
         raise ValueError("expected positive finite std and nonnegative finite gate")
+    if active_axes is not None and algorithm != "ckf":
+        raise ValueError("active_axes requires CKF")
     point = _point(state)
 
     def evaluate(s: Nominal) -> np.ndarray:
@@ -228,12 +261,34 @@ def observe[T: (State, RootState)](
     else:
         if jacobian is not None:
             raise ValueError("only EKF uses an observation Jacobian")
-        cloud = _points(state, algorithm)
+        if active_axes is None:
+            cloud = _points(state, algorithm)
+            invariant = None
+        else:
+            block = split(_factor(state), active_axes)
+            cloud = block.cloud
+            invariant = block.invariant
+            if np.any(np.linalg.norm(cloud.offsets[:, 6:9], axis=1) >= pi):
+                raise ValueError("sigma points exceed the local attitude chart")
         values = np.array([evaluate(point.plus(d)) for d in cloud.offsets])
         mean = cloud.mean_weights @ values
         x = cloud.offsets.T * cloud.scales
         y = cloud.columns(values, mean)
-    residual = vector(measured) - mean
+        if invariant is not None:
+            x = np.hstack([x, invariant])
+            y = np.hstack([y, np.zeros((3, invariant.shape[1]))])
+    return _condition(state, x, y, vector(measured) - mean, std, max_nis)
+
+
+def _condition[T: (State, RootState)](
+    state: T,
+    x: np.ndarray,
+    y: np.ndarray,
+    residual: np.ndarray,
+    std: float,
+    max_nis: float | None,
+) -> T:
+    point = _point(state)
     update_root = condition(x, y, residual, std, max_nis, angle=slice(6, 9))
     if update_root is None:
         return state
@@ -289,12 +344,101 @@ def observe_velocity[T: (State, RootState)](
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _Moments:
+    mean: np.ndarray
+    state_columns: np.ndarray
+    pva_columns: np.ndarray
+
+
+def _aero_moments(
+    state: State | RootState, model: Aerodynamics, frame: Frame
+) -> _Moments:
+    """Davis paired arrays in local error coordinates, with exact conditional affine terms."""
+    if frame not in get_args(Frame.__value__):
+        raise ValueError("unknown projection frame")
+    base = _point(state)
+    active = tuple(range(3, 9 if frame == "body" else 6))
+    linear = (*range(3), *range(15, base.dimension))
+    block = split(_factor(state), active, linear)
+    cloud = block.cloud
+    if frame == "body" and np.any(np.linalg.norm(cloud.offsets[:, 6:9], axis=1) >= pi):
+        raise ValueError("sigma points exceed the local attitude chart")
+    values: list[np.ndarray] = []
+    directions: list[np.ndarray] = []
+    # Position, residual acceleration and coefficients are affine given
+    # velocity and (for body output) attitude. Their maps vary per point.
+    for d, scale in zip(cloud.offsets, cloud.scales, strict=True):
+        point = base.plus(d)
+        load = model.net_load(point)
+        r = (
+            np.asarray(hamilton.to_rotation_matrix(point.attitude)).T
+            if frame == "body"
+            else np.eye(3)
+        )
+        values.append(
+            np.concatenate(
+                [r @ point.position, r @ point.velocity, r @ load.acceleration]
+            )
+        )
+        effect = np.zeros((9, len(linear)))
+        effect[:3] = r @ block.linear[:3]
+        if point.residual_acceleration is not None:
+            effect[6:] = r @ block.linear[15:18]
+        count = len(point.parameters)
+        if count:
+            effect[6:] += r @ load.coefficient_jacobian @ block.linear[-count:]
+        directions.append(scale * effect)
+    samples = np.array(values)
+    mean = cloud.mean_weights @ samples
+    x = np.hstack(
+        [
+            cloud.offsets.T * cloud.scales,
+            *(scale * block.linear for scale in cloud.scales),
+            block.invariant,
+        ]
+    )
+    y = np.hstack(
+        [
+            cloud.columns(samples, mean),
+            *directions,
+            np.zeros((9, block.invariant.shape[1])),
+        ]
+    )
+    return _Moments(mean=mean, state_columns=x, pva_columns=y)
+
+
+def observe_acceleration[T: (State, RootState)](
+    state: T,
+    measured: ArrayLike,
+    *,
+    model: Aerodynamics,
+    frame: Frame,
+    std: float,
+    max_nis: float | None = None,
+) -> T:
+    """Fuse independent net physical acceleration in m/s² by conditional cubature.
+
+    Supply world or instantaneous body components. Raw specific force and
+    samples already used to drive prediction are not independent net acceleration.
+    """
+    moments = _aero_moments(state, model, frame)
+    return _condition(
+        state,
+        moments.state_columns,
+        moments.pva_columns[6:],
+        vector(measured) - moments.mean[6:],
+        std,
+        max_nis,
+    )
+
+
 def project(
     state: State | RootState,
     *,
     model: MotionModel,
     frame: Frame,
-    algorithm: Algorithm = "ekf",
+    algorithm: MotionAlgorithm = "ekf",
 ) -> PVA:
     """Project into world or instantaneous body axes about the fixed world origin.
 
@@ -319,6 +463,12 @@ def project(
             p = columns @ columns.T
         else:
             p = h @ state.covariance @ h.T
+    elif algorithm == "hybrid":
+        if not isinstance(model, Aerodynamics):
+            raise TypeError("hybrid projection requires an aerodynamic model")
+        moments = _aero_moments(state, model, frame)
+        mean = moments.mean
+        p = moments.pva_columns @ moments.pva_columns.T
     else:
         cloud = _points(state, algorithm)
         samples = np.array([values(base.plus(d)) for d in cloud.offsets])

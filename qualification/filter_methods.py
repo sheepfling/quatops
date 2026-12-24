@@ -16,7 +16,7 @@ from qualification._imu_study import Consistency
 from quatops.python import hamilton
 from quatops_estimation import eskf, filtering
 from quatops_estimation.aerodynamics import Aerodynamics
-from quatops_estimation.filtering import Algorithm, RootState
+from quatops_estimation.filtering import Algorithm, MotionAlgorithm, RootState
 
 __all__ = ["Result", "compare"]
 
@@ -32,7 +32,7 @@ _AIR = Aerodynamics.cvac(frame="vtc", coefficient=(-_DRAG, _TURN, 0.0), density=
 class Result:
     """Posterior velocity error, consistency and median time per prediction and update."""
 
-    algorithm: Algorithm
+    algorithm: MotionAlgorithm
     square_root: bool
     velocity_rmse_m_s: float
     velocity_nees: Consistency
@@ -44,7 +44,7 @@ def _body_velocity(s: eskf.Nominal) -> hamilton.Vector:
 
 
 def _cycle[T: (eskf.State, RootState)](
-    state: T, algorithm: Algorithm, measurement: np.ndarray
+    state: T, algorithm: MotionAlgorithm, measurement: np.ndarray
 ) -> T:
     predicted = filtering.predict(
         state,
@@ -56,6 +56,15 @@ def _cycle[T: (eskf.State, RootState)](
         accel_walk_std=0.0,
         algorithm=algorithm,
     )
+    if algorithm == "hybrid":
+        return filtering.observe(
+            predicted,
+            measurement,
+            expected=_body_velocity,
+            std=_STD,
+            algorithm="ckf",
+            active_axes=(3, 4, 5, 6, 7, 8),
+        )
     return filtering.observe(
         predicted, measurement, expected=_body_velocity, std=_STD, algorithm=algorithm
     )
@@ -69,7 +78,8 @@ def compare(*, trials: int = 100, seed: int = 2027) -> list[Result]:
     heading = _TURN / _DRAG * log1p(ratio)
     velocity = _SPEED / (1 + ratio) * np.array([np.cos(heading), np.sin(heading), 0.0])
     results = []
-    for algorithm in get_args(Algorithm.__value__):
+    methods: tuple[MotionAlgorithm, ...] = (*get_args(Algorithm.__value__), "hybrid")
+    for algorithm in methods:
         for use_root in (False, True):
             rng = default_rng(seed)
             scores = []

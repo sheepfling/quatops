@@ -1,7 +1,7 @@
 """World-frame aerodynamic translation under interval-held conditions."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import hypot, isfinite
 from typing import Literal, Self, get_args
 
@@ -291,14 +291,19 @@ class Aerodynamics(MotionModel):
             else np.atleast_1d(self.coefficient)
         )
 
+    def net_load(self, state: Nominal) -> Load:
+        """Net acceleration and air-load partials with the current state coefficients."""
+        load = self._load(np.asarray(state.velocity), self._coefficients(state))
+        return replace(
+            load,
+            acceleration=load.acceleration
+            + self.external_acceleration
+            + (state.residual_acceleration or (0.0, 0.0, 0.0)),
+        )
+
     def acceleration(self, state: Nominal) -> hamilton.Vector:
         """Evaluate net world acceleration using the current coefficient estimate."""
-        load = self._load(np.asarray(state.velocity), self._coefficients(state))
-        return components(
-            load.acceleration
-            + self.external_acceleration
-            + (state.residual_acceleration or (0.0, 0.0, 0.0))
-        )
+        return components(self.net_load(state).acceleration)
 
     def __call__(self, state: Nominal, dt: float) -> TranslationStep:
         """Advance nominal translation and its sensitivities by one RK4 step.

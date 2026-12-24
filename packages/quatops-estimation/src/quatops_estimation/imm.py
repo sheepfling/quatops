@@ -14,7 +14,8 @@ from quatops.python import hamilton
 from . import eskf, filtering
 from ._filter import components, covariance, vector
 from ._sigma import attitude_mean
-from .filtering import PVA, Algorithm, Frame
+from .aerodynamics import Aerodynamics
+from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
 from .process_noise import ProcessNoise
 
 __all__ = ["Bank", "Mode"]
@@ -35,14 +36,17 @@ class Mode:
     probability: float
     enter: Callable[[eskf.State], eskf.State] | None = None
     process_noise: ProcessNoise | None = None
-    algorithm: Algorithm = "ekf"
+    algorithm: MotionAlgorithm = "ekf"
     square_root: bool = False
 
     def __post_init__(self) -> None:
         """Require an identified hypothesis with a valid probability."""
         if not self.name.strip() or not 0 <= self.probability <= 1:
             raise ValueError("expected a mode name and probability in [0, 1]")
-        if self.algorithm not in get_args(Algorithm.__value__):
+        if self.algorithm == "hybrid":
+            if not isinstance(self.model, Aerodynamics):
+                raise TypeError("hybrid prediction requires an aerodynamic model")
+        elif self.algorithm not in get_args(Algorithm.__value__):
             raise ValueError("unknown prediction algorithm")
         if (self.algorithm != "ekf" or self.square_root) and not isinstance(
             self.model, eskf.MotionModel
