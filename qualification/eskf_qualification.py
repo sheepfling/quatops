@@ -7,7 +7,6 @@ from math import isfinite, sqrt
 from typing import Literal, get_args
 
 import numpy as np
-from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
@@ -20,13 +19,8 @@ __all__ = ["Drift", "Motion", "Qualification", "Scenario", "qualify"]
 
 type Motion = Literal["constant", "ramp"]
 
-_ACCEL_BIAS = 0.05
-_ACCEL_WALK = 0.001
-_POSITION_STD = 0.2
-_VELOCITY_STD = 0.05
 _HZ = 25
 _ACCELERATION = np.array([0.8, -0.3, 0.2])
-_RATE = np.array([0.35, 0.2, -0.4])
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -106,32 +100,8 @@ def _trial(seed: SeedSequence, method: eskf.Propagation, case: Scenario) -> _Sam
     prior_rng = default_rng(prior_seed)
     initial = default_rng(initial_seed)
     aiding = default_rng(aiding_seed)
-    imu = ImuModel(
-        ImuConfig(
-            accelerometer=AxisConfig(
-                white_noise_density=study.ACCEL_DENSITY,
-                turn_on_bias_std=_ACCEL_BIAS,
-                bias_std=_ACCEL_WALK,
-            ),
-            gyroscope=AxisConfig(
-                white_noise_density=study.GYRO_DENSITY,
-                turn_on_bias_std=study.BIAS_STD,
-                bias_std=study.BIAS_WALK,
-            ),
-        ),
-        rng=default_rng(imu_seed),
-    )
-    sigma = np.repeat(
-        [_POSITION_STD, _VELOCITY_STD, study.ANGLE_STD, _ACCEL_BIAS, study.BIAS_STD], 3
-    )
-    state = eskf.State(
-        position=tuple(initial.normal(0, _POSITION_STD, 3)),
-        velocity=tuple(initial.normal(0, _VELOCITY_STD, 3)),
-        attitude=hamilton.from_rotvec(initial.normal(0, study.ANGLE_STD, 3)),
-        accel_bias=(0.0, 0.0, 0.0),
-        gyro_bias=(0.0, 0.0, 0.0),
-        covariance=np.diag(sigma**2),
-    )
+    imu = study.navigation_imu(imu_seed)
+    state = study.navigation_initial(initial)
     truth = Rotation.identity()
     position = np.zeros(3)
     velocity = np.zeros(3)
@@ -144,7 +114,7 @@ def _trial(seed: SeedSequence, method: eskf.Propagation, case: Scenario) -> _Sam
     acceleration = _ACCELERATION
     for i in range(1, steps + 1):
         t = i / _HZ
-        truth = Rotation.from_rotvec(t * _RATE)
+        truth = Rotation.from_rotvec(t * study.RATE)
         if case.motion == "constant":
             jerk = np.zeros(3)
             position = 0.5 * t**2 * _ACCELERATION
@@ -180,30 +150,30 @@ def _trial(seed: SeedSequence, method: eskf.Propagation, case: Scenario) -> _Sam
             dt=sample.dt,
             accel_std=study.ACCEL_DENSITY / sqrt(sample.dt),
             gyro_std=study.GYRO_DENSITY / sqrt(sample.dt),
-            accel_walk_std=_ACCEL_WALK,
+            accel_walk_std=study.ACCEL_WALK,
             gyro_walk_std=study.BIAS_WALK,
             method=method,
             prior=prior,
         )
         outage = start < i <= end
         if i % _HZ == 0:
-            p = position + aiding.normal(0, _POSITION_STD, 3)
+            p = position + aiding.normal(0, study.POSITION_STD, 3)
             if i == steps:
                 position_nis = study.score(
                     p - state.position,
-                    state.covariance[:3, :3] + _POSITION_STD**2 * np.eye(3),
+                    state.covariance[:3, :3] + study.POSITION_STD**2 * np.eye(3),
                 )
             if not outage:
-                state = eskf.observe_position(state, p, std=_POSITION_STD)
+                state = eskf.observe_position(state, p, std=study.POSITION_STD)
         if i % (_HZ // 5) == 0:
-            v = velocity + aiding.normal(0, _VELOCITY_STD, 3)
+            v = velocity + aiding.normal(0, study.VELOCITY_STD, 3)
             if i == steps:
                 velocity_nis = study.score(
                     v - state.velocity,
-                    state.covariance[3:6, 3:6] + _VELOCITY_STD**2 * np.eye(3),
+                    state.covariance[3:6, 3:6] + study.VELOCITY_STD**2 * np.eye(3),
                 )
             if not outage:
-                state = eskf.observe_velocity(state, v, std=_VELOCITY_STD)
+                state = eskf.observe_velocity(state, v, std=study.VELOCITY_STD)
         if i in (start, end, steps):
             dp = position - state.position
             dv = velocity - state.velocity

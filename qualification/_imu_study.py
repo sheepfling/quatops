@@ -5,13 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from imu_error_model import ImuModel
+from imu_error_model import AxisConfig, ImuConfig, ImuModel
+from numpy.random import Generator, SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 from scipy.stats import chi2
 
 from quatops.python import hamilton
+from quatops_estimation import eskf
 from quatops_estimation.mekf import State
 
+ACCEL_BIAS = 0.05
+ACCEL_WALK = 0.001
+POSITION_STD = 0.2
+VELOCITY_STD = 0.05
+RATE = np.array([0.35, 0.2, -0.4])
 GYRO_DENSITY = 0.001
 ACCEL_DENSITY = 0.015
 BIAS_STD = 0.01
@@ -93,4 +100,38 @@ def vector_innovation(
     return Innovation(
         residual=body - v,
         covariance=h @ state.covariance[:3, :3] @ h.T + std**2 * np.eye(3),
+    )
+
+
+def navigation_imu(imu_seed: SeedSequence) -> ImuModel:
+    return ImuModel(
+        ImuConfig(
+            accelerometer=AxisConfig(
+                white_noise_density=ACCEL_DENSITY,
+                turn_on_bias_std=ACCEL_BIAS,
+                bias_std=ACCEL_WALK,
+            ),
+            gyroscope=AxisConfig(
+                white_noise_density=GYRO_DENSITY,
+                turn_on_bias_std=BIAS_STD,
+                bias_std=BIAS_WALK,
+            ),
+        ),
+        rng=default_rng(imu_seed),
+    )
+
+
+def navigation_initial(
+    initial: Generator, *, velocity: np.ndarray | None = None
+) -> eskf.State:
+    sigma = np.repeat([POSITION_STD, VELOCITY_STD, ANGLE_STD, ACCEL_BIAS, BIAS_STD], 3)
+    return eskf.State(
+        position=tuple(initial.normal(0, POSITION_STD, 3)),
+        velocity=tuple(
+            initial.normal(0 if velocity is None else velocity, VELOCITY_STD, 3)
+        ),
+        attitude=hamilton.from_rotvec(initial.normal(0, ANGLE_STD, 3)),
+        accel_bias=(0.0, 0.0, 0.0),
+        gyro_bias=(0.0, 0.0, 0.0),
+        covariance=np.diag(sigma**2),
     )

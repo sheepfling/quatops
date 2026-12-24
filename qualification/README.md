@@ -1,6 +1,7 @@
 # Attitude and inertial filter qualification
 
 For the 15-state navigation filter, jump to [inertial navigation](#inertial-navigation).
+For model selection, see [paired motion comparison](#paired-motion-comparison).
 The first study covers the six-state attitude and gyro bias MEKF.
 
 Run from the repository root with Python 3.12+. The wheel check builds both
@@ -441,6 +442,57 @@ The repeat put both NEES means inside 5.340–6.698. Both field NIS means
 fell slightly below 2.539–3.499. These paired cases share the same field
 noise stream. Keep the individual intervals visible when evaluating a new
 sensor model or changing the aiding schedule.
+
+## Paired motion comparison
+
+Run the [comparison](motion_comparison.py) from the checkout root. The first
+command sets up the environment and runs a small replay in local CI. The
+second writes the full report to stdout. Redirect it to a local JSON file
+to retain the results.
+
+```sh
+python3.12 -m scripts.ci qualification
+.venv-qualification/bin/python -m qualification.motion_comparison --trials 100 --seed 2027 --outage-seconds 2
+```
+
+Each trial shares one initial navigation estimate, 10 Hz gyro stream and
+5 Hz position and velocity observations across five predictors. After two
+seconds of aiding, withhold all position and velocity updates for the
+specified duration. Score the prediction at the first returning observation
+before applying either correction. Each trajectory has independent trials.
+Only the IMU baseline also consumes accelerometer samples. All predictors
+use the same simulated sensor errors as the inertial study below.
+
+Truth comes from analytic trajectories starting at the origin with world
+velocity (14, 3, −1) m/s. PV coasts. PVA adds constant acceleration.
+PVAJ adds constant jerk. The last two draw zero-mean independent per-axis
+acceleration and jerk where applicable, with standard deviations 0.6 m/s²
+and 0.3 m/s³. The drag case has still air, balanced external forces and a
+scalar quadratic factor drawn with mean 0.012 and standard deviation 0.002
+in inverse meters. Matched filters know these distributions. They estimate
+the individual values from observations. The four motion predictors assume
+no extra translation process noise, which deliberately exposes mismatch.
+The IMU baseline uses Solà prediction and the simulator's interval samples.
+
+Read each result as follows.
+
+- Position, velocity and local attitude RMSE are RMS vector norms. Compare
+  position RMSE with the square root of the mean position covariance trace.
+- NEES uses the joint nine-dimensional marginal of position, velocity and
+  local attitude. The six-dimensional NIS uses one joint position and velocity
+  innovation including the predicted cross-covariance. Both use one score
+  per trial. The two-sided 95% chi-square intervals apply to individual
+  means under calibrated Gaussian assumptions. They are approximate for
+  nonlinear dynamics and do not provide simultaneous coverage across rows.
+- The four translation models here have no attitude coupling, so they share
+  gyro-only attitude errors. IMU propagation couples attitude to translation,
+  allowing aiding to correct orientation. Comparisons with IMU therefore
+  include the effect of additional sensor information.
+
+In particular, check whether a low predicted uncertainty accompanies a large
+observed error. A model can fit the aided segment and extrapolate poorly.
+These synthetic cases exercise fixed assumptions during each trial. They
+do not qualify automatic model switching or establish field performance.
 
 ## Inertial navigation
 
