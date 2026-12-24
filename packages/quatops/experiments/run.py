@@ -1,6 +1,6 @@
 """Run a QuatOps experiment with source paths set up automatically.
 
-Examples from the repository root::
+Examples from packages/quatops::
 
     .venv/bin/python experiments/run.py --list
     .venv/bin/python experiments/run.py check-homogeneous

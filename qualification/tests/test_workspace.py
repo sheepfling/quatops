@@ -1,0 +1,50 @@
+"""Keep the repository commands aligned with the standalone projects."""
+
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from scripts import CORE, ROOT, ci
+
+
+@pytest.mark.parametrize(
+    "args, module, arguments, expected_cwd",
+    [
+        ([], "scripts.ci", [], CORE),
+        (["--package", "quatops", "test"], "scripts.ci", ["test"], CORE),
+        (["--package", "quatops-estimation"], "qualification.ci", ["wheels"], ROOT),
+        (["qualification"], "qualification.ci", ["qualification"], ROOT),
+    ],
+)
+def test_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    module: str,
+    arguments: list[str],
+    expected_cwd: Path,
+) -> None:
+
+    def check(command: list[str], *, cwd: Path) -> int:
+        assert command == [sys.executable, "-m", module, *arguments]
+        assert cwd == expected_cwd
+        return 7
+
+    monkeypatch.setattr(subprocess, "call", check)
+    assert ci.main(args) == 7
+
+
+def test_core_floor_matches_matrix() -> None:
+    with (CORE / "pyproject.toml").open("rb") as stream:
+        minimum = tomllib.load(stream)["project"]["requires-python"].removeprefix(">=")
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert f'python-version: ["{minimum}",' in workflow
+
+
+def test_catalog_from_repository_root() -> None:
+    query = [sys.executable, "-S", "-m", "scripts.core_catalog", "--find", "multiply"]
+    expected = subprocess.check_output(query, cwd=CORE)
+    assert b'"multiply"' in expected
+    assert subprocess.check_output(query, cwd=ROOT) == expected

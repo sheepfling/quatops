@@ -12,7 +12,7 @@ multiply(a, b) applies b first. To convert a Hamilton wxyz rotation to JPL,
 call the chosen JPL module's from_hamilton.
 
 Source and usage guide: https://github.com/sheepfling/quatops
-Machine-readable catalog: https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json
+Machine-readable catalog: https://raw.githubusercontent.com/sheepfling/quatops/main/packages/quatops/docs/operations.json
 """
 
 from importlib.metadata import PackageNotFoundError, version

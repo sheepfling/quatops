@@ -102,13 +102,26 @@ def compare(refs: Sequence[str], rounds: int) -> Comparison:
     ]
     if revisions[0] == revisions[1]:
         raise ValueError("Choose two distinct revisions")
+    repo = subprocess.check_output(
+        ["git", "rev-parse", "--show-toplevel"], text=True
+    ).strip()
     runs: dict[str, list[dict[str, float]]] = {rev: [] for rev in revisions}
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve()
         for rev in runs:
             dest = root / rev
             dest.mkdir()
-            archive = subprocess.check_output(["git", "archive", rev, "src/quatops"])
+            # Compare pre-monorepo revisions with the current package layout.
+            source = "packages/quatops/src/quatops"
+            if subprocess.run(
+                ["git", "cat-file", "-e", f"{rev}:{source}"], cwd=repo,
+                stderr=subprocess.DEVNULL, check=False,
+            ).returncode:
+                source = "src/quatops"
+            archive = subprocess.check_output(
+                ["git", "archive", "--prefix=src/quatops/", f"{rev}:{source}"],
+                cwd=repo,
+            )
             subprocess.run(["tar", "-xf", "-"], input=archive, cwd=dest, check=True)
         for i in range(rounds):
             for rev in reversed(revisions) if i % 2 else revisions:

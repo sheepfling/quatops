@@ -8,7 +8,7 @@ the [QuatOps contract](../docs/API.md#convention-storage-and-rotation).
 
 Open the docstring of [JPL multiply](../src/quatops/jpl/scalar.py) for
 the basis products in (144–145). To find every mapped identity, including
-the ordered composition check, run this from the checkout root.
+the ordered composition check, run this from `packages/quatops`.
 
 ```sh
 python3 -m scripts.core_catalog --find multiply --convention JPL --representation tuple --references
@@ -29,7 +29,7 @@ Page 1 derives the product signs and composition rule. Page 2 compares two
 quarter turns and explains why Solà’s equation 156 can look like a
 conversion with no sign change. The diagrams are editable TikZ.
 
-From the checkout root with [Tectonic](https://tectonic-typesetting.github.io/)
+From `packages/quatops` with [Tectonic](https://tectonic-typesetting.github.io/)
 on your path, run
 
 ```sh

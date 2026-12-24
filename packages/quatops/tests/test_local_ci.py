@@ -151,26 +151,3 @@ def test_alpha_python_floor() -> None:
     assert project["project"]["requires-python"] == ">=3.9"
     assert project["tool"]["ruff"]["target-version"] == "py39"
     assert project["tool"]["pyright"]["pythonVersion"] == "3.9"
-    workflow = ci.ROOT / ".github/workflows/ci.yml"
-    if workflow.exists():  # The source distribution excludes the workflow.
-        assert 'python-version: ["3.9",' in workflow.read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "args,check",
-    [(["--package", "quatops-estimation"], "all"), (["qualification"], "qualification")],
-)
-def test_estimation_checks_use_separate_runner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], check: str
-) -> None:
-    monkeypatch.setattr(ci, "ROOT", tmp_path)
-    with pytest.raises(SystemExit, match="2"):
-        ci.main(args)  # The core source archive omits the estimator.
-    if sys.version_info < (3, 12):
-        return
-    (tmp_path / "qualification").mkdir()
-    (tmp_path / "qualification/ci.py").touch()
-    calls = []
-    monkeypatch.setattr(subprocess, "call", lambda command, cwd: calls.append(command) or 1)
-    assert ci.main(args) == 1
-    assert calls == [[sys.executable, "-m", "qualification.ci", check]]

@@ -2,18 +2,18 @@
 
 ## Before editing Python
 
-Read the [Python engineering policy](docs/contributing/PYTHON_ENGINEERING.md)
+Read the [Python engineering policy](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md)
 before changing source, tests, tooling, typing or public documentation.
-**Keep Python 3.9 as the alpha minimum.** This is an intentional project
+**Keep Python 3.9 for core QuatOps and the shared CLI.** This is an intentional project
 decision. Do not raise it for modernization or ask again during routine work.
 Python 3.12 and 3.15 are the dedicated Numba jobs. The main matrix is 3.9–3.15.
 
-Follow the [import architecture](docs/contributing/PYTHON_ENGINEERING.md#architecture-and-imports).
+Follow the [import architecture](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md#architecture-and-imports).
 Keep first-party dependencies acyclic. Import at module scope and document
 any operational exception. Never use a late import or a typing guard to
-hide a cycle. Run `tests/test_import_architecture.py` after import changes.
+hide a cycle. Run `packages/quatops/tests/test_import_architecture.py` after import changes.
 
-Apply the [record and copying rules](docs/contributing/PYTHON_ENGINEERING.md#named-records-collections-and-copying)
+Apply the [record and copying rules](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md#named-records-collections-and-copying)
 to nested data, test fixtures and scripts as well as return values. Name distinct
 roles. Preserve the mathematical tuple layouts and public unpacking contracts.
 Reuse stable immutable values. Explain any copy by the ownership, snapshot,
@@ -21,7 +21,7 @@ normalization or interoperability requirement it serves.
 
 ## Choose the package
 
-- Keep quaternion operations in the root QuatOps distribution (Python 3.9+).
+- Keep quaternion operations in [QuatOps](packages/quatops/README.md) (Python 3.9+).
   Run `python3 -m scripts.ci --package quatops` or the equivalent default.
 - Keep attitude filters in [quatops-estimation](packages/quatops-estimation/README.md)
   (Python 3.12+). Consume public QuatOps operations. Verify both wheels with
@@ -38,8 +38,8 @@ required. Preserve existing JPL contracts. Never guess the convention of
 unlabeled input.
 
 Before writing a quaternion formula, look up the existing public operation.
-Start with the [task index](docs/operations.md) or query the checked-in
-[JSON catalog](docs/operations.json) from the repository root.
+Start with the [task index](packages/quatops/docs/operations.md) or query the checked-in
+[JSON catalog](packages/quatops/docs/operations.json) from the repository root.
 
 ```sh
 python3 -m scripts.core_catalog --find "compose rotations" --convention Hamilton --representation tuple
@@ -51,7 +51,7 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
   Scalar-last storage alone tells you nothing about the product sign.
 - Import the returned `module` and call its `operation`. Prefer a vectorized
   backend for batches. Keep conversions at the boundary. Follow the
-  [API contract](docs/API.md#convention-storage-and-rotation) for composition,
+  [API contract](packages/quatops/docs/API.md#convention-storage-and-rotation) for composition,
   inversion and conversion between Hamilton and JPL.
 - Add `--references` to `--find` to trace a formula to Solà and its test.
   Read `scope`, `derivation` and `quatops_note` before attributing behavior
@@ -59,24 +59,24 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
 - Check `limit` and `expected_test`. The catalog describes intended coverage.
   Run `python3 -m scripts.ci coverage` for evidence on this checkout.
   For a convention change, check a known vector action and two noncommuting
-  rotations. See [the convention tests](tests/test_convention_products.py).
+  rotations. See [the convention tests](packages/quatops/tests/test_convention_products.py).
 - Search by exact name or task. Treat result order as guidance for new code.
   If a query returns `[]`, check the task index and the selected filters.
   Keep known convention and layout constraints when choosing an operation.
   For a genuinely missing operation, add an independent reference test and
-  update the [catalog and behavior registry](docs/contributing/VERIFICATION.md).
+  update the [catalog and behavior registry](packages/quatops/docs/contributing/VERIFICATION.md).
   Run `python3 -m scripts.ci` before submitting changes.
 
 ## Python API review
 
 - Put one explicit, sorted, literal `__all__` immediately after imports.
-  Prefer [direct imports](docs/contributing/PYTHON_ENGINEERING.md#import-style-and-symbol-references)
+  Prefer [direct imports](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md#import-style-and-symbol-references)
   for unambiguous symbols and types. Keep qualification where it distinguishes
   conventions, layouts or backends. Preserve conventional names like `np`.
   Avoid wildcard imports and private aliases for visibility. Let Ruff sort imports.
-- Preserve the [public API contract](docs/API.md#public-api-and-visibility),
+- Preserve the [public API contract](packages/quatops/docs/API.md#public-api-and-visibility),
   including import paths, annotated attributes, aliases, errors and defaults.
-  Trace each [domain type to its owner](docs/contributing/PYTHON_ENGINEERING.md#public-api-integrity-and-type-ownership).
+  Trace each [domain type to its owner](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md#public-api-integrity-and-type-ownership).
   Relocate or intentionally re-export the original type if callers lack a
   supported path. Never create a substitute to work around visibility.
 - Fully annotate code and document public behavior. Ensure public hints
@@ -91,9 +91,9 @@ python3 -m scripts.core_catalog --find rotate --convention Hamilton --representa
 
 When working on engine coordinate conversions, game-library adapters, or
 rotation trajectories, read
-[`docs/contributing/ENGINE_AGENT_GUIDE.md`](docs/contributing/ENGINE_AGENT_GUIDE.md)
+[`packages/quatops/docs/contributing/ENGINE_AGENT_GUIDE.md`](packages/quatops/docs/contributing/ENGINE_AGENT_GUIDE.md)
 before changing code or making convention claims. Keep user-facing engine API
-facts on their pages under `docs/engines/` and shared math in
+facts on their pages under `packages/quatops/docs/engines/` and shared math in
 `coordinate-mapping.md`.
 
 The source-frame contract for this work is an explicit right-handed frame.

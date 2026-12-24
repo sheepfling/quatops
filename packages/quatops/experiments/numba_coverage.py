@@ -1,6 +1,6 @@
 """Compile public batch paths and report Numba's actual signatures.
 
-Run from the repository root with ``.venv/bin/python
+Run from packages/quatops with ``.venv/bin/python
 experiments/numba_coverage.py``. The report distinguishes registered kernels
 from dispatchers that compiled a nopython signature in this process.
 """

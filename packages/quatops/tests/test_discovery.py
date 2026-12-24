@@ -32,7 +32,7 @@ def test_project_links_target_source_files() -> None:
         links.update(
             re.findall(
                 r'https://(?:github\.com/sheepfling/quatops/blob|'
-                r'raw\.githubusercontent\.com/sheepfling/quatops)/main/([^\s)"#]+)',
+                r'raw\.githubusercontent\.com/sheepfling/quatops)/main/packages/quatops/([^\s)"#]+)',
                 text,
             )
         )

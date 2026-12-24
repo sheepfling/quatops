@@ -5,7 +5,7 @@ runtime package. For the user-facing documentation, start with the
 [project README](../README.md); for development checks, see
 [contributor verification](../docs/contributing/VERIFICATION.md).
 
-Run from the repository root with the local `.venv`. List the experiment
+Run from `packages/quatops` with the local `.venv`. List the experiment
 commands with:
 
 ```sh
@@ -18,9 +18,9 @@ Install optional experiment dependencies when needed:
 .venv/bin/python -m pip install -e '.[experiments]'
 ```
 
-For the [attitude and gyro-bias Monte Carlo study](../qualification/README.md#monte-carlo-consistency-with-synthetic-imu-increments),
+For the [attitude and gyro-bias Monte Carlo study](../../../qualification/README.md#monte-carlo-consistency-with-synthetic-imu-increments),
 use its separate Python 3.12+ setup and opt-in tests. The
-[controlled qualification suite](../qualification/README.md#controlled-qualification-suite)
+[controlled qualification suite](../../../qualification/README.md#controlled-qualification-suite)
 compares aligned sensor clocks, motion, noise and heading outages.
 
 ## Script commands

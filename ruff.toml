@@ -1,0 +1,8 @@
+target-version = "py39"
+[lint]
+extend-select = ["I", "UP", "ANN", "PLC0415", "RUF022"]
+[lint.isort]
+known-first-party = ["qualification", "quatops", "quatops_estimation", "scripts"]
+
+[per-file-target-version]
+"qualification/**/*.py" = "py312"

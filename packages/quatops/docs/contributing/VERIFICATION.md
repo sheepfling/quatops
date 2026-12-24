@@ -9,19 +9,23 @@ checkout, skip the first two commands. On Windows use `py` for `python3`.
 
 ```sh
 git clone https://github.com/sheepfling/quatops.git
-cd quatops
+cd quatops/packages/quatops
 python3 -m scripts.ci
 ```
 
-The first run creates a private `.venv` in the repository, installs QuatOps
+The first run creates a private `.venv` in `packages/quatops`, installs QuatOps
 in editable mode with the `dev` and `typecheck` extras, and runs the checks.
 Allow network access for setup and extra time for initial Numba compilation.
 No activation is needed. After edits, run **`python3 -m scripts.ci`** again.
 A successful run ends with `PASS` and exits zero.
 
+Use `packages/quatops` as the working directory throughout this guide. The
+repository root also forwards `scripts.ci`, `scripts.core_catalog` and
+`scripts.behavior_contracts` here. Reports and test paths are package-relative.
+
 ## Run routine checks
 
-| Command from the repository root | What it does |
+| Command from the core project directory | What it does |
 | --- | --- |
 | `python3 -m scripts.ci` | Run all five checks in order |
 | `python3 -m scripts.ci lint` | Check source, tests, scripts and experiments with Ruff |
@@ -32,7 +36,7 @@ A successful run ends with `PASS` and exits zero.
 | `python3 -m scripts.ci numba` | Check Numba on Python 3.12 and 3.15 in separate environments |
 | `python3 -m scripts.ci setup` | Install or refresh dependencies without running checks |
 
-The [CI workflow](../../.github/workflows/ci.yml) uses the same
+The [CI workflow](../../../../.github/workflows/ci.yml) uses the same
 [check definitions](../../scripts/ci.py) with `--current` to use its
 preinstalled environment. The default local run uses one interpreter. GitHub
 runs lint, mypy and tests on the Python matrix, strict coverage on 3.12,
@@ -104,7 +108,7 @@ CSV files in a spreadsheet or read the JSON. The files under
 | `coverage.json` | All three tables, package versions, run time, unreviewed names and exit codes |
 
 For example, filter `coverage.csv` by `status = gap`. The optional `jq`
-examples below work from the repository root.
+examples below work from the core project directory.
 
 ```sh
 jq '.rows[] | select(.status == "gap" or .limit != "")' build/core-coverage/coverage.json
@@ -287,7 +291,7 @@ calls in the designated passing tests. Both run in CI.
 
 ## Compare hot paths across revisions
 
-Run from the repository root with Git, tar and the development environment.
+Run from the core project directory with Git, tar and the development environment.
 Use committed revisions. The command ignores working tree changes.
 
 ```sh

@@ -5,7 +5,7 @@ multiplicative extended Kalman filter. Requires Python 3.12+. Install both
 local distributions from the repository root in a virtual environment.
 
 ```sh
-python -m pip install . ./packages/quatops-estimation
+python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
 ```python

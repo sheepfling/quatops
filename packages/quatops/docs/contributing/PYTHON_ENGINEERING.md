@@ -10,8 +10,8 @@ deviate. A **may** is optional.
 
 The estimator under `packages/quatops-estimation` and the checkout-only
 `qualification` suite use Python 3.12+ and native type statements. Keep their
-dependencies out of the root distribution. Use independent estimator versions
-and prefix its Git tags with `quatops-estimation-v`. Root version discovery
+dependencies out of the core distribution. Use independent estimator versions
+and prefix its Git tags with `quatops-estimation-v`. Core version discovery
 accepts numeric and `v`-prefixed release tags.
 
 **Python 3.9 is intentional for the QuatOps core alpha and shared CLI.** Preserve it during cleanup,
@@ -167,6 +167,10 @@ Do not export helpers to satisfy a checker's visibility heuristic.
   real dtype and finite conversion in the shared helpers. The 1.20 minimum
   predates `numpy.typing.NDArray`. Revisit dtype parameters when changing
   that floor, checking NumPy 1.x and 2.x consumers first.
+  In `tests/typing_tests/numpy_consumer.py` only, Pyright permits missing
+  type arguments and partially unknown members because NumPy 1.x assigns
+  unknown parameters to bare `ndarray`. Keep the exact `assert_type`
+  checks and revisit both diagnostics when the NumPy minimum changes.
 - `EulerResult` serves scalar tuples and arbitrarily shaped array batches.
   Its fields stay dynamic so importing the scalar API never loads NumPy.
   Check actual scalar and batch shapes, dtypes and lock flags in tests.

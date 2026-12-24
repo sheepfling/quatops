@@ -11,6 +11,9 @@ permissions:
 
 jobs:
   test:
+    defaults:
+      run:
+        working-directory: packages/quatops
     # Ubuntu 26.04 does not provide the CPython 3.9 build used by this matrix.
     runs-on: ubuntu-24.04
     strategy:
@@ -39,6 +42,9 @@ jobs:
         run: python -m scripts.ci --current lint
 
   typecheck:
+    defaults:
+      run:
+        working-directory: packages/quatops
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

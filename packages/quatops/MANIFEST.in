@@ -4,8 +4,6 @@ graft src
 graft tests
 prune docs
 prune experiments
-prune packages
-prune qualification
 # These tests depend on checkout-only experiments.
 exclude tests/test_numba_report.py tests/test_one_off_benchmark_report.py
 global-exclude *.py[cod] *.nbc *.nbi

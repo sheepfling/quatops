@@ -1,8 +1,11 @@
 """Check public array annotations across NumPy versions.
 
-NumPy 1.x distinguishes the declared ndarray from NDArray[Any] in Pyright.
+NumPy 1.x leaves both parameters of bare ndarray unknown. The public
+contract supports NumPy 1.20, before NDArray, and tests exactly that bare
+return type. Keep assert_type checks active for every operation below.
 """
 
+# pyright: reportMissingTypeArgument=false, reportUnknownMemberType=false
 
 from typing import Union
 
