@@ -7,3 +7,6 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
 
 - Added optional `max_nis` rejection for vector and attitude measurements.
   Rejected observations return the prior state by identity.
+- Added `quatops_estimation.eskf` with 15 error coordinates, known world
+  gravity, position, velocity and attitude aiding, and Solà and Van Loan
+  covariance propagation.

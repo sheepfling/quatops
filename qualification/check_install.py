@@ -17,6 +17,8 @@ if __name__ == "__main__":
         assert find_spec("numpy") is None
     else:
         assert find_spec("numpy") is not None
-        assert find_spec("quatops_estimation") is not None
+        from quatops_estimation import eskf
+
+        assert eskf.predict.__module__ == "quatops_estimation.eskf"
     for module in ("scipy", "numba", "imu_error_model"):
         assert find_spec(module) is None

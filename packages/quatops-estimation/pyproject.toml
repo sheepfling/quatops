@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quatops-estimation"
 version = "0.1.0a0"
-description = "Hamilton attitude and gyro bias estimation with a local-error multiplicative EKF"
+description = "Hamilton attitude MEKF and fixed-gravity inertial navigation ESKF"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

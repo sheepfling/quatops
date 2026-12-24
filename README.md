@@ -1,12 +1,12 @@
 # QuatOps
 
 Tested Hamilton and JPL quaternion operations for Python tuples and NumPy
-batches, with a separate multiplicative Kalman filter for attitude estimation.
+batches, with separate attitude and inertial navigation filters.
 
 | Project | Python | Start here |
 |---|---|---|
 | [quatops](packages/quatops/README.md) | 3.9+ | [Choose an operation](packages/quatops/docs/operations.md) for rotations, composition, interpolation and Jacobians |
-| [quatops-estimation](packages/quatops-estimation/README.md) | 3.12+ | [Estimate attitude and gyro bias](packages/quatops-estimation/README.md) using Hamilton wxyz |
+| [quatops-estimation](packages/quatops-estimation/README.md) | 3.12+ | Attitude MEKF and [15-state inertial ESKF](packages/quatops-estimation/README.md#inertial-navigation) using Hamilton wxyz |
 | [Qualification](qualification/README.md) | 3.12+ | Compare covariance propagation and test consistency with synthetic IMU data |
 
 ## Quick start

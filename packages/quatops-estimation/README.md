@@ -1,12 +1,15 @@
 # QuatOps Estimation
 
-Estimate body-to-world Hamilton **wxyz** attitude and body gyro bias with a
-multiplicative extended Kalman filter. Requires Python 3.12+. Install both
+Use `mekf` for attitude and gyro bias, or [`eskf`](#inertial-navigation)
+for position, velocity, attitude and both IMU biases. Both use body-to-world
+Hamilton **wxyz** and local angle errors. Requires Python 3.12+. Install both
 local distributions from the repository root in a virtual environment.
 
 ```sh
 python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
+
+## Attitude and gyro bias
 
 ```python
 import numpy as np
@@ -38,7 +41,7 @@ For the equations, simulation setup and consistency checks see
 
 ## Reject a suspect measurement
 
-Both observation functions accept an optional `max_nis`. Compare the returned
+All observation functions accept an optional `max_nis`. Compare the returned
 state by identity to tell whether the filter rejected the sample.
 
 ```python
@@ -60,3 +63,51 @@ false rejection rate. With independent Gaussian component noise and an
 accurate local linearization, the nominal reference is chi-square with three
 degrees of freedom. Vector observations retain magnitude, so a radial error
 also contributes. Unit-normalized sensor data may need a different noise model.
+
+## Inertial navigation
+
+Use the 15-error-state filter with a known constant gravity vector in a
+local Cartesian world frame. A level, stationary IMU in a z-up world reads
+positive z specific force. The following example starts at rest.
+
+```python
+import numpy as np
+from quatops_estimation import eskf
+
+# Initial per-axis uncertainty in m, m/s, rad, m/s² and rad/s.
+sigma = np.repeat([1.0, 0.2, 0.05, 0.1, 0.01], 3)
+nav = eskf.State(
+    position=(0.0, 0.0, 0.0),
+    velocity=(0.0, 0.0, 0.0),
+    attitude=(1.0, 0.0, 0.0, 0.0),
+    accel_bias=(0.0, 0.0, 0.0),
+    gyro_bias=(0.0, 0.0, 0.0),
+    covariance=np.diag(sigma**2),
+)
+nav = eskf.predict(
+    nav, dt=0.01, gravity=(0.0, 0.0, -9.81),
+    accel=(0.0, 0.0, 9.81), gyro=(0.0, 0.0, 0.0),
+    accel_std=0.15, gyro_std=0.01,
+    accel_walk_std=0.001, gyro_walk_std=0.0002,
+)
+nav = eskf.observe_velocity(nav, (0.0, 0.0, 0.0), std=0.05)
+nav = eskf.observe_position(nav, (0.1, 0.0, 0.0), std=0.2)
+```
+
+Supply **body specific force including the support force**, before subtracting
+bias or compensating gravity. Supply body angular rate in rad/s. Each noise
+standard deviation is per sample. For white noise density in units per √Hz,
+use the simulator convention of density divided by √dt. Bias walk strengths
+are in bias units per √s. All observations use positive isotropic per-axis
+standard deviations. Choose these numbers from the sensor model.
+
+Position and velocity observations refer to the IMU origin in world axes.
+Use `eskf.observe_attitude` for independent orientation measurements.
+Apply observations at their timestamp, splitting prediction intervals as
+needed. Sequential updates assume independent measurement errors. Do not
+reuse the propagation sample as independent aiding.
+
+The default `sola` covariance step needs NumPy. Use `method="van_loan"`
+with the `van-loan` extra for frozen continuous dynamics. Both use the same
+start-of-interval nominal integration. Gravity estimation, Earth rotation,
+lever arms and delayed measurements are outside this model.

@@ -1,9 +1,12 @@
-# Attitude and gyro bias with a multiplicative EKF
+# Attitude and inertial filter qualification
+
+For the 15-state navigation filter, jump to [inertial navigation](#inertial-navigation).
+The first study covers the six-state attitude and gyro bias MEKF.
 
 Run from the repository root with Python 3.12+. The wheel check builds both
 distributions from source archives in a fresh environment. It runs the
 stationary example before installing SciPy or Numba, then exercises all
-four predictors against independent references.
+four attitude predictors and both inertial predictors against independent references.
 
 ```sh
 python3.12 -m scripts.ci --package quatops-estimation
@@ -438,3 +441,72 @@ The repeat put both NEES means inside 5.340–6.698. Both field NIS means
 fell slightly below 2.539–3.499. These paired cases share the same field
 noise stream. Keep the individual intervals visible when evaluating a new
 sensor model or changing the aiding schedule.
+
+## Inertial navigation
+
+The [ESKF](../packages/quatops-estimation/src/quatops_estimation/eskf.py)
+specializes [Solà (2017), §§5.4 and 6](https://arxiv.org/pdf/1711.02508v1#page=57)
+to a known gravity vector. Dropping the three gravity errors leaves 15
+coordinates. The quaternion remains a unit Hamilton wxyz nominal state.
+
+| Error coordinates | Frame | Propagation |
+| --- | --- | --- |
+| 0–2 position | World | Velocity error drives position error. |
+| 3–5 velocity | World | Local attitude error rotates corrected specific force. Body accelerometer bias error enters with negative sign through the body-to-world rotation. |
+| 6–8 angle | Local body | The inverse incremental rotation transports the local error. Gyro bias error enters with negative sign. |
+| 9–11 accelerometer bias, 12–14 gyro bias | Body | Independent isotropic random walks. |
+
+Both methods advance the nominal state with (260), including half the
+acceleration times the squared interval in position. The default covariance
+uses (261)–(269), which omit second-order position couplings. Sensor noise
+impulses have variance `sample_std² dt²` and bias increments have variance
+`walk_std² dt`. Van Loan freezes the continuous dynamics and integrates
+process noise and its cross-covariances. Its sensor intensity is
+`sample_std² dt`. It introduces position correlations within the step.
+Neither method integrates the nonlinear nominal rotation throughout a step.
+
+Observations select the corresponding three error coordinates. Attitude
+residuals use local boxminus. After Joseph correction, inject all five
+blocks and transport the angle rows and columns with the SO(3) right
+Jacobian, whose first-order approximation is (294). The [independent
+tests](../packages/quatops-estimation/tests/test_eskf.py) compare dense
+covariances with an ODE solver, check the reset by numerical differentiation,
+and compare the angle and gyro-bias marginal with the attitude-only MEKF.
+
+### Reproduce the accelerating turn
+
+Run from the repository root. Each trial lasts four seconds. Separate random
+streams control initial errors, IMU errors and external aiding.
+
+```sh
+python3.12 -m scripts.ci qualification
+.venv-qualification/bin/python -m qualification.eskf_qualification --method sola --seed 2028 --trials 1000
+.venv-qualification/bin/python -m qualification.eskf_qualification --method van_loan --seed 2028 --trials 1000
+```
+
+The [study](eskf_qualification.py) starts at rest and integrates constant
+world acceleration and body rate. At 25 Hz, supply the IMU simulator with
+world velocity minus gravity times elapsed time. It differences velocity in
+the starting body axes. Prediction adds world gravity once. A separate
+[noise-free check](tests/test_eskf_qualification.py) uses unequal sample
+intervals and changing rotation axes.
+
+Independent position (1 Hz, 0.2 m per axis) and velocity (5 Hz, 0.05 m/s)
+observations refer to the IMU origin. At coincident times fuse position first.
+Each trial contributes the last pre-fit NIS of each sensor and one terminal
+NEES after both updates. Bias truth includes turn-on offset and accumulated
+walk. The reported RMSEs use three-dimensional error norms.
+
+| Method | NEES | Position NIS | Velocity NIS | Position RMSE |
+| --- | ---: | ---: | ---: | ---: |
+| Solà | 15.143 | 2.989 | 3.133 | 0.1624 m |
+| Van Loan | 15.195 | 2.988 | 3.133 | 0.1624 m |
+
+For 1,000 trials the individual 95% reference intervals are 14.662–15.341
+for NEES and 2.850–3.154 for NIS. An initial 100-trial run with seed 2027
+gave low NEES for both methods (13.624 and 13.729 against 13.946–16.092).
+The paired methods share sensor samples. The larger run uses a different
+seed. Routine CI runs a 50-trial regression per method with seed 2027.
+These results concern a short synthetic maneuver with synchronized aiding.
+They do not establish long-duration drift, full observability or hardware
+performance.

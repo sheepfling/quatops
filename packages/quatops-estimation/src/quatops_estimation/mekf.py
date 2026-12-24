@@ -17,6 +17,8 @@ from numpy.typing import ArrayLike
 
 from quatops.python import hamilton
 
+from ._filter import components, correct, covariance, van_loan, vector
+
 __all__ = ["Propagation", "State", "observe_attitude", "observe_vector", "predict"]
 
 
@@ -24,17 +26,6 @@ type Propagation = Literal["sola", "van_loan", "closed_form", "numba"]
 
 _I3 = np.eye(3)
 _I3.flags.writeable = False
-
-
-def _vector(value: ArrayLike) -> np.ndarray:
-    array = np.asarray(value)
-    if (
-        array.shape != (3,)
-        or array.dtype.kind not in "iuf"
-        or not np.isfinite(array).all()
-    ):
-        raise ValueError("expected three finite real components")
-    return array.astype(float, copy=False)
 
 
 @dataclass(frozen=True, eq=False)
@@ -52,20 +43,10 @@ class State:
 
     def __post_init__(self) -> None:
         """Normalize attitude and validate the covariance snapshot."""
-        x, y, z = _vector(self.bias)
-        p = np.asarray(self.covariance)
-        if p.shape != (6, 6) or p.dtype.kind not in "iuf" or not np.isfinite(p).all():
-            raise ValueError("expected a finite real 6x6 covariance")
-        p = p.astype(float, copy=False)
-        tolerance = 64 * np.finfo(float).eps * np.max(np.abs(p))
-        if np.max(np.abs(p - p.T)) > tolerance:
-            raise ValueError("covariance must be symmetric")
-        p = 0.5 * p + 0.5 * p.T
-        if np.linalg.eigvalsh(p)[0] < -tolerance:
-            raise ValueError("covariance must be positive semidefinite")
-        p.flags.writeable = False
+        bias = components(vector(self.bias))
+        p = covariance(self.covariance, 6)
         object.__setattr__(self, "attitude", hamilton.normalize(self.attitude))
-        object.__setattr__(self, "bias", (float(x), float(y), float(z)))
+        object.__setattr__(self, "bias", bias)
         object.__setattr__(self, "covariance", p)
 
 
@@ -91,7 +72,7 @@ def predict(
         raise ValueError("dt must be finite and positive")
     if not all(isfinite(s) and s >= 0 for s in (gyro_std, bias_walk_std)):
         raise ValueError("noise strengths must be finite and nonnegative")
-    rate = _vector(gyro) - state.bias
+    rate = vector(gyro) - state.bias
     rotation = rate * dt
     step = hamilton.from_rotvec(rotation)
     if method in ("sola", "closed_form", "numba"):
@@ -215,17 +196,13 @@ def _van_loan(
     bias_walk_std: float,
 ) -> np.ndarray:
     """Integrate local angle and bias covariance at a constant corrected rate."""
-    from scipy.linalg import expm  # noqa: PLC0415 - optional van-loan extra
-
     f = np.zeros((6, 6))
     f[:3, :3] = -np.asarray(hamilton.skew_matrix(rate))
     f[:3, 3:] = -_I3
     # Convert per-sample rate variance to continuous intensity. Bias walk
     # is already specified per sqrt(second). The noise sources are independent.
     q = np.diag([gyro_std**2 * dt] * 3 + [bias_walk_std**2] * 3)
-    block = expm(dt * np.block([[f, q], [np.zeros_like(f), -f.T]]))
-    phi = block[:6, :6]
-    return phi @ prior @ phi.T + block[:6, 6:] @ phi.T
+    return van_loan(prior, f, q, dt)
 
 
 def _correct(
@@ -235,31 +212,16 @@ def _correct(
     std: float,
     max_nis: float | None,
 ) -> State:
-    if not isfinite(std) or std <= 0:
-        raise ValueError("observation standard deviation must be finite and positive")
-    p = state.covariance
-    noise = std**2 * np.eye(3)
-    cross = p @ jacobian.T
-    innovation = jacobian @ cross + noise
-    if max_nis is not None:
-        if not isfinite(max_nis) or max_nis < 0:
-            raise ValueError("max_nis must be finite and nonnegative")
-        whitened = np.linalg.solve(np.linalg.cholesky(innovation), residual)
-        nis = float(whitened @ whitened)
-        if not isfinite(nis) or nis > max_nis:
-            return state
-    gain = np.linalg.solve(innovation, cross.T).T
-    delta = gain @ residual
-    # Joseph form (Solà §6.1), then transport all blocks to the new tangent.
-    a = np.eye(6) - gain @ jacobian
-    posterior = a @ p @ a.T + gain @ noise @ gain.T
-    reset = np.eye(6)
-    reset[:3, :3] = hamilton.so3_right_jacobian(delta[:3])
-    x, y, z = state.bias + delta[3:]
+    result = correct(
+        state.covariance, residual, jacobian, std, max_nis, angle=slice(0, 3)
+    )
+    if result is None:
+        return state
+    delta = result.delta
     return State(
         attitude=hamilton.boxplus(state.attitude, delta[:3], frame="body"),
-        bias=(float(x), float(y), float(z)),
-        covariance=reset @ posterior @ reset.T,
+        bias=components(state.bias + delta[3:]),
+        covariance=result.covariance,
     )
 
 
@@ -281,14 +243,14 @@ def observe_vector(
     normalized innovation squared. Above it, return the original state
     unchanged. Equality is accepted. The default disables rejection.
     """
-    reference = _vector(world)
+    reference = vector(world)
     if not reference.any():
         raise ValueError("world reference must be nonzero")
     expected = hamilton.rotate(hamilton.conjugate(state.attitude), reference)
     # Exp(-δθ) v ≈ v + [v]× δθ for a body-frame observation.
     h = np.zeros((3, 6))
     h[:, :3] = hamilton.skew_matrix(expected)
-    return _correct(state, _vector(body) - expected, h, std, max_nis)
+    return _correct(state, vector(body) - expected, h, std, max_nis)
 
 
 def observe_attitude(
