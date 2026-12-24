@@ -11,6 +11,7 @@ from math import ceil, cos, hypot, pi, sin, sqrt
 
 import numpy as np
 from numpy.random import default_rng
+from numpy.typing import ArrayLike
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
@@ -24,7 +25,7 @@ from quatops_estimation.forces import BodyThrust, CentralGravity, TranslationalD
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.process_noise import WhiteNoise
 
-__all__ = ["BurnEstimate", "Phase", "Score", "run"]
+__all__ = ["BurnEstimate", "Conditions", "Phase", "Score", "run"]
 
 _R = 6378137.0
 _MU = 3.986004418e14
@@ -124,7 +125,18 @@ def _command(t: float, dt: float) -> BodyThrust:
     )
 
 
-def _return_step(point: _Point, dt: float, phase: Phase, t: float) -> _Point:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Conditions:
+    """Truth-only return density multiplier, braking force and initial mass."""
+
+    density_scale: float = 1.0
+    thrust_n: float = 5000.0
+    mass_kg: float = 1500.0
+
+
+def _return_step(
+    point: _Point, dt: float, phase: Phase, t: float, conditions: Conditions
+) -> _Point:
     # Independent inertial integration. The body stops turning after orbit.
     def rhs(elapsed: float, y: np.ndarray) -> np.ndarray:
         p, v = y[:3], y[3:]
@@ -133,13 +145,19 @@ def _return_step(point: _Point, dt: float, phase: Phase, t: float) -> _Point:
         if phase == Phase.RETRO:
             a += (
                 np.array([sin(point.angle), -cos(point.angle), 0.0])
-                * 5000.0
-                / (1500.0 - t - elapsed)
+                * conditions.thrust_n
+                / (conditions.mass_kg - t - elapsed)
             )
         else:
             relative = v - _SPIN * np.array([-p[1], p[0], 0.0])
             drag = 0.055 if phase == Phase.CHUTE else 0.002
-            a -= drag * _CAPSULE.density(r - _R) * np.linalg.norm(relative) * relative
+            a -= (
+                conditions.density_scale
+                * drag
+                * _CAPSULE.density(r - _R)
+                * np.linalg.norm(relative)
+                * relative
+            )
         return np.concatenate([v, a])
 
     solution = solve_ivp(
@@ -157,7 +175,7 @@ def _return_step(point: _Point, dt: float, phase: Phase, t: float) -> _Point:
     )
 
 
-def _history() -> Iterator[_Epoch]:
+def _history(conditions: Conditions = Conditions()) -> Iterator[_Epoch]:
     dt = 2.0
     for i in range(int(_BOOST / dt)):
         t = i * dt
@@ -181,7 +199,7 @@ def _history() -> Iterator[_Epoch]:
             fix=not (80 <= k < 100 or 175 <= k < 188),
         )
     for i in range(36):
-        point = _return_step(point, 1.0, Phase.RETRO, i)
+        point = _return_step(point, 1.0, Phase.RETRO, i, conditions)
         yield _Epoch(
             phase=Phase.RETRO,
             truth=point,
@@ -202,17 +220,17 @@ def _history() -> Iterator[_Epoch]:
             dt = 2.0
         else:
             dt = 0.5
-        end = _return_step(point, dt, phase, 0.0)
+        end = _return_step(point, dt, phase, 0.0, conditions)
         landed = hypot(*end.position) <= _R
         if landed:
             dt = brentq(
                 lambda h, point=point, phase=phase: (
-                    hypot(*_return_step(point, h, phase, 0.0).position) - _R
+                    hypot(*_return_step(point, h, phase, 0.0, conditions).position) - _R
                 ),
                 0.0,
                 dt,
             )
-            end = _return_step(point, dt, phase, 0.0)
+            end = _return_step(point, dt, phase, 0.0, conditions)
         yield _Epoch(
             phase=phase,
             truth=end,
@@ -251,7 +269,7 @@ class Score:
     burn: BurnEstimate | None
 
 
-def _initial() -> Bank:
+def _initial(*, accel_std: float = 0.0, gyro_std: float = 0.0) -> Bank:
     start = _ascent(0.0)
     nav = eskf.State(
         position=tuple(start.position),
@@ -259,7 +277,13 @@ def _initial() -> Bank:
         attitude=(1.0, 0.0, 0.0, 0.0),
         accel_bias=(0.0, 0.0, 0.0),
         gyro_bias=(0.0, 0.0, 0.0),
-        covariance=np.diag([1.0] * 3 + [0.01] * 3 + [1e-12] * 3 + [0.0] * 6),
+        covariance=np.diag(
+            [1.0] * 3
+            + [0.01] * 3
+            + [1e-12] * 3
+            + [accel_std**2] * 3
+            + [gyro_std**2] * 3
+        ),
     )
     coast = TranslationalDynamics(forces=[_GRAVITY])
     retro = TranslationalDynamics(forces=[_GRAVITY, _RETRO])
@@ -290,14 +314,7 @@ def _initial() -> Bank:
     return Bank(modes=tuple(modes))
 
 
-def _predict(
-    bank: Bank,
-    *,
-    available: tuple[Phase, ...] | None,
-    dt: float,
-    rate: float,
-    boost: BodyThrust | None,
-) -> Bank:
+def _eligible(bank: Bank, available: tuple[Phase, ...] | None) -> tuple[Phase, ...]:
     if available is None:
         altitude = hypot(*bank.estimate().position) - _R
         available = (
@@ -305,6 +322,20 @@ def _predict(
             if altitude > 5000
             else (Phase.ENTRY, Phase.CHUTE)
         )
+    return available
+
+
+def _predict(
+    bank: Bank,
+    *,
+    available: tuple[Phase, ...],
+    dt: float,
+    gyro: ArrayLike,
+    gyro_std: float = 0.0,
+    gyro_walk_std: float = 0.0,
+    accel_walk_std: float = 0.0,
+    boost: BodyThrust | None,
+) -> Bank:
     modes = []
     transition = np.zeros((len(Phase), len(Phase)))
     for i, mode in enumerate(bank.modes):
@@ -331,10 +362,10 @@ def _predict(
     return Bank(modes=tuple(modes)).predict(
         transition=transition,
         dt=dt,
-        gyro=(0.0, 0.0, rate),
-        gyro_std=0.0,
-        gyro_walk_std=0.0,
-        accel_walk_std=0.0,
+        gyro=gyro,
+        gyro_std=gyro_std,
+        gyro_walk_std=gyro_walk_std,
+        accel_walk_std=accel_walk_std,
     )
 
 
@@ -351,9 +382,9 @@ def run(*, seed: int = 41) -> list[Score]:
             seconds += epoch.dt
             bank = _predict(
                 bank,
-                available=epoch.available,
+                available=_eligible(bank, epoch.available),
                 dt=epoch.dt,
-                rate=epoch.rate,
+                gyro=(0.0, 0.0, epoch.rate),
                 boost=epoch.boost,
             )
             truth = epoch.truth

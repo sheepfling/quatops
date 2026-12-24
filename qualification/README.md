@@ -772,6 +772,61 @@ Only the ratio is directly measured through acceleration. The reported
 marginal standard deviations are conditional on the chosen prior and
 model. One replay cannot establish statistical calibration.
 
+### Paired IMU and return sensitivity study
+
+Run the [ensemble](friendship_ensemble.py) from the same checkout.
+The second command reproduces just pair 1 (zero-based).
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_ensemble --seed 41 --trials 4
+.venv-qualification/bin/python -m qualification.friendship_ensemble --seed 41 --first-trial 1 --trials 1
+```
+
+Both arms run the full flight with independent random streams for the IMU,
+fixes, density, retro thrust and mass. Each pair shares sensor draws by
+sample index. Different return trajectories can change sample times and
+counts. The varied arm independently draws uniform truth offsets once per
+flight, scaling post-burn density by ±5%, changing retro thrust by ±50 N
+and initial mass by ±10 kg. The prescribed ascent and filter stay fixed.
+The paired comparison measures combined sensitivity. It cannot isolate
+the effect of any one parameter.
+
+The synthetic IMU samples once per propagation interval, including outages.
+Per-axis gyro and accelerometer turn-on standard deviations are 1e-5 rad/s
+and 0.02 m/s². Random-walk increments use 1e-8 and 5e-5 in the respective
+rate units times √dt, white errors use 2e-5 and 0.01 divided by √dt
+(dt in seconds). These are illustrative settings. Gyros drive attitude
+throughout. The force-driven translation models use accelerometer readings
+as independent observations only during coast, braking and the five-second
+cutoff window. Ideal specific force is zero on circular coast. Elsewhere
+we subtract trapezoidal gravity from the truth velocity increment.
+The burn hypothesis averages thrust over the changing mass. The coast
+hypothesis predicts zero specific force before bias.
+
+Read `delays_s` as time to first posterior probability ≥0.9 from the start
+of each window. Ignition and cutoff target retro and coast respectively.
+Drag timing starts after the cutoff window and ends when coast becomes
+ineligible. Deployment timing starts at true canopy opening. A miss is
+`null`. The report also flags premature canopy selection. Scheduled orbital
+coast earns no detection credit. These delays depend on availability and
+sampling cadence.
+
+Each phase contributes its last fix per independent flight. Joint position
+and velocity NIS uses the fused prior after any IMU correction, before either
+fix component, including cross-covariance. Posterior NEES uses the joint
+six-dimensional translation block and separately the three-dimensional
+local attitude error. The 95% chi-square bands are Gaussian references for
+trial means. IMM mixtures, shared draws across arms and correlated phases
+limit interpretation. Do not pool arms or phases as independent trials.
+
+With seed 41 and four pairs, all eight flights selected braking and cutoff
+in 1 s and canopy in 0.5 s, with no early canopy selections. Drag took
+770–810 s. Mean translation NEES at entry end and landing rose from
+5.12 and 6.87 to 76.57 and 294.97 (expected 6). Attitude NEES fell below
+the reference band at ascent end, entry end and landing in both arms.
+This small run exposes overconfidence in translation under model mismatch.
+Successful switching alone does not qualify the covariance.
+
 ## Orbital coast
 
 After [quick setup](#everyday-development), replay three synthetic laps.
