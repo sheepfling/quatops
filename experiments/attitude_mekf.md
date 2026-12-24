@@ -84,3 +84,79 @@ This checkout-only study assumes small errors and synchronized, independent
 observations. It has no outlier rejection, sensor calibration, or real IMU
 qualification. It omits position, velocity, accelerometer bias and gravity
 estimation. These checks are separate from the published operation catalog.
+
+## Monte Carlo consistency with synthetic IMU increments
+
+The [consistency study](imu_consistency.py) uses
+[imu-error-model 0.1.3](https://pypi.org/project/imu-error-model/0.1.3/).
+Use a separate Python 3.11+ environment for this optional dependency. The
+main package and ordinary CI still support Python 3.9. From a checkout run
+
+```sh
+python3.12 -m venv .venv-imu
+.venv-imu/bin/python -m pip install -e . -r experiments/imu_requirements.txt
+.venv-imu/bin/python -m pytest -q tests/test_attitude_mekf.py experiments/test_imu_consistency.py
+.venv-imu/bin/python -m experiments.imu_consistency --seed 47 --trials 100 --steps 100
+```
+
+The command prints JSON. Redirect it to a local file to compare runs.
+Record Python, NumPy, SciPy and simulator versions alongside the seed.
+Use different seeds for independent replications. Increasing the trial
+count at the same seed reuses the original trials.
+
+### Sensor and frame contract
+
+- The body rotates at a fixed position for 100 intervals of 20 ms by
+  default. SciPy supplies truth independently of the filter. The first IMU
+  call establishes time zero. Both channels refer to the **start** body
+  axes. Correct with the accelerometer first, then predict with the gyro.
+- World +z points up. With no translation, integrating specific force
+  gives the simulator input `velocity_without_gravity = (0, 0, 9.81 t)`.
+  Actual world velocity remains zero. Do not use this model during
+  translational acceleration without accounting for that acceleration.
+- An independent simulated field observation every fifth interval provides
+  heading information. The simulator supplies gyro and accelerometer errors.
+  Initial attitude and field noise use separate random streams.
+- Gyro and accelerometer white noise densities are 0.001 rad/s/√Hz and
+  0.015 m/s²/√Hz. Divide by √dt for per-sample standard deviations.
+  Use the simulator's `angular_rate` and `acceleration` properties directly.
+- Initial attitude uncertainty is 0.02 rad per axis. Gyro turn-on bias
+  has standard deviation 0.01 rad/s. With no correlation time the bias
+  walk strength is 0.0002 (rad/s)/√s. The simulator advances the bias
+  before returning the sample. Its final checkpoint supplies turn-on
+  plus walking bias solely for scoring. The filter never sees bias truth.
+
+### Reading the scores
+
+Use one score of each kind per independent trial. Pooling adjacent timestamps
+as independent trials would give unjustifiably narrow intervals.
+
+| JSON field | Meaning | Expected mean |
+| --- | --- | --- |
+| `nees` | Final state error weighted by inverse estimated covariance. Stack the body rotation vector of `R_estimateᵀ R_truth` with true minus estimated gyro bias. | 6 |
+| `accel_nis` | Final three-component accelerometer residual weighted by inverse innovation covariance, before the observation update. | 3 |
+
+For N trials and dimension d, compare the mean with the 2.5% and 97.5%
+quantiles of χ²(Nd) divided by N. See the
+[innovation consistency derivation](https://kalman-filter.com/normalized-innovation-squared/).
+These are approximate reference bounds for a nonlinear filter. High values
+can indicate underestimated uncertainty or model mismatch. Low values can
+indicate excessive uncertainty. Report excursions and replicate them with
+fresh seeds. A single interval is unsuitable as a CI gate. The two RMSE
+fields use the norm of the three-component error, in rad and rad/s.
+
+### Covariance reference
+
+The separate `covariance_comparison` holds body rate fixed at
+(0.35, 0.2, −0.4) rad/s and propagates the same prior for one second
+without observations. It compares the MEKF predictor at 10, 50, 100 and
+200 Hz to a [Van Loan block exponential](https://filterpy.readthedocs.io/en/stable/common/common.html#filterpy.common.van_loan_discretization).
+For the continuous local linear dynamics use angular blocks `−[ω]×`
+and `−I`, with zero bias dynamics and diagonal driving noise intensities.
+The exponential integrates bias noise into the angle and cross-covariance
+blocks. The default predictor uses Solà's short-step approximation instead.
+
+`relative_error` is the Frobenius norm of the covariance difference divided
+by the reference norm, using radians and seconds throughout. Use this to
+check time-step convergence for the frozen model. This calculation alone
+cannot establish consistency under motion or real sensor errors.

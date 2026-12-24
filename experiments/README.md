@@ -18,6 +18,9 @@ Install optional experiment dependencies when needed:
 .venv/bin/python -m pip install -e '.[experiments]'
 ```
 
+For the [attitude and gyro-bias Monte Carlo study](attitude_mekf.md#monte-carlo-consistency-with-synthetic-imu-increments),
+use its separate Python 3.11+ setup and opt-in tests.
+
 ## Script commands
 
 | Command | Purpose | Requirements |
