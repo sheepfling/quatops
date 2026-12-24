@@ -12,3 +12,5 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
   covariance propagation.
 - Added an optional independent world acceleration prior with known jerk,
   uncertainty weighting and NIS fallback to IMU-only prediction.
+- Added callable translation process noise, built-in CWCV, CWCA and CWCJ
+  spectral densities, and explicit residual acceleration augmentation for jerk.

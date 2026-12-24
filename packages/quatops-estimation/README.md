@@ -158,3 +158,69 @@ intervals. Commands with persistent tracking error, drag computed from the
 filter's velocity and thrust rotated with its attitude violate that assumption.
 They need their own dynamics and covariance treatment. Reusing a correlated
 estimate as fresh information can make the filter overconfident.
+
+### Choose a translation process-noise model
+
+Use `process_noise=` for **uncertainty in unmodeled world-frame motion**.
+Use `prior=` for independent information about mean acceleration.
+The `method=` argument selects the inertial covariance integrator. All three
+choices are independent. Omitting `process_noise` adds no extra noise.
+
+The last letter names the continuous white **driving noise** in this API.
+Each block below has three world axes. Supply a scalar spectral density
+for isotropic noise or a symmetric positive semidefinite 3×3 spectral
+density matrix for coupled axes.
+
+| Driver | White input | Density units | Discrete Q order | Error size |
+| --- | --- | --- | --- | --- |
+| `CWCV` | Velocity | m²/s | position | 15 |
+| `CWCA` | Acceleration | m²/s³ | position, velocity | 15 |
+| `CWCJ` | Jerk | m²/s⁵ | position, velocity, residual acceleration | 18 |
+
+Starting with the `nav` state above, choose a driver and reuse it across
+steps. The numerical values here illustrate units and are not tuning advice.
+
+```python
+from quatops_estimation.process_noise import WhiteNoise
+
+model = WhiteNoise(driver="CWCA", spectral_density=0.04)
+Q = model(0.01)  # 6×6 discrete covariance for a 10 ms interval
+nav = eskf.predict(
+    nav, dt=0.01, gravity=(0.0, 0.0, -9.81),
+    accel=(0.0, 0.0, 9.81), gyro=(0.0, 0.0, 0.0),
+    accel_std=0.15, gyro_std=0.01,
+    accel_walk_std=0.001, gyro_walk_std=0.0002,
+    process_noise=model,
+)
+```
+
+For CWCJ, initialize the additional state once before prediction.
+
+```python
+nav = nav.with_residual_acceleration(std=0.2)
+model = WhiteNoise(driver="CWCJ", spectral_density=np.diag([0.01, 0.01, 0.03]))
+```
+
+Pass this `model` to subsequent predictions. The appended state is **residual
+world acceleration** beyond the IMU-derived value, distinct from body-frame
+accelerometer bias. Its initial mean defaults to zero. Its initial per-axis
+standard deviation is in m/s². For correlated initial errors construct
+`eskf.State` with `residual_acceleration` and the full 18×18 covariance.
+Measurements can correct this acceleration through the cross-covariances.
+Stopping jerk noise preserves the estimated acceleration and its uncertainty.
+
+For a custom model, pass any callable accepting elapsed seconds and returning
+a finite symmetric positive semidefinite 3×3, 6×6 or 9×9 NumPy array in the
+table's order. The filter adds that discrete covariance once per step.
+For example, independent white velocity disturbances limited to the horizontal
+plane can be expressed as follows.
+
+```python
+def horizontal_drift(dt: float) -> np.ndarray:
+    return np.diag([0.02, 0.02, 0.0]) * dt
+```
+
+The callable supplies Q only. It cannot replace the nominal dynamics or
+transition matrix. The extra disturbance must be independent of the modeled
+IMU noise and bias walks. In particular, leave it off if the accelerometer
+noise already accounts for the same uncertainty.

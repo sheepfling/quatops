@@ -4,9 +4,9 @@ Hamilton wxyz maps body to world. Position and velocity are in world axes,
 specific force, angular rate and both biases in body axes. All units are SI.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import hypot, isfinite
-from typing import Literal
+from typing import Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -14,6 +14,7 @@ from numpy.typing import ArrayLike
 from quatops.python import hamilton
 
 from ._filter import Correction, components, correct, covariance, van_loan, vector
+from .process_noise import ProcessNoise
 
 __all__ = [
     "AccelerationPrior",
@@ -33,6 +34,10 @@ _ANGLE = slice(6, 9)
 _ACCEL = slice(9, 12)
 _GYRO = slice(12, 15)
 _SIZE = 15
+_RESIDUAL = slice(15, 18)
+_TRANSLATION_AXES = np.array(
+    [*range(_VEL.stop), *range(_RESIDUAL.start, _RESIDUAL.stop)]
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -63,10 +68,11 @@ class AccelerationPrior:
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class State:
-    """Inertial estimate with a read-only 15×15 covariance snapshot.
+    """Inertial estimate with a read-only 15×15 or 18×18 covariance snapshot.
 
     Error order is position (m), velocity (m/s), local angle (rad),
-    accelerometer bias (m/s²), gyro bias (rad/s). Construction normalizes
+    accelerometer bias (m/s²), gyro bias (rad/s), then optional world residual
+    acceleration (m/s²). Construction normalizes
     the attitude and requires a finite symmetric positive semidefinite covariance.
     """
 
@@ -76,6 +82,7 @@ class State:
     accel_bias: hamilton.Vector
     gyro_bias: hamilton.Vector
     covariance: np.ndarray
+    residual_acceleration: hamilton.Vector | None = None
 
     def __post_init__(self) -> None:
         """Snapshot vectors and validate the nominal state and error covariance."""
@@ -84,7 +91,44 @@ class State:
         object.__setattr__(self, "attitude", hamilton.normalize(self.attitude))
         object.__setattr__(self, "accel_bias", components(vector(self.accel_bias)))
         object.__setattr__(self, "gyro_bias", components(vector(self.gyro_bias)))
-        object.__setattr__(self, "covariance", covariance(self.covariance, _SIZE))
+        size = _SIZE
+        if self.residual_acceleration is not None:
+            size = _RESIDUAL.stop
+            object.__setattr__(
+                self,
+                "residual_acceleration",
+                components(vector(self.residual_acceleration)),
+            )
+        object.__setattr__(self, "covariance", covariance(self.covariance, size))
+
+    def with_residual_acceleration(
+        self, *, std: float, mean: hamilton.Vector = (0.0, 0.0, 0.0)
+    ) -> Self:
+        """Append independent world acceleration in m/s² for white jerk driving noise."""
+        if self.residual_acceleration is not None:
+            raise ValueError("residual acceleration is already present")
+        if not isfinite(std) or std < 0:
+            raise ValueError("residual acceleration std must be finite and nonnegative")
+        p = np.zeros((18, 18))
+        p[:_SIZE, :_SIZE] = self.covariance
+        p[_RESIDUAL, _RESIDUAL] = np.eye(3) * std**2
+        return replace(self, residual_acceleration=mean, covariance=p)
+
+
+def _add_process_noise(p: np.ndarray, model: ProcessNoise, dt: float) -> None:
+    q = np.asarray(model(dt))
+    if q.shape in ((3, 3), (6, 6)):
+        p[: len(q), : len(q)] += covariance(q, len(q))
+    elif q.shape == (9, 9):
+        if len(p) == _SIZE:
+            raise ValueError(
+                "9x9 process noise requires state.with_residual_acceleration(std=...)"
+            )
+        p[_TRANSLATION_AXES[:, None], _TRANSLATION_AXES] += covariance(q, 9)
+    else:
+        raise ValueError(
+            "process noise must be a 3x3, 6x6 or 9x9 translation covariance"
+        )
 
 
 def _linearize_acceleration(
@@ -95,7 +139,11 @@ def _linearize_acceleration(
     rotation = np.asarray(hamilton.to_rotation_matrix(state.attitude))
     jacobian[:, _ANGLE] = -rotation @ hamilton.skew_matrix(force)
     jacobian[:, _ACCEL] = -rotation
-    return rotation @ force + gravity
+    acceleration = rotation @ force + gravity
+    if state.residual_acceleration is not None:
+        jacobian[:, _RESIDUAL] = np.eye(3)
+        acceleration += state.residual_acceleration
+    return acceleration
 
 
 def predict(
@@ -111,6 +159,7 @@ def predict(
     gyro_walk_std: float,
     method: Propagation = "sola",
     prior: AccelerationPrior | None = None,
+    process_noise: ProcessNoise | None = None,
 ) -> State:
     """Advance one IMU interval using the starting attitude and velocity.
 
@@ -119,6 +168,11 @@ def predict(
     are per sample. Bias random walks are in bias units per square root
     second. All four sources are independent and isotropic. The optional
     SciPy van_loan method integrates the frozen continuous covariance model.
+
+    process_noise(dt) supplies additional independent discrete world-frame
+    covariance for position (3×3), position and velocity (6×6), or both
+    plus residual acceleration (9×9). A 9×9 model needs an augmented state.
+    Omission adds no noise and preserves any existing acceleration state.
 
     With an independent acceleration prior, accel must represent the interval
     mean in starting body axes. At least one acceleration uncertainty must
@@ -133,7 +187,8 @@ def predict(
         raise ValueError("noise strengths must be finite and nonnegative")
     measured = vector(accel)
     gravity_world = vector(gravity)
-    f = np.zeros((_SIZE, _SIZE))
+    size = len(state.covariance)
+    f = np.zeros((size, size))
     f[_POS, _VEL] = np.eye(3)
     acceleration = _linearize_acceleration(state, measured, gravity_world, f[_VEL])
     if prior is not None:
@@ -171,14 +226,18 @@ def predict(
                 gyro_std**2 * dt,
                 accel_walk_std**2,
                 gyro_walk_std**2,
+                0.0,
             ],
             3,
-        )
+        )[:size]
     )
     if method == "sola":
         # Equations 261–269 use first-order translation error and discrete
         # impulses. Only the nominal position has the half-acceleration term.
-        phi = np.eye(_SIZE) + dt * f
+        phi = np.eye(size) + dt * f
+        if state.residual_acceleration is not None:
+            # Retain the exact constant-acceleration chain across jerk steps.
+            phi[_POS, _RESIDUAL] = 0.5 * dt**2 * f[_VEL, _RESIDUAL]
         phi[_ANGLE, _ANGLE] = np.asarray(hamilton.to_rotation_matrix(step)).T
         p = phi @ state.covariance @ phi.T + dt * intensity
     elif method == "van_loan":
@@ -186,6 +245,8 @@ def predict(
         p = van_loan(state.covariance, f, intensity, dt)
     else:
         raise ValueError(f"unknown propagation method: {method!r}")
+    if process_noise is not None:
+        _add_process_noise(p, process_noise, dt)
     velocity = np.asarray(state.velocity)
     position = state.position + dt * (velocity + 0.5 * acceleration * dt)
     if prior is not None:
@@ -198,6 +259,7 @@ def predict(
         attitude=hamilton.multiply(state.attitude, step),
         accel_bias=state.accel_bias,
         gyro_bias=state.gyro_bias,
+        residual_acceleration=state.residual_acceleration,
         covariance=p,
     )
 
@@ -205,7 +267,7 @@ def predict(
 def _observe(
     state: State, residual: np.ndarray, block: slice, std: float, max_nis: float | None
 ) -> State:
-    h = np.zeros((3, _SIZE))
+    h = np.zeros((3, len(state.covariance)))
     h[:, block] = np.eye(3)
     update = correct(state.covariance, residual, h, std, max_nis, angle=_ANGLE)
     return state if update is None else _inject(state, update)
@@ -219,6 +281,11 @@ def _inject(state: State, update: Correction) -> State:
         attitude=hamilton.boxplus(state.attitude, delta[_ANGLE], frame="body"),
         accel_bias=components(state.accel_bias + delta[_ACCEL]),
         gyro_bias=components(state.gyro_bias + delta[_GYRO]),
+        residual_acceleration=(
+            components(state.residual_acceleration + delta[_RESIDUAL])
+            if state.residual_acceleration is not None
+            else None
+        ),
         covariance=update.covariance,
     )
 

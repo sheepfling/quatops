@@ -573,3 +573,42 @@ the conditioned velocity and bias against a joint Gaussian solution and
 check recovery with large position cross-covariances. At rest, translation
 aiding and known zero acceleration still leave heading and vertical gyro
 bias unobservable. An independent attitude update reduces both uncertainties.
+
+### Continuous translation process noise
+
+The [process noise API](../packages/quatops-estimation/README.md#choose-a-translation-process-noise-model)
+uses the final letter for the quantity driven by white noise. Its discrete
+covariance is additive to the inertial and bias process covariance. The
+default simulations above leave this option off.
+
+For elapsed time $h$ and a world-axis spectral density matrix $S$, the
+independent increment is $Q(h)=K(h)\otimes S$. In position-first order,
+
+$$
+K_{\mathrm{CWCV}}=[h],\qquad
+K_{\mathrm{CWCA}}=
+\begin{bmatrix}h^3/3 & h^2/2 \\ h^2/2 & h\end{bmatrix},
+$$
+
+$$
+K_{\mathrm{CWCJ}}=
+\begin{bmatrix}
+h^5/20 & h^4/8 & h^3/6 \\
+h^4/8 & h^3/3 & h^2/2 \\
+h^3/6 & h^2/2 & h
+\end{bmatrix}.
+$$
+
+These kernels integrate the outer product of the impulse response from
+zero to $h$. For jerk that response is $(t^2/2,t,1)$, corresponding to
+position, velocity and residual world acceleration. The residual occupies
+indices 15–17 in the augmented ESKF. It is independent of gravity and
+distinct from the sensor bias at indices 9–11. Supplying only the top-left
+6×6 of the jerk covariance at every step would lose acceleration memory.
+
+The [tests](../packages/quatops-estimation/tests/test_process_noise.py)
+integrate the covariance ODE numerically for a non-diagonal spectral density.
+They also compare a one-second prediction with successive 0.3 s and 0.7 s
+predictions under each inertial integrator, isolating translation noise by
+zeroing other dynamics and noise sources. This checks the cross-blocks and
+time powers without assuming the full nonlinear filter is subdivision invariant.
