@@ -5,8 +5,9 @@ from dataclasses import replace
 import pytest
 
 from qualification import friendship as flight
-from qualification.friendship import Conditions, DragModel, Phase
-from qualification.friendship_ensemble import Switch, compare
+from qualification import friendship_ensemble as ensemble
+from qualification.friendship import CANOPY_DRAG, Conditions, DragModel, Phase, Profile
+from qualification.friendship_ensemble import Endpoint, Switch, compare, compare_drag
 from quatops_estimation.forces import TranslationalDynamics
 
 
@@ -25,6 +26,7 @@ def test_paired_flights() -> None:
     assert nominal.endpoints[Phase.RETRO] != varied.endpoints[Phase.RETRO]
     for study in reports.values():
         assert study.detections == dict.fromkeys(Switch, 1)
+        assert study.tracking is not None and study.tracking.outside_s == 0.0
         trial = study.trials[0]
         assert not trial.premature_canopy
         assert trial.delays_s[Switch.IGNITION] == 1
@@ -44,6 +46,8 @@ def test_paired_flights() -> None:
 def test_invalid_trial_range() -> None:
     with pytest.raises(ValueError, match="positive trials"):
         compare(trials=0)
+    with pytest.raises(ValueError, match="positive trials"):
+        compare_drag(profile=Profile.PULSE, trials=0)
     with pytest.raises(ValueError, match="first_trial"):
         compare(first_trial=-1)
 
@@ -68,3 +72,41 @@ def test_drag_hypotheses() -> None:
             else:
                 assert predicted.parameters["drag"] == high
                 assert predicted.noise is None
+
+
+def test_canopy_forcing() -> None:
+    assert Profile.CYCLIC.multiplier(59.5, 0.5) == pytest.approx(1.04)
+    assert Profile.CYCLIC.multiplier(100.0) == pytest.approx(0.96)
+    assert Profile.PULSE.multiplier(39.5, 0.5) == 1.0
+    assert Profile.PULSE.multiplier(40.0) == 1.15
+    assert Profile.PULSE.multiplier(79.5, 0.5) == 1.15
+    assert Profile.PULSE.multiplier(80.0) == 1.0
+    assert Profile.SUSTAINED.multiplier(200.0) == 1.15
+    end = {}
+    for profile in Profile:
+        history = flight._history(Conditions(profile=profile))
+        canopy = [e for e in history if e.phase == Phase.CHUTE]
+        assert sum(e.dt for e in canopy) > 200
+        end[profile] = canopy[240].truth.position[0]
+    assert len(set(end.values())) == len(Profile)
+
+
+def test_recovery_needs_five_uninterrupted_seconds() -> None:
+    truth = Conditions(profile=Profile.PULSE)
+    normal = Endpoint(
+        pv_nees=6.0,
+        attitude_nees=3.0,
+        pv_nis=6.0,
+        position_m=2.0,
+        velocity_m_s=0.1,
+        drag_coefficient=CANOPY_DRAG,
+    )
+    high = replace(normal, drag_coefficient=CANOPY_DRAG * 1.15)
+    samples = {tick / 2: high if tick <= 160 else normal for tick in range(81, 401)}
+    score = ensemble._canopy(samples, truth)
+    assert score.drag_rmse_pct == pytest.approx(0.0)
+    assert score.outside_s == 40.0
+    assert score.recovery_s == 5.0
+    samples[84.5] = high
+    assert ensemble._canopy(samples, truth).recovery_s == 9.5
+    assert ensemble._canopy(dict.fromkeys(samples, high), truth).recovery_s is None

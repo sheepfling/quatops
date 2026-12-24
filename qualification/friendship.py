@@ -26,7 +26,19 @@ from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.parameters import PiecewiseOU
 from quatops_estimation.process_noise import WhiteNoise
 
-__all__ = ["BurnEstimate", "Conditions", "DragModel", "Phase", "Score", "run"]
+__all__ = [
+    "CANOPY_DRAG",
+    "CHANGE_START",
+    "DRAG_BAND",
+    "PULSE_END",
+    "BurnEstimate",
+    "Conditions",
+    "DragModel",
+    "Phase",
+    "Profile",
+    "Score",
+    "run",
+]
 
 _R = 6378137.0
 _MU = 3.986004418e14
@@ -39,6 +51,31 @@ _BOOST = 400.0
 _TURN = _BOOST * (_SPIN + _RATE) / 2
 _RETRO = BodyThrust(thrust=(0.0, -4950.0, 0.0), mass=1510.0, mass_flow=1.0)
 _PERIOD = 2 * pi / _RATE
+
+
+class Profile(StrEnum):
+    """Synthetic canopy changes timed from deployment in seconds."""
+
+    STEADY = "steady"
+    CYCLIC = "cyclic"
+    PULSE = "pulse"
+    SUSTAINED = "sustained"
+
+    def multiplier(self, start: float, elapsed: float = 0.0) -> float:
+        """Use the interval's left limit at step ends for discontinuous forcing."""
+        if self == Profile.STEADY or start < CHANGE_START:
+            return 1.0
+        if self == Profile.CYCLIC:
+            return 1.0 + 0.04 * sin(2 * pi * (start + elapsed - CHANGE_START) / 80.0)
+        if self == Profile.PULSE and start >= PULSE_END:
+            return 1.0
+        return 1.15
+
+
+CANOPY_DRAG = 0.055
+DRAG_BAND = 0.05
+CHANGE_START = 40.0
+PULSE_END = 80.0
 
 
 class DragModel(StrEnum):
@@ -71,7 +108,7 @@ def _air(coefficient: float) -> LayeredAtmosphere:
 
 
 _CAPSULE = _air(0.002)
-_CANOPY = _air(0.055)
+_CANOPY = _air(CANOPY_DRAG)
 _ASCENT = _air(0.00008)
 
 
@@ -136,11 +173,12 @@ def _command(t: float, dt: float) -> BodyThrust:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Conditions:
-    """Truth-only return density multiplier, braking force and initial mass."""
+    """Truth-only density, braking force, initial mass and canopy history."""
 
     density_scale: float = 1.0
     thrust_n: float = 5000.0
     mass_kg: float = 1500.0
+    profile: Profile = Profile.STEADY
 
 
 def _return_step(
@@ -159,7 +197,11 @@ def _return_step(
             )
         else:
             relative = v - _SPIN * np.array([-p[1], p[0], 0.0])
-            drag = 0.055 if phase == Phase.CHUTE else 0.002
+            drag = (
+                CANOPY_DRAG * conditions.profile.multiplier(t, elapsed)
+                if phase == Phase.CHUTE
+                else 0.002
+            )
             a -= (
                 conditions.density_scale
                 * drag
@@ -216,6 +258,7 @@ def _history(conditions: Conditions = Conditions()) -> Iterator[_Epoch]:
             rate=0.0,
             available=(Phase.COAST, Phase.RETRO),
         )
+    canopy_age = 0.0
     for i in range(4000):
         altitude = hypot(*point.position) - _R
         if altitude <= 0:
@@ -229,17 +272,20 @@ def _history(conditions: Conditions = Conditions()) -> Iterator[_Epoch]:
             dt = 2.0
         else:
             dt = 0.5
-        end = _return_step(point, dt, phase, 0.0, conditions)
+        end = _return_step(point, dt, phase, canopy_age, conditions)
         landed = hypot(*end.position) <= _R
         if landed:
             dt = brentq(
-                lambda h, point=point, phase=phase: (
-                    hypot(*_return_step(point, h, phase, 0.0, conditions).position) - _R
+                lambda h, point=point, phase=phase, canopy_age=canopy_age: (
+                    hypot(
+                        *_return_step(point, h, phase, canopy_age, conditions).position
+                    )
+                    - _R
                 ),
                 0.0,
                 dt,
             )
-            end = _return_step(point, dt, phase, 0.0, conditions)
+            end = _return_step(point, dt, phase, canopy_age, conditions)
         yield _Epoch(
             phase=phase,
             truth=end,
@@ -247,6 +293,8 @@ def _history(conditions: Conditions = Conditions()) -> Iterator[_Epoch]:
             rate=0.0,
             available=(Phase.COAST, Phase.RETRO) if i < 5 else None,
         )
+        if phase == Phase.CHUTE:
+            canopy_age += dt
         if landed:
             return
         point = end
@@ -317,8 +365,8 @@ def _initial(
                 )
                 if drag == DragModel.OU:
                     models["drag"] = PiecewiseOU(
-                        lower=0.95 * nominal,
-                        upper=1.05 * nominal,
+                        lower=(1 - DRAG_BAND) * nominal,
+                        upper=(1 + DRAG_BAND) * nominal,
                         equilibrium=nominal,
                         interior_rate=1 / 3600,
                         lower_rate=0.2,

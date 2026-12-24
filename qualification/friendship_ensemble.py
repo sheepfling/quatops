@@ -1,10 +1,12 @@
 """Paired full-flight IMU and return-model sensitivity trials."""
 
 from argparse import ArgumentParser
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from json import dumps
 from math import hypot, log1p, sqrt
+from statistics import fmean
 from typing import ClassVar
 
 import numpy as np
@@ -19,9 +21,28 @@ from quatops_estimation.measurements import MeasurementModel
 
 from . import friendship as flight
 from ._imu_study import score
-from .friendship import Conditions, DragModel, Phase
+from .friendship import (
+    CANOPY_DRAG,
+    CHANGE_START,
+    DRAG_BAND,
+    PULSE_END,
+    Conditions,
+    DragModel,
+    Phase,
+    Profile,
+)
 
-__all__ = ["Endpoint", "Statistics", "Study", "Switch", "Trial", "compare"]
+__all__ = [
+    "Canopy",
+    "Endpoint",
+    "Statistics",
+    "Study",
+    "Switch",
+    "Tracking",
+    "Trial",
+    "compare",
+    "compare_drag",
+]
 
 _GYRO_BIAS, _GYRO_WALK, _GYRO_DENSITY = 1e-5, 1e-8, 2e-5
 _ACCEL_BIAS, _ACCEL_WALK, _ACCEL_DENSITY = 0.02, 5e-5, 0.01
@@ -98,6 +119,57 @@ class Endpoint:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Canopy:
+    """Common-window tracking scores and pointwise diagnostics at matched ages."""
+
+    position_rmse_m: float
+    velocity_rmse_m_s: float
+    drag_rmse_pct: float
+    outside_s: float
+    at_80_s: Endpoint
+    at_120_s: Endpoint
+    recovery_s: float | None
+
+
+def _canopy(samples: Mapping[float, Endpoint], conditions: Conditions) -> Canopy:
+    # The canopy cadence is 0.5 s until the final partial step.
+    position = velocity = drag = outside = 0.0
+    run = 0
+    recovery = None
+    stop = 200
+    if stop not in samples:
+        raise ValueError("canopy replay must cover 200 seconds")
+    for tick in range(int(2 * CHANGE_START) + 1, 2 * stop + 1):
+        age = tick / 2
+        sample = samples[age]
+        estimate = sample.drag_coefficient
+        scale = 1.0 if estimate is None else estimate / CANOPY_DRAG
+        actual = conditions.density_scale * conditions.profile.multiplier(
+            age - 0.5, 0.5
+        )
+        error = 100 * (scale / actual - 1)
+        position += sample.position_m**2
+        velocity += sample.velocity_m_s**2
+        drag += error**2
+        if not 1 - DRAG_BAND <= scale <= 1 + DRAG_BAND:
+            outside += 0.5
+        if conditions.profile == Profile.PULSE and age > PULSE_END and recovery is None:
+            run = run + 1 if abs(error) <= 1.0 else 0
+            if run == 10:
+                recovery = age - PULSE_END
+    count = (stop - CHANGE_START) * 2
+    return Canopy(
+        position_rmse_m=sqrt(position / count),
+        velocity_rmse_m_s=sqrt(velocity / count),
+        drag_rmse_pct=sqrt(drag / count),
+        outside_s=outside,
+        at_80_s=samples[PULSE_END],
+        at_120_s=samples[120.0],
+        recovery_s=recovery,
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Trial:
     """One continuous flight, with missing detections recorded as None."""
 
@@ -106,22 +178,30 @@ class Trial:
     endpoints: dict[Phase, Endpoint]
     delays_s: dict[Switch, float | None]
     premature_canopy: bool
+    canopy: Canopy | None = None
 
 
 def _gravity(point: flight._Point) -> np.ndarray:
     return -flight._MU * point.position / hypot(*point.position) ** 3
 
 
-def _trial(seed: int, index: int, varied: bool, drag: DragModel) -> Trial:
+def _trial(
+    seed: int,
+    index: int,
+    varied: bool,
+    drag: DragModel,
+    profile: Profile = Profile.STEADY,
+) -> Trial:
     sensor, fix, density, thrust, mass = SeedSequence(seed, spawn_key=(index,)).spawn(5)
     conditions = (
         Conditions(
+            profile=profile,
             density_scale=float(default_rng(density).uniform(0.95, 1.05)),
             thrust_n=float(default_rng(thrust).uniform(4950, 5050)),
             mass_kg=float(default_rng(mass).uniform(1490, 1510)),
         )
         if varied
-        else Conditions()
+        else Conditions(profile=profile)
     )
     rng = default_rng(fix)
     imu = ImuModel(_IMU, rng=default_rng(sensor))
@@ -134,6 +214,8 @@ def _trial(seed: int, index: int, varied: bool, drag: DragModel) -> Trial:
     delays: dict[Switch, float | None] = dict.fromkeys(Switch)
     elapsed = dict.fromkeys(Switch, 0.0)
     premature = False
+    samples: dict[float, Endpoint] = {}
+    age = 0.0
     for epoch in flight._history(conditions):
         truth, dt = epoch.truth, epoch.dt
         seconds += dt
@@ -190,6 +272,9 @@ def _trial(seed: int, index: int, varied: bool, drag: DragModel) -> Trial:
                 position_m=hypot(*error[:3]),
                 velocity_m_s=hypot(*error[3:]),
             )
+            if epoch.phase == Phase.CHUTE:
+                age += dt
+                samples[age] = endpoints[epoch.phase]
         switch = _window(epoch)
         if switch is not None:
             elapsed[switch] += dt
@@ -212,6 +297,7 @@ def _trial(seed: int, index: int, varied: bool, drag: DragModel) -> Trial:
         endpoints=endpoints,
         delays_s=delays,
         premature_canopy=premature,
+        canopy=_canopy(samples, conditions) if samples else None,
     )
 
 
@@ -225,25 +311,59 @@ class Statistics:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Tracking:
+    """Means of per-flight scores and consistency across independent flights."""
+
+    position_rmse_m: float
+    velocity_rmse_m_s: float
+    drag_rmse_pct: float
+    outside_s: float
+    at_80_s: Statistics
+    at_120_s: Statistics
+    recoveries: int | None
+
+
+def _statistics(rows: Sequence[Endpoint]) -> Statistics:
+    return Statistics(
+        pv_nees=summary([r.pv_nees for r in rows], 6),
+        attitude_nees=summary([r.attitude_nees for r in rows], 3),
+        pv_nis=summary([r.pv_nis for r in rows], 6),
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Study:
     """Independent flights for one return scenario."""
 
     trials: list[Trial]
     consistency: dict[Phase, Statistics]
     detections: dict[Switch, int]
+    tracking: Tracking | None = None
 
 
 def _study(trials: list[Trial]) -> Study:
-    stats = {}
-    for phase in Phase:
-        rows = [t.endpoints[phase] for t in trials]
-        stats[phase] = Statistics(
-            pv_nees=summary([r.pv_nees for r in rows], 6),
-            attitude_nees=summary([r.attitude_nees for r in rows], 3),
-            pv_nis=summary([r.pv_nis for r in rows], 6),
+    stats = {
+        phase: _statistics([t.endpoints[phase] for t in trials]) for phase in Phase
+    }
+    rows = [t.canopy for t in trials if t.canopy is not None]
+    tracking = None
+    if rows:
+        if len(rows) != len(trials):
+            raise ValueError("incomplete canopy results")
+        tracking = Tracking(
+            position_rmse_m=fmean(r.position_rmse_m for r in rows),
+            velocity_rmse_m_s=fmean(r.velocity_rmse_m_s for r in rows),
+            drag_rmse_pct=fmean(r.drag_rmse_pct for r in rows),
+            outside_s=fmean(r.outside_s for r in rows),
+            at_80_s=_statistics([r.at_80_s for r in rows]),
+            at_120_s=_statistics([r.at_120_s for r in rows]),
+            recoveries=sum(r.recovery_s is not None for r in rows)
+            if trials[0].conditions.profile == Profile.PULSE
+            else None,
         )
     return Study(
         trials=trials,
+        tracking=tracking,
         consistency=stats,
         detections={s: sum(t.delays_s[s] is not None for t in trials) for s in Switch},
     )
@@ -271,22 +391,62 @@ def compare(
     }
 
 
+def compare_drag(
+    *, profile: Profile, seed: int = 41, trials: int = 4, first_trial: int = 0
+) -> dict[DragModel, Study]:
+    """Replay each perturbed flight under all three drag assumptions."""
+    profile = Profile(profile)
+    if trials < 1 or first_trial < 0:
+        raise ValueError("expected positive trials and nonnegative first_trial")
+    return {
+        model: _study(
+            [
+                _trial(seed, i, True, model, profile)
+                for i in range(first_trial, first_trial + trials)
+            ]
+        )
+        for model in DragModel
+    }
+
+
 def _main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--first-trial", type=int, default=0)
     parser.add_argument("--trials", type=int, default=4)
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--profile", type=Profile, choices=list(Profile))
+    group.add_argument(
         "--drag", type=DragModel, choices=list(DragModel), default=DragModel.FIXED
     )
     args = parser.parse_args()
-    reports = compare(**vars(args))
+    if args.profile is None:
+        reports = compare(
+            seed=args.seed,
+            first_trial=args.first_trial,
+            trials=args.trials,
+            drag=args.drag,
+        )
+        study = {
+            "drag": args.drag,
+            **{name: asdict(report) for name, report in reports.items()},
+        }
+    else:
+        models = compare_drag(
+            seed=args.seed,
+            first_trial=args.first_trial,
+            trials=args.trials,
+            profile=args.profile,
+        )
+        study = {
+            "profile": args.profile,
+            **{model: asdict(report) for model, report in models.items()},
+        }
     print(
         dumps(
             {
                 "seed": args.seed,
-                "drag": args.drag,
-                **{name: asdict(value) for name, value in reports.items()},
+                **study,
             },
             allow_nan=False,
             indent=2,

@@ -882,6 +882,57 @@ The simulation holds each draw constant. It does not establish how the
 models rank with changing drag or repeated outliers. The [excursion test](../packages/quatops-estimation/tests/test_parameters.py)
 isolates the effect of an unexpected braking measurement.
 
+### Changing canopy drag
+
+Use `--profile` to compare all three estimators on the same varied flights.
+Use `--drag` separately for the nominal versus varied study above. To
+replay a single triplet add `--first-trial 2` and set `--trials 1`.
+
+```sh
+for profile in cyclic pulse sustained; do
+  .venv-qualification/bin/python -m qualification.friendship_ensemble \
+    --profile "$profile" --seed 41 --trials 8 > "/tmp/canopy-$profile.json"
+done
+```
+
+Each flight keeps the original density, thrust and mass draws. Only the
+truth model sees the additional multiplier on canopy drag. After 40 s
+under canopy, `cyclic` applies a ±4% sinusoid with an 80 s period,
+`pulse` increases drag by 15% for 40 s, and `sustained` keeps that
+increase until landing. Use `steady` as a control. These synthetic
+changes exercise a deliberately misspecified ±5% OU interval.
+
+The `tracking` fields average per-flight scores over 320 half-second
+intervals ending at canopy ages 40.5 through 200 s. Drag error is relative
+to the instantaneous effective factor including density, evaluated at
+the end of the forcing interval before any jump. The fixed model uses
+the configured factor. Estimated values are conditional on the canopy
+mode. Navigation errors use the fused estimate. `outside_s` counts time
+outside the assumed band, which can be justified when truth moves.
+
+Seed 41, indices 0–7, 72 complete flights. Each row compares mean
+position RMSE in meters and mean joint position/velocity NEES at 120 s.
+
+| Profile | Fixed RMSE | Constant RMSE | OU RMSE | Fixed NEES | Constant NEES | OU NEES |
+|---|---:|---:|---:|---:|---:|---:|
+| Cyclic | 3.64 | 1.62 | 1.19 | 210.87 | 50.38 | 16.71 |
+| Pulse | 8.29 | 4.42 | 3.89 | 439.37 | 82.15 | 64.95 |
+| Sustained | 19.89 | 6.54 | 12.47 | 4169.06 | 383.88 | 1664.30 |
+
+For the pulse, recovery requires ten consecutive post-pulse readings
+within 1% of true effective drag. The clock stops at the tenth reading.
+OU reached this criterion in 8/8 flights (median 82.75 s after the pulse),
+the constant estimate in 0/8 and fixed drag in 3/8. Fixed drag can meet
+the criterion by coincidence when the original density offset is small.
+A null delay means no qualifying run by 200 s or a non-pulse profile.
+
+All three models exceeded the six-dimensional NEES reference band
+(3.84–8.63) at 120 s. At the end of the pulse, OU NEES was 716.89
+versus 340.14 for the constant estimate. Recovery can mask a large
+transient error. For sustained mismatch the restoring force repeatedly
+opposes real evidence. Check bounds against the operating regime before
+using this prior. Eight trials per case give preliminary comparisons.
+
 ## Orbital coast
 
 After [quick setup](#everyday-development), replay three synthetic laps.
