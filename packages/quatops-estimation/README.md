@@ -9,6 +9,10 @@ local distributions from the repository root in a virtual environment.
 python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
+Jump to [algorithm selection and square roots](#choose-the-filter-and-covariance-form),
+[world and body PVA](#project-a-model-to-position-velocity-and-acceleration),
+or [implementing a model](#supply-your-own-translation-model).
+
 ## Attitude and gyro bias
 
 ```python
@@ -36,12 +40,19 @@ unobserved. Use a second nonparallel vector or `observe_attitude` for heading.
 | `van_loan` | `./packages/quatops-estimation[van-loan]` |
 | `numba` (compiled closed form) | `./packages/quatops-estimation[performance]` |
 
+The separate `algorithm=` argument selects `"ekf"` (default), `"ckf"` or
+`"ukf"` on prediction, vector and direct attitude updates. For a factored
+attitude filter, start with `mekf.RootState.from_state(state)` and keep
+passing the returned estimate to those same functions. A direct attitude
+observation uses the local rotation residual. The prediction method above
+sets the discretization of additive process noise for sigma-point methods.
+
 For the equations, simulation setup and consistency checks see
 `qualification/README.md` in the checkout. The simulator is a test dependency.
 
 ## Reject a suspect measurement
 
-All observation functions accept an optional `max_nis`. Compare the returned
+Individual filter observations accept an optional `max_nis`. Compare the returned
 state by identity to tell whether the filter rejected the sample.
 
 ```python
@@ -481,11 +492,111 @@ navigation errors. Each mode retains its own coefficients and covariance.
 See the [switching study](../../qualification/README.md#aerospace-mode-switching)
 for a reproducible comparison against individual filters.
 
-#### Supply your own translation model
+### Choose the filter and covariance form
 
-Pass a function or callable object with signature
-`(state: eskf.State, dt: float) -> eskf.TranslationStep`. See
-`motion.free_chain` for a minimal example.
+For navigation, pass a motion model to `filtering.predict`. Choose the
+algorithm separately on each prediction and nonlinear observation. This
+example continues the joint CVAC estimate above.
+
+```python
+from quatops.python import hamilton
+from quatops_estimation import filtering
+
+def body_velocity(point: eskf.Nominal) -> hamilton.Vector:
+    return hamilton.rotate(hamilton.conjugate(point.attitude), point.velocity)
+
+track = filtering.RootState.from_state(flight_state)
+track = filtering.predict(
+    track, model=next_air, algorithm="ckf", dt=0.02,
+    gyro=(0.0, 0.0, 0.1), gyro_std=0.01,
+    gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+track = filtering.observe(
+    track, (0.3, 0.0, -0.4), expected=body_velocity, std=0.05,
+    algorithm="ukf", max_nis=16.0,
+)
+```
+
+| Algorithm | Prediction | Three-vector observation |
+| --- | --- | --- |
+| `ekf` | Model supplies a discrete Jacobian | Supply `jacobian=` or use local centered differences |
+| `ckf` | 2n cubature points | Same cubature rule |
+| `ukf` | 2n + 1 scaled sigma points | Same unscented rule |
+
+Here n is the local error dimension. UKF uses α = 1, β = 2 and κ = 1,
+giving positive covariance weights. The sigma points use body-local
+rotation perturbations and a local rotation mean. Keep attitude uncertainty
+concentrated. An offset reaching π radians is outside this chart.
+Additive process covariance is evaluated at the nominal state.
+
+- Pass an `eskf.State` for full covariance. A `filtering.RootState` keeps
+  the nominal `point` and a lower triangular `factor` S with P = S Sᵀ.
+  Prediction uses QR on propagated columns and noise factors. Correction
+  uses joint QR and a local reset. Rank-deficient factors are supported.
+  Call `track.full()` when a consumer requires the full covariance.
+- Use `filtering.observe_position` and `filtering.observe_velocity` for
+  direct world measurements. Both use the linear map. Use
+  `filtering.observe_attitude` for a body-to-world quaternion with local
+  angular uncertainty in radians. A custom `expected`
+  must return three Euclidean components. All three have independent
+  measurement noise with the same standard deviation.
+- For IMU propagation, `eskf.SpecificForce(accel=..., gravity=..., accel_std=...)`
+  holds one starting-body specific-force sample for the interval. Its noise
+  affects both position and velocity. The existing `eskf.predict` retains
+  its Solà and Van Loan discretizations and independent acceleration prior.
+- Each `imm.Mode` can select its own `algorithm` and `square_root=True`
+  with an `eskf.MotionModel`. The bank stores full estimates for interaction
+  and likelihoods, converting at each factored operation. Use a standalone
+  root state for continuous factor storage.
+
+### Project a model to position, velocity and acceleration
+
+```python
+world = filtering.project(track, model=next_air, frame="world")
+body = filtering.project(track, model=next_air, frame="body", algorithm="ckf")
+assert body.covariance.shape == (9, 9)
+mixed = bank.project(frame="world")
+```
+
+Both frames use the **fixed world origin**. Body coordinates apply the
+inverse body-to-world rotation to each physical vector. In particular
+velocity is Rᵀv and acceleration is Rᵀa. Differentiating Rᵀp would also
+introduce rotating-axis terms. Acceleration includes configured external
+forces, residual acceleration and the current learned coefficients.
+Specific force alone excludes gravity.
+
+The 9×9 covariance follows position, velocity, acceleration order. It
+includes correlations with attitude and model parameters, conditional on
+the supplied controls and environment. EKF uses a local first-order
+projection. CKF and UKF compute moments of the projected samples, so the
+mean can differ from projection of the nominal point. The IMM projects
+each mode before combining covariance and between-mode spread. Calling
+`bank.estimate()` first would discard the model-specific coefficients.
+
+### Supply your own translation model
+
+Subclass `eskf.MotionModel`. Supply an instantaneous acceleration law and
+an interval prediction. This coasting example supports the base 15-error
+state and runs with either sigma-point method.
+
+```python
+class Coast(eskf.MotionModel):
+    def acceleration(self, state: eskf.Nominal) -> hamilton.Vector:
+        return (0.0, 0.0, 0.0)
+
+    def __call__(self, state: eskf.Nominal, dt: float) -> eskf.Translation:
+        if state.dimension != 15 or dt <= 0:
+            raise ValueError("Coast requires the base state and a positive step")
+        x, y, z = state.position + dt * np.asarray(state.velocity)
+        return eskf.Translation(position=(x, y, z), velocity=state.velocity)
+```
+
+Use `filtering.predict` with `algorithm="ckf"` or `"ukf"` for a
+`Translation` without a Jacobian. For EKF, return `eskf.TranslationStep`
+as in `motion.FreeChain`. The default `propagate_many` calls the model
+for each sigma point. Override it for vectorization when the batched means
+agree with individual predictions in the same order. Existing callable
+models still work with `eskf.predict_motion` for EKF prediction.
 
 - Return the **next** world position and velocity and their six discrete
   Jacobian rows with respect to the complete starting error state. Columns

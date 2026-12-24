@@ -1,0 +1,122 @@
+"""Paired one-step CVAC prediction and nonlinear velocity observation benchmark."""
+
+from argparse import ArgumentParser
+from dataclasses import asdict, dataclass
+from json import dumps
+from math import log1p, sqrt
+from statistics import median
+from time import perf_counter_ns
+from typing import get_args
+
+import numpy as np
+from numpy.random import default_rng
+
+from qualification import _imu_study as study
+from qualification._imu_study import Consistency
+from quatops.python import hamilton
+from quatops_estimation import eskf, filtering
+from quatops_estimation.aerodynamics import Aerodynamics
+from quatops_estimation.filtering import Algorithm, RootState
+
+__all__ = ["Result", "compare"]
+
+_DT = 0.1
+_STD = 0.1
+_SPEED = 24.0
+_DRAG = 0.01
+_TURN = 0.012
+_AIR = Aerodynamics.cvac(frame="vtc", coefficient=(-_DRAG, _TURN, 0.0), density=1.0)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Result:
+    """Posterior velocity error, consistency and median time per prediction and update."""
+
+    algorithm: Algorithm
+    square_root: bool
+    velocity_rmse_m_s: float
+    velocity_nees: Consistency
+    median_us: float
+
+
+def _body_velocity(s: eskf.Nominal) -> hamilton.Vector:
+    return hamilton.rotate(hamilton.conjugate(s.attitude), s.velocity)
+
+
+def _cycle[T: (eskf.State, RootState)](
+    state: T, algorithm: Algorithm, measurement: np.ndarray
+) -> T:
+    predicted = filtering.predict(
+        state,
+        model=_AIR,
+        gyro=(0.0, 0.0, 0.0),
+        dt=_DT,
+        gyro_std=0.0,
+        gyro_walk_std=0.0,
+        accel_walk_std=0.0,
+        algorithm=algorithm,
+    )
+    return filtering.observe(
+        predicted, measurement, expected=_body_velocity, std=_STD, algorithm=algorithm
+    )
+
+
+def compare(*, trials: int = 100, seed: int = 2027) -> list[Result]:
+    """Run paired independent trials with analytic planar turning truth."""
+    if type(trials) is not int or trials < 1:
+        raise ValueError("expected positive integer trials")
+    ratio = _DRAG * _SPEED * _DT
+    heading = _TURN / _DRAG * log1p(ratio)
+    velocity = _SPEED / (1 + ratio) * np.array([np.cos(heading), np.sin(heading), 0.0])
+    results = []
+    for algorithm in get_args(Algorithm.__value__):
+        for use_root in (False, True):
+            rng = default_rng(seed)
+            scores = []
+            times = []
+            squared = 0.0
+            for _ in range(trials):
+                nav = study.navigation_initial(
+                    rng, velocity=np.array([_SPEED, 0.0, 0.0])
+                )
+                measurement = velocity + rng.normal(0, _STD, 3)
+                if use_root:
+                    prior = RootState.from_state(nav)
+                    start = perf_counter_ns()
+                    posterior = _cycle(prior, algorithm, measurement)
+                    elapsed = perf_counter_ns() - start
+                    post = posterior.full()
+                else:
+                    start = perf_counter_ns()
+                    post = _cycle(nav, algorithm, measurement)
+                    elapsed = perf_counter_ns() - start
+                times.append(elapsed / 1000)
+                error = velocity - post.velocity
+                squared += float(error @ error)
+                scores.append(study.score(error, post.covariance[3:6, 3:6]))
+            results.append(
+                Result(
+                    algorithm=algorithm,
+                    square_root=use_root,
+                    velocity_rmse_m_s=sqrt(squared / trials),
+                    velocity_nees=study.summary(scores, 3),
+                    median_us=median(times),
+                )
+            )
+    return results
+
+
+def _main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--trials", type=int, default=100)
+    parser.add_argument("--seed", type=int, default=2027)
+    args = parser.parse_args()
+    try:
+        result = compare(trials=args.trials, seed=args.seed)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(dumps([asdict(row) for row in result], allow_nan=False, indent=2))
+
+
+if __name__ == "__main__":
+    _main()

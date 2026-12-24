@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from math import hypot, isfinite, sin
-from typing import Literal
+from math import hypot, isfinite, pi, sin
+from typing import Literal, Self, get_args
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -18,8 +18,26 @@ from numpy.typing import ArrayLike
 from quatops.python import hamilton
 
 from ._filter import components, correct, covariance, van_loan, vector
+from ._sigma import (
+    Algorithm,
+    Points,
+    attitude_mean,
+    condition,
+    points,
+    qr_root,
+    root,
+    validated_factor,
+)
 
-__all__ = ["Propagation", "State", "observe_attitude", "observe_vector", "predict"]
+__all__ = [
+    "Algorithm",
+    "Propagation",
+    "RootState",
+    "State",
+    "observe_attitude",
+    "observe_vector",
+    "predict",
+]
 
 
 type Propagation = Literal["sola", "van_loan", "closed_form", "numba"]
@@ -50,20 +68,62 @@ class State:
         object.__setattr__(self, "covariance", p)
 
 
-def predict(
-    state: State,
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class RootState:
+    """Hamilton attitude and gyro bias with a lower triangular 6×6 factor."""
+
+    attitude: hamilton.Quaternion
+    bias: hamilton.Vector
+    factor: np.ndarray
+
+    def __post_init__(self) -> None:
+        """Normalize attitude and snapshot a possibly singular factor."""
+        object.__setattr__(self, "attitude", hamilton.normalize(self.attitude))
+        object.__setattr__(self, "bias", components(vector(self.bias)))
+        object.__setattr__(self, "factor", validated_factor(self.factor, 6))
+
+    @classmethod
+    def from_state(cls, state: State) -> Self:
+        """Factor the covariance once at initialization."""
+        return cls(
+            attitude=state.attitude, bias=state.bias, factor=root(state.covariance)
+        )
+
+    def full(self) -> State:
+        """Materialize the covariance for a full-state consumer."""
+        return State(
+            attitude=self.attitude,
+            bias=self.bias,
+            covariance=self.factor @ self.factor.T,
+        )
+
+
+def _cloud(state: State | RootState, algorithm: Algorithm) -> Points:
+    if algorithm not in get_args(Algorithm.__value__):
+        raise ValueError("unknown filter algorithm")
+    factor = state.factor if isinstance(state, RootState) else root(state.covariance)
+    cloud = points(factor, unscented=algorithm == "ukf")
+    if np.any(np.linalg.norm(cloud.offsets[:, :3], axis=1) >= pi):
+        raise ValueError("sigma points exceed the local attitude chart")
+    return cloud
+
+
+def predict[T: (State, RootState)](
+    state: T,
     gyro: ArrayLike,
     *,
     dt: float,
     gyro_std: float,
     bias_walk_std: float,
     method: Propagation = "sola",
-) -> State:
+    algorithm: Algorithm = "ekf",
+) -> T:
     """Propagate one held body rate in rad/s over positive dt in seconds.
 
     Supply per-sample gyro standard deviation (rad/s) and bias random walk
     ((rad/s)/sqrt(s)). Both are isotropic and independent.
-    Only covariance propagation changes with method. The default uses Solà's
+    Algorithm selects EKF linearization or manifold CKF/UKF sampling.
+    Method selects covariance discretization. The default uses Solà's
     short-step model. For the frozen linearized model, use closed_form with
     NumPy or van_loan with SciPy. The numba option compiles the closed-form
     covariance calculation on first use. It requires Numba and SciPy.
@@ -72,6 +132,11 @@ def predict(
         raise ValueError("dt must be finite and positive")
     if not all(isfinite(s) and s >= 0 for s in (gyro_std, bias_walk_std)):
         raise ValueError("noise strengths must be finite and nonnegative")
+    prior = (
+        state.covariance
+        if isinstance(state, State) and algorithm == "ekf"
+        else np.zeros((6, 6))
+    )
     rate = vector(gyro) - state.bias
     rotation = rate * dt
     step = hamilton.from_rotvec(rotation)
@@ -96,7 +161,7 @@ def predict(
             _compiled_covariance() if method == "numba" else _propagate_covariance
         )
         p = propagate(
-            state.covariance,
+            prior,
             transition,
             coupling,
             float(dt),
@@ -107,7 +172,7 @@ def predict(
         )
     elif method == "van_loan":
         p = _van_loan(
-            state.covariance,
+            prior,
             rate,
             dt=dt,
             gyro_std=gyro_std,
@@ -115,9 +180,38 @@ def predict(
         )
     else:
         raise ValueError(f"unknown propagation method: {method!r}")
-    return State(
-        attitude=hamilton.multiply(state.attitude, step), bias=state.bias, covariance=p
-    )
+    mean = hamilton.multiply(state.attitude, step)
+    if algorithm == "ekf":
+        if isinstance(state, State):
+            return State(attitude=mean, bias=state.bias, covariance=p)
+        phi = np.eye(6)
+        phi[:3, :3] = np.asarray(hamilton.to_rotation_matrix(step)).T
+        phi[:3, 3:] = -dt * (
+            _I3
+            if method == "sola"
+            else np.asarray(hamilton.so3_right_jacobian(rotation))
+        )
+        columns = phi @ state.factor
+    else:
+        cloud = _cloud(state, algorithm)
+        samples = [
+            hamilton.multiply(
+                hamilton.boxplus(state.attitude, d[:3], frame="body"),
+                hamilton.from_rotvec((rate - d[3:]) * dt),
+            )
+            for d in cloud.offsets
+        ]
+        mean = attitude_mean(samples, cloud.mean_weights, mean)
+        errors = cloud.offsets.copy()
+        errors[:, :3] = [hamilton.boxminus(q, mean, frame="body") for q in samples]
+        columns = errors.T * cloud.scales
+    if isinstance(state, RootState):
+        return RootState(
+            attitude=mean,
+            bias=state.bias,
+            factor=qr_root(np.hstack([columns, root(p)])),
+        )
+    return State(attitude=mean, bias=state.bias, covariance=columns @ columns.T + p)
 
 
 @cache
@@ -205,34 +299,64 @@ def _van_loan(
     return van_loan(prior, f, q, dt)
 
 
-def _correct(
-    state: State,
+def _correct[T: (State, RootState)](
+    state: T,
     residual: np.ndarray,
     jacobian: np.ndarray,
     std: float,
     max_nis: float | None,
-) -> State:
-    result = correct(
-        state.covariance, residual, jacobian, std, max_nis, angle=slice(0, 3)
-    )
-    if result is None:
+    algorithm: Algorithm,
+    expected: np.ndarray | None = None,
+) -> T:
+    if algorithm == "ekf" and isinstance(state, State):
+        result = correct(
+            state.covariance, residual, jacobian, std, max_nis, angle=slice(0, 3)
+        )
+        if result is None:
+            return state
+        return State(
+            attitude=hamilton.boxplus(state.attitude, result.delta[:3], frame="body"),
+            bias=components(state.bias + result.delta[3:]),
+            covariance=result.covariance,
+        )
+    if algorithm == "ekf":
+        x = state.factor if isinstance(state, RootState) else root(state.covariance)
+        y = jacobian @ x
+    else:
+        cloud = _cloud(state, algorithm)
+        x = cloud.offsets.T * cloud.scales
+        if expected is None:
+            # Direct attitude is linear in the current local chart.
+            y = x[:3]
+        else:
+            samples = np.array(
+                [
+                    hamilton.rotate(hamilton.from_rotvec(-d[:3]), expected)
+                    for d in cloud.offsets
+                ]
+            )
+            mean = cloud.mean_weights @ samples
+            residual = residual + expected - mean
+            y = cloud.columns(samples, mean)
+    update = condition(x, y, residual, std, max_nis, angle=slice(0, 3))
+    if update is None:
         return state
-    delta = result.delta
-    return State(
-        attitude=hamilton.boxplus(state.attitude, delta[:3], frame="body"),
-        bias=components(state.bias + delta[3:]),
-        covariance=result.covariance,
-    )
+    q = hamilton.boxplus(state.attitude, update.delta[:3], frame="body")
+    bias = components(state.bias + update.delta[3:])
+    if isinstance(state, RootState):
+        return RootState(attitude=q, bias=bias, factor=qr_root(update.columns))
+    return State(attitude=q, bias=bias, covariance=update.columns @ update.columns.T)
 
 
-def observe_vector(
-    state: State,
+def observe_vector[T: (State, RootState)](
+    state: T,
     *,
     world: ArrayLike,
     body: ArrayLike,
     std: float,
     max_nis: float | None = None,
-) -> State:
+    algorithm: Algorithm = "ekf",
+) -> T:
     """Fuse a body measurement of a known nonzero world vector.
 
     Use the same physical units for both vectors and the per-axis measurement
@@ -250,16 +374,19 @@ def observe_vector(
     # Exp(-δθ) v ≈ v + [v]× δθ for a body-frame observation.
     h = np.zeros((3, 6))
     h[:, :3] = hamilton.skew_matrix(expected)
-    return _correct(state, vector(body) - expected, h, std, max_nis)
+    return _correct(
+        state, vector(body) - expected, h, std, max_nis, algorithm, np.asarray(expected)
+    )
 
 
-def observe_attitude(
-    state: State,
+def observe_attitude[T: (State, RootState)](
+    state: T,
     measured: hamilton.Quaternion,
     *,
     std: float,
     max_nis: float | None = None,
-) -> State:
+    algorithm: Algorithm = "ekf",
+) -> T:
     """Fuse an independent body-to-world attitude with local per-axis std in radians.
 
     Set max_nis to a finite nonnegative threshold on the local rotation
@@ -267,4 +394,4 @@ def observe_attitude(
     above the threshold. The default disables rejection.
     """
     residual = hamilton.boxminus(measured, state.attitude, frame="body")
-    return _correct(state, np.asarray(residual), np.eye(3, 6), std, max_nis)
+    return _correct(state, np.asarray(residual), np.eye(3, 6), std, max_nis, algorithm)

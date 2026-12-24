@@ -10,19 +10,25 @@ from quatops.python import hamilton
 from ._chain import free_flow
 from ._filter import components, covariance, vector
 from .chains import transition
-from .eskf import State, TranslationStep
+from .eskf import MotionModel, Nominal, State, TranslationStep
 
-__all__ = ["ConstantJerk", "KinematicBicycle", "QuadraticDrag", "free_chain"]
+__all__ = [
+    "ConstantJerk",
+    "FreeChain",
+    "KinematicBicycle",
+    "QuadraticDrag",
+    "free_chain",
+]
 
 
-def _check_plain_step(state: State, dt: float) -> None:
+def _check_plain_step(state: Nominal, dt: float) -> None:
     if state.parameters:
         raise ValueError("marginalize motion parameters before switching to this model")
     if not isfinite(dt) or dt <= 0:
         raise ValueError("dt must be finite and positive")
 
 
-def free_chain(state: State, dt: float) -> TranslationStep:
+def free_chain(state: Nominal, dt: float) -> TranslationStep:
     """Coast at constant velocity or retain the state's net world acceleration.
 
     Use with predict_motion and independent process_noise. In this model
@@ -31,7 +37,7 @@ def free_chain(state: State, dt: float) -> TranslationStep:
     _check_plain_step(state, dt)
     acceleration = state.residual_acceleration
     phi = np.kron(free_flow(2 if acceleration is None else 3, dt), np.eye(3))
-    jacobian = np.zeros((6, len(state.covariance)))
+    jacobian = np.zeros((6, state.dimension))
     jacobian[:, :6] = phi[:6, :6]
     mean = phi[:6, :6] @ np.concatenate([state.position, state.velocity])
     if acceleration is not None:
@@ -42,11 +48,27 @@ def free_chain(state: State, dt: float) -> TranslationStep:
     )
 
 
+class FreeChain(MotionModel):
+    """Coast or retain net world acceleration, according to the state layout."""
+
+    __slots__ = ()
+
+    def __call__(self, state: Nominal, dt: float) -> TranslationStep:
+        """Advance the PV or PVA chain."""
+        return free_chain(state, dt)
+
+    def acceleration(self, state: Nominal) -> hamilton.Vector:
+        """Return zero for coasting or the retained net acceleration."""
+        if state.parameters:
+            raise ValueError("free chain does not have model parameters")
+        return state.residual_acceleration or (0.0, 0.0, 0.0)
+
+
 _JERK = ("jerk_x", "jerk_y", "jerk_z")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class ConstantJerk:
+class ConstantJerk(MotionModel):
     """World PVAJ model with optional continuous white snap (m²/s⁷).
 
     Start from a state carrying net acceleration. The three jerk parameters
@@ -77,7 +99,13 @@ class ConstantJerk:
             dict(zip(_JERK, components(vector(mean)), strict=True)), prior=prior
         )
 
-    def __call__(self, state: State, dt: float) -> TranslationStep:
+    def acceleration(self, state: Nominal) -> hamilton.Vector:
+        """Return the acceleration at this instant before applying jerk."""
+        if state.residual_acceleration is None or tuple(state.parameters) != _JERK:
+            raise ValueError("initialize the acceleration and jerk states first")
+        return state.residual_acceleration
+
+    def __call__(self, state: Nominal, dt: float) -> TranslationStep:
         """Advance position, velocity, acceleration and jerk jointly."""
         if state.residual_acceleration is None or tuple(state.parameters) != _JERK:
             raise ValueError("initialize the acceleration and jerk states first")
@@ -92,7 +120,7 @@ class ConstantJerk:
                 list(state.parameters.values()),
             ]
         )
-        jacobian = np.zeros((12, len(state.covariance)))
+        jacobian = np.zeros((12, state.dimension))
         jacobian[:, :6] = step.phi[:, :6]
         jacobian[:, 15:] = step.phi[:, 6:]
         return TranslationStep(
@@ -106,7 +134,7 @@ class ConstantJerk:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class QuadraticDrag:
+class QuadraticDrag(MotionModel):
     """Point mass in constant world wind with quadratic drag.
 
     coefficient is drag area times air density divided by twice the mass
@@ -129,7 +157,16 @@ class QuadraticDrag:
             components(vector(self.external_acceleration)),
         )
 
-    def __call__(self, state: State, dt: float) -> TranslationStep:
+    def acceleration(self, state: Nominal) -> hamilton.Vector:
+        """Combine air drag, external acceleration and any residual."""
+        u = np.subtract(state.velocity, self.wind)
+        return components(
+            self.external_acceleration
+            - self.coefficient * hypot(*u) * u
+            + (state.residual_acceleration or (0.0, 0.0, 0.0))
+        )
+
+    def __call__(self, state: Nominal, dt: float) -> TranslationStep:
         """Apply half the external impulse on each side of the exact drag flow."""
         _check_plain_step(state, dt)
         a = np.asarray(self.external_acceleration)
@@ -148,7 +185,7 @@ class QuadraticDrag:
         eye = np.eye(3)
         dp = dt * (distance_gain * eye + (gain - distance_gain) * radial)
         dv = gain * eye + (gain**2 - gain) * radial
-        jacobian = np.eye(6, len(state.covariance))
+        jacobian = np.eye(6, state.dimension)
         jacobian[:3, 3:6] = dp
         jacobian[3:, 3:6] = dv
         if state.residual_acceleration is not None:
@@ -164,7 +201,7 @@ class QuadraticDrag:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class KinematicBicycle:
+class KinematicBicycle(MotionModel):
     """Planar rear-axle motion from wheel speed and front steering angle.
 
     Use world z up, body x forward and positive left turns. Supply wheelbase
@@ -192,7 +229,20 @@ class KinematicBicycle:
                 "control standard deviations must be finite and nonnegative"
             )
 
-    def __call__(self, state: State, dt: float) -> TranslationStep:
+    def acceleration(self, state: Nominal) -> hamilton.Vector:
+        """Return centripetal acceleration for held controls plus residual."""
+        r = np.asarray(hamilton.to_rotation_matrix(state.attitude))
+        x, y = r[:2, 0]
+        length = hypot(x, y)
+        if length < 1e-10:
+            raise ValueError("vertical forward axis has no planar heading")
+        normal = np.array([-y, x, 0.0]) / length
+        return components(
+            normal * (self.speed**2 * tan(self.steering) / self.wheelbase)
+            + (state.residual_acceleration or (0.0, 0.0, 0.0))
+        )
+
+    def __call__(self, state: Nominal, dt: float) -> TranslationStep:
         """Integrate a constant-curvature arc from the initial projected heading."""
         _check_plain_step(state, dt)
         r = np.asarray(hamilton.to_rotation_matrix(state.attitude))
@@ -218,7 +268,7 @@ class KinematicBicycle:
         position[:2] += displacement @ heading
         velocity = np.zeros(3)
         velocity[:2] = self.speed * end @ heading
-        jacobian = np.zeros((6, len(state.covariance)))
+        jacobian = np.zeros((6, state.dimension))
         jacobian[:3, :3] = np.eye(3)
         jacobian[:2, 6:9] = displacement @ d_heading
         jacobian[3:5, 6:9] = self.speed * end @ d_heading

@@ -1,5 +1,6 @@
 """World-frame aerodynamic translation under interval-held conditions."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from math import hypot, isfinite
 from typing import Literal, Self, get_args
@@ -12,11 +13,21 @@ from quatops.python import hamilton
 from ._chain import free_flow
 from ._filter import components, covariance, vector
 from .chains import Transition
-from .eskf import State, TranslationStep
+from .eskf import MotionModel, Nominal, State, Translation, TranslationStep
 
 __all__ = ["Aerodynamics", "Load", "Representation"]
 
 type Representation = Literal["scalar", "cartesian", "vtc"]
+
+
+def _rk4(
+    y: np.ndarray, dt: float, rhs: Callable[[np.ndarray], np.ndarray]
+) -> np.ndarray:
+    k1 = rhs(y)
+    k2 = rhs(y + 0.5 * dt * k1)
+    k3 = rhs(y + 0.5 * dt * k2)
+    k4 = rhs(y + dt * k3)
+    return y + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -35,7 +46,7 @@ class Load:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Aerodynamics:
+class Aerodynamics(MotionModel):
     """Prescribed air density (kg/m³), world wind (m/s) and coefficients (m²/kg).
 
     Include the area, inverse mass and dynamic pressure factor 1/2 in
@@ -181,6 +192,52 @@ class Aerodynamics:
         """
         return self._load(vector(velocity), np.atleast_1d(self.coefficient))
 
+    def _basis(self, v: np.ndarray) -> np.ndarray:
+        """Map coefficients to world axes for one or many unit flow directions."""
+        if self.representation == "cartesian":
+            return np.eye(3)
+        if self.representation == "scalar":
+            return -v[..., None]
+        cross = np.cross(self.reference_axis, v)
+        length = np.linalg.norm(cross, axis=-1, keepdims=True)
+        if np.any((length <= 1e-10) & np.any(v != 0.0, axis=-1, keepdims=True)):
+            raise ValueError("singular VTC reference for this flow")
+        transverse = cross / np.where(length > 0.0, length, 1.0)
+        return np.stack((v, transverse, np.cross(v, transverse)), axis=-1)
+
+    def propagate_many(self, states: Sequence[Nominal], dt: float) -> list[Translation]:
+        """Integrate a sigma cloud together without differentiating each sample."""
+        if not isfinite(dt) or dt <= 0:
+            raise ValueError("dt must be finite and positive")
+        if not states:
+            return []
+        alpha = np.array([self._coefficients(s) for s in states])
+        forcing = self.external_acceleration + np.array(
+            [s.residual_acceleration or (0.0, 0.0, 0.0) for s in states]
+        )
+        initial = np.array([[s.position, s.velocity] for s in states])
+
+        def rhs(y: np.ndarray) -> np.ndarray:
+            velocity = y[:, 1]
+            u = velocity - self.wind
+            speed = np.linalg.norm(u, axis=1, keepdims=True)
+            direction = u / np.where(speed > 0.0, speed, 1.0)
+            axes = self._basis(direction)
+            load = (axes @ alpha[..., None])[..., 0]
+            return np.stack(
+                [velocity, forcing + self.density * speed**2 * load], axis=1
+            )
+
+        end = _rk4(initial, dt, rhs)
+        return [
+            Translation(
+                position=components(out[0]),
+                velocity=components(out[1]),
+                parameters=s.parameters,
+            )
+            for s, out in zip(states, end, strict=True)
+        ]
+
     def _load(self, velocity: np.ndarray, alpha: np.ndarray) -> Load:
         u = velocity - self.wind
         speed = hypot(*u)
@@ -192,20 +249,16 @@ class Aerodynamics:
                 density_derivative=np.zeros(3),
             )
         v = u / speed
+        basis = self._basis(v)
         dv = (np.eye(3) - np.outer(v, v)) / speed
         if self.representation == "cartesian":
-            basis = np.eye(3)
             derivative = np.zeros((3, 3))
         elif self.representation == "scalar":
-            basis = -v[:, None]
             derivative = -alpha[0] * dv
         else:
             cross = np.cross(self.reference_axis, v)
             length = hypot(*cross)
-            if length <= 1e-10:
-                raise ValueError("singular VTC reference for this flow")
-            t = cross / length
-            basis = np.column_stack([v, t, np.cross(v, t)])
+            t = basis[:, 1]
             dt = (
                 (np.eye(3) - np.outer(t, t))
                 @ hamilton.skew_matrix(self.reference_axis)
@@ -227,7 +280,27 @@ class Aerodynamics:
             * (2 * np.outer(direction, u) + speed**2 * derivative),
         )
 
-    def __call__(self, state: State, dt: float) -> TranslationStep:
+    def _coefficients(self, state: Nominal) -> np.ndarray:
+        if state.parameters and tuple(state.parameters) != self._names():
+            raise ValueError(
+                "motion parameters do not match aerodynamic representation"
+            )
+        return (
+            np.array(list(state.parameters.values()))
+            if state.parameters
+            else np.atleast_1d(self.coefficient)
+        )
+
+    def acceleration(self, state: Nominal) -> hamilton.Vector:
+        """Evaluate net world acceleration using the current coefficient estimate."""
+        load = self._load(np.asarray(state.velocity), self._coefficients(state))
+        return components(
+            load.acceleration
+            + self.external_acceleration
+            + (state.residual_acceleration or (0.0, 0.0, 0.0))
+        )
+
+    def __call__(self, state: Nominal, dt: float) -> TranslationStep:
         """Advance nominal translation and its sensitivities by one RK4 step.
 
         Choose dt small enough to resolve changes in velocity and flow.
@@ -237,16 +310,8 @@ class Aerodynamics:
             raise ValueError("dt must be finite and positive")
         # Column zero is the mean. Other columns differentiate with respect
         # to initial velocity and, when present, residual acceleration.
-        if state.parameters and tuple(state.parameters) != self._names():
-            raise ValueError(
-                "motion parameters do not match aerodynamic representation"
-            )
         count = len(state.parameters)
-        alpha = (
-            np.array(list(state.parameters.values()))
-            if count
-            else np.atleast_1d(self.coefficient)
-        )
+        alpha = self._coefficients(state)
         augmented = state.residual_acceleration is not None
         y = np.zeros((6, (7 if augmented else 4) + count))
         y[:3, 0] = state.position
@@ -269,12 +334,8 @@ class Aerodynamics:
             rates[3:] += forcing
             return rates
 
-        k1 = rhs(y)
-        k2 = rhs(y + 0.5 * dt * k1)
-        k3 = rhs(y + 0.5 * dt * k2)
-        k4 = rhs(y + dt * k3)
-        y += dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
-        jacobian = np.eye(6 + count, len(state.covariance))
+        y = _rk4(y, dt, rhs)
+        jacobian = np.eye(6 + count, state.dimension)
         jacobian[:6, 3:6] = y[:, 1:4]
         if augmented:
             jacobian[:6, 15:18] = y[:, 4:7]

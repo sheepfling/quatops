@@ -444,6 +444,28 @@ fell slightly below 2.539–3.499. These paired cases share the same field
 noise stream. Keep the individual intervals visible when evaluating a new
 sensor model or changing the aiding schedule.
 
+## Compare filter algorithms and square roots
+
+After `python3.12 -m scripts.ci qualification`, run
+
+```sh
+.venv-qualification/bin/python -m qualification.filter_methods --trials 100 --seed 2027
+```
+
+The [benchmark](filter_methods.py) uses the same random draws for all six
+combinations of EKF, CKF and UKF with full and factored storage. Each
+independent trial begins with noisy navigation coordinates and known VTC
+coefficients. It predicts 100 ms of planar turning flight from 24 m/s, then
+observes body velocity with independent 0.1 m/s noise per axis. The body
+orientation is fixed in truth. Analytic speed and heading supply the
+reference velocity. The EKF observation uses centered differences.
+
+The JSON reports posterior velocity vector RMSE, three-coordinate NEES
+and median wall time in microseconds for prediction plus correction.
+Timing excludes initialization, conversion for scoring and simulation.
+Small differences can be timing noise. This short test does not establish
+long-horizon calibration or a speed advantage for any storage format.
+
 ## Paired motion comparison
 
 Run the [comparison](motion_comparison.py) from the checkout root. The first

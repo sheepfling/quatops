@@ -2,16 +2,19 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from math import isfinite, log, pi
-from typing import Self
+from functools import partial
+from math import isfinite, log
+from typing import Self, get_args
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from quatops.python import hamilton
 
-from . import eskf
-from ._filter import components, vector
+from . import eskf, filtering
+from ._filter import components, covariance, vector
+from ._sigma import attitude_mean
+from .filtering import PVA, Algorithm, Frame
 from .process_noise import ProcessNoise
 
 __all__ = ["Bank", "Mode"]
@@ -27,55 +30,34 @@ class Mode:
     """
 
     name: str
-    model: eskf.TranslationModel
+    model: eskf.TranslationModel | eskf.MotionModel
     state: eskf.State
     probability: float
     enter: Callable[[eskf.State], eskf.State] | None = None
     process_noise: ProcessNoise | None = None
+    algorithm: Algorithm = "ekf"
+    square_root: bool = False
 
     def __post_init__(self) -> None:
         """Require an identified hypothesis with a valid probability."""
         if not self.name.strip() or not 0 <= self.probability <= 1:
             raise ValueError("expected a mode name and probability in [0, 1]")
+        if self.algorithm not in get_args(Algorithm.__value__):
+            raise ValueError("unknown prediction algorithm")
+        if (self.algorithm != "ekf" or self.square_root) and not isinstance(
+            self.model, eskf.MotionModel
+        ):
+            raise ValueError("sigma-point and square-root modes require MotionModel")
         if self.enter is None and len(self.state.covariance) != 15:
             raise ValueError("augmented modes require an entry rule")
-
-
-def _coordinates(state: eskf.State, offset: np.ndarray) -> np.ndarray:
-    return np.concatenate(
-        [
-            state.position,
-            state.velocity,
-            offset,
-            state.accel_bias,
-            state.gyro_bias,
-            state.residual_acceleration or (),
-            list(state.parameters.values()),
-        ]
-    )
 
 
 def _mix(states: Sequence[eskf.State], weights: np.ndarray) -> eskf.State:
     base = states[int(np.argmax(weights))]
     if len(states) == 1:
         return base
-    q = base.attitude
-    # Intrinsic local mean, with the largest component as the initial chart.
-    for _ in range(24):
-        offsets = np.array(
-            [hamilton.boxminus(s.attitude, q, frame="body") for s in states]
-        )
-        if np.any(np.linalg.norm(offsets, axis=1) >= pi - 1e-10):
-            raise ValueError("ambiguous attitude mixture at the rotation cut locus")
-        delta = weights @ offsets
-        if np.linalg.norm(delta) < 1e-12:
-            break
-        q = hamilton.boxplus(q, delta, frame="body")
-    else:
-        raise ValueError("attitude mixture failed to converge")
-    coords = np.array(
-        [_coordinates(s, d) for s, d in zip(states, offsets, strict=True)]
-    )
+    q = attitude_mean([s.attitude for s in states], weights, base.attitude)
+    coords = np.array([s.coordinates(q) for s in states])
     mean = weights @ coords
     p = np.zeros_like(base.covariance)
     for s, w, x in zip(states, weights, coords, strict=True):
@@ -138,6 +120,41 @@ class Bank:
             np.array([m.probability for m in active]),
         )
 
+    def project(self, *, frame: Frame) -> PVA:
+        """Project each active model before combining PVA moments in common axes."""
+        projections: list[PVA] = []
+        weights: list[float] = []
+        for m in self.modes:
+            if not m.probability:
+                continue
+            if not isinstance(m.model, eskf.MotionModel):
+                raise TypeError(
+                    "projection requires a MotionModel for each active mode"
+                )
+            projections.append(
+                filtering.project(
+                    m.state, model=m.model, frame=frame, algorithm=m.algorithm
+                )
+            )
+            weights.append(m.probability)
+        values = np.array(
+            [
+                np.concatenate([v.position, v.velocity, v.acceleration])
+                for v in projections
+            ]
+        )
+        mean = np.asarray(weights) @ values
+        p = np.zeros((9, 9))
+        for v, x, w in zip(projections, values, weights, strict=True):
+            p += w * (v.covariance + np.outer(x - mean, x - mean))
+        return PVA(
+            frame=frame,
+            position=components(mean[:3]),
+            velocity=components(mean[3:6]),
+            acceleration=components(mean[6:]),
+            covariance=covariance(p, 9),
+        )
+
     def predict(
         self,
         *,
@@ -175,16 +192,34 @@ class Bank:
                 if w > 0
             ]
             mixed = _mix(states, column[column > 0] / total)
-            predicted = eskf.predict_motion(
-                mixed,
-                model=destination.model,
-                process_noise=destination.process_noise,
-                gyro=gyro,
-                dt=dt,
-                gyro_std=gyro_std,
-                gyro_walk_std=gyro_walk_std,
-                accel_walk_std=accel_walk_std,
-            )
+            if isinstance(destination.model, eskf.MotionModel):
+                propagate = partial(
+                    filtering.predict,
+                    model=destination.model,
+                    algorithm=destination.algorithm,
+                    process_noise=destination.process_noise,
+                    gyro=gyro,
+                    dt=dt,
+                    gyro_std=gyro_std,
+                    gyro_walk_std=gyro_walk_std,
+                    accel_walk_std=accel_walk_std,
+                )
+                predicted = (
+                    propagate(filtering.RootState.from_state(mixed)).full()
+                    if destination.square_root
+                    else propagate(mixed)
+                )
+            else:
+                predicted = eskf.predict_motion(
+                    mixed,
+                    model=destination.model,
+                    process_noise=destination.process_noise,
+                    gyro=gyro,
+                    dt=dt,
+                    gyro_std=gyro_std,
+                    gyro_walk_std=gyro_walk_std,
+                    accel_walk_std=accel_walk_std,
+                )
             modes.append(replace(destination, state=predicted, probability=total))
         return replace(self, modes=tuple(modes))
 
@@ -214,7 +249,18 @@ class Bank:
             )
             z = np.linalg.solve(chol, innovation)
             logs[i] = log(m.probability) - np.log(np.diag(chol)).sum() - 0.5 * (z @ z)
-            updated.append(replace(m, state=observe(state, measurement, std=std)))
+            if m.square_root:
+                correct = (
+                    filtering.observe_velocity
+                    if velocity
+                    else filtering.observe_position
+                )
+                posterior = correct(
+                    filtering.RootState.from_state(state), measurement, std=std
+                ).full()
+            else:
+                posterior = observe(state, measurement, std=std)
+            updated.append(replace(m, state=posterior))
         weights = np.exp(logs - logs.max())
         weights /= weights.sum()
         return replace(
