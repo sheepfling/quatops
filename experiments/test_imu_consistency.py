@@ -12,6 +12,7 @@ from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.testing import assert_allclose
 from scipy.spatial.transform import Rotation
 
+from experiments import _imu_study
 from experiments import imu_consistency as study
 from experiments.attitude_mekf import Propagation
 
@@ -53,8 +54,10 @@ def test_finer_prediction_converges_to_continuous_reference() -> None:
 
 
 def test_scores_use_covariance_and_independent_trial_count() -> None:
-    assert study._score(np.array([2.0, 3.0]), np.diag([4.0, 9.0])) == pytest.approx(2.0)
-    interval = study._summary([3.0] * 100, 3)
+    assert _imu_study.score(np.array([2.0, 3.0]), np.diag([4.0, 9.0])) == pytest.approx(
+        2.0
+    )
+    interval = _imu_study.summary([3.0] * 100, 3)
     assert interval.mean == interval.expected == 3
     assert interval.lower == pytest.approx(2.539123)
     assert interval.upper == pytest.approx(3.498745)

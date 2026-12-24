@@ -14,40 +14,23 @@ import numpy as np
 from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
-from scipy.stats import chi2
 
+from experiments import _imu_study as study
+from experiments._imu_study import Consistency
 from experiments.attitude_mekf import Propagation, State, observe_vector, predict
 from quatops.python import hamilton
 
 __all__ = ["Consistency", "CovarianceComparison", "Report", "compare_covariance", "run"]
 
 _DT = 0.02
-_GYRO_DENSITY = 0.001
-_ACCEL_DENSITY = 0.015
-_BIAS_STD = 0.01
-_BIAS_WALK = 0.0002
-_ANGLE_STD = 0.02
-_FIELD_STD = 0.01
-_UP = np.array([0.0, 0.0, 9.81])
-_FIELD = np.array([0.8, 0.0, -0.6])
 _CONFIG = ImuConfig(
-    accelerometer=AxisConfig(white_noise_density=_ACCEL_DENSITY),
+    accelerometer=AxisConfig(white_noise_density=study.ACCEL_DENSITY),
     gyroscope=AxisConfig(
-        white_noise_density=_GYRO_DENSITY,
-        turn_on_bias_std=_BIAS_STD,
-        bias_std=_BIAS_WALK,
+        white_noise_density=study.GYRO_DENSITY,
+        turn_on_bias_std=study.BIAS_STD,
+        bias_std=study.BIAS_WALK,
     ),
 )
-
-
-@dataclass(frozen=True)
-class Consistency:
-    """Mean squared normalized error with a two-sided 95% reference interval."""
-
-    mean: float
-    expected: int
-    lower: float
-    upper: float
 
 
 @dataclass(frozen=True)
@@ -77,37 +60,6 @@ class Report:
     covariance_comparison: list[CovarianceComparison]
 
 
-@dataclass(frozen=True)
-class _Trial:
-    nees: float
-    accel_nis: float
-    angle_squared: float
-    bias_squared: float
-    min_eigenvalue: float
-
-
-def _score(error: np.ndarray, covariance: np.ndarray) -> float:
-    return float(error @ np.linalg.solve(covariance, error))
-
-
-def _summary(scores: list[float], dimension: int) -> Consistency:
-    n = len(scores)
-    return Consistency(
-        mean=float(np.mean(scores)),
-        expected=dimension,
-        lower=float(chi2.ppf(0.025, n * dimension) / n),
-        upper=float(chi2.ppf(0.975, n * dimension) / n),
-    )
-
-
-def _initial(q: hamilton.Quaternion) -> State:
-    return State(
-        attitude=q,
-        bias=(0.0, 0.0, 0.0),
-        covariance=np.diag([_ANGLE_STD**2] * 3 + [_BIAS_STD**2] * 3),
-    )
-
-
 def _trial(
     seed: SeedSequence,
     *,
@@ -116,13 +68,13 @@ def _trial(
     rate_scale: float,
     jitter: float,
     method: Propagation,
-) -> _Trial:
+) -> study.Trial:
     imu_seed, attitude_seed, field_seed, clock_seed = seed.spawn(4)
     clock = default_rng(clock_seed)
     imu = ImuModel(_CONFIG, rng=default_rng(imu_seed))
     field_rng = default_rng(field_seed)
-    state = _initial(
-        hamilton.from_rotvec(default_rng(attitude_seed).normal(0, _ANGLE_STD, 3))
+    state = study.initial(
+        hamilton.from_rotvec(default_rng(attitude_seed).normal(0, study.ANGLE_STD, 3))
     )
     truth = Rotation.identity()
     # Fixed position. Integrate specific force without gravity for the model.
@@ -134,27 +86,31 @@ def _trial(
         rate = rate_scale * np.array([0.35, 0.2 * np.sin(t), -0.4])
         end = truth * Rotation.from_rotvec(rate * interval)
         t = t + interval if jitter else (i + 1) * dt
-        sample = imu.measure(t, _UP * t, end.as_matrix())
+        sample = imu.measure(t, study.UP * t, end.as_matrix())
         # Both channels use the axes at the start of the interval.
-        accel_std = _ACCEL_DENSITY / sqrt(sample.dt)
+        accel_std = study.ACCEL_DENSITY / sqrt(sample.dt)
         if i == steps - 1:
             # Score the last accelerometer innovation BEFORE assimilating it.
-            v = np.asarray(hamilton.rotate(hamilton.conjugate(state.attitude), _UP))
-            h = np.asarray(hamilton.skew_matrix(v))
-            s = h @ state.covariance[:3, :3] @ h.T + accel_std**2 * np.eye(3)
-            nis = _score(sample.acceleration - v, s)
+            innovation = study.vector_innovation(
+                state, study.UP, sample.acceleration, accel_std
+            )
+            nis = study.score(innovation.residual, innovation.covariance)
         state = observe_vector(
-            state, world=_UP, body=sample.acceleration, std=accel_std
+            state, world=study.UP, body=sample.acceleration, std=accel_std
         )
         if i % 5 == 0:
-            field = truth.inv().apply(_FIELD) + field_rng.normal(0, _FIELD_STD, 3)
-            state = observe_vector(state, world=_FIELD, body=field, std=_FIELD_STD)
+            field = truth.inv().apply(study.FIELD) + field_rng.normal(
+                0, study.FIELD_STD, 3
+            )
+            state = observe_vector(
+                state, world=study.FIELD, body=field, std=study.FIELD_STD
+            )
         state = predict(
             state,
             sample.angular_rate,
             dt=sample.dt,
-            gyro_std=_GYRO_DENSITY / sqrt(sample.dt),
-            bias_walk_std=_BIAS_WALK,
+            gyro_std=study.GYRO_DENSITY / sqrt(sample.dt),
+            bias_walk_std=study.BIAS_WALK,
             method=method,
         )
         truth = end
@@ -162,18 +118,7 @@ def _trial(
     # The checkpoint is ground truth for evaluation only, never a filter input.
     if nis is None:
         raise ValueError("at least one interval is required")
-    checkpoint = imu.snapshot()
-    bias = np.asarray(checkpoint.gyroscope_turn_on_bias) + checkpoint.gyroscope_bias
-    estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
-    angle_error = (estimate.inv() * truth).as_rotvec()
-    bias_error = bias - state.bias
-    return _Trial(
-        nees=_score(np.concatenate([angle_error, bias_error]), state.covariance),
-        accel_nis=nis,
-        angle_squared=float(angle_error @ angle_error),
-        bias_squared=float(bias_error @ bias_error),
-        min_eigenvalue=float(np.linalg.eigvalsh(state.covariance)[0]),
-    )
+    return study.terminal(state, truth, imu, nis)
 
 
 def run(
@@ -216,8 +161,8 @@ def run(
         rate_scale=rate_scale,
         jitter=jitter,
         min_terminal_eigenvalue=min(r.min_eigenvalue for r in results),
-        nees=_summary([r.nees for r in results], 6),
-        accel_nis=_summary([r.accel_nis for r in results], 3),
+        nees=study.summary([r.nees for r in results], 6),
+        accel_nis=study.summary([r.accel_nis for r in results], 3),
         attitude_rmse_rad=sqrt(np.mean([r.angle_squared for r in results])),
         bias_rmse_rad_s=sqrt(np.mean([r.bias_squared for r in results])),
         covariance_comparison=compare_covariance(method=method),
@@ -229,15 +174,15 @@ def _fixed_step(state: State, dt: float, method: Propagation) -> State:
         state,
         (0.35, 0.2, -0.4),
         dt=dt,
-        gyro_std=_GYRO_DENSITY / sqrt(dt),
-        bias_walk_std=_BIAS_WALK,
+        gyro_std=study.GYRO_DENSITY / sqrt(dt),
+        bias_walk_std=study.BIAS_WALK,
         method=method,
     )
 
 
 def compare_covariance(*, method: Propagation = "sola") -> list[CovarianceComparison]:
     """Compare repeated predictions with one frozen one-second Van Loan step."""
-    initial = _initial((1, 0, 0, 0))
+    initial = study.initial((1, 0, 0, 0))
     reference = _fixed_step(initial, 1.0, "van_loan").covariance
     comparisons = []
     for hz in (10, 50, 100, 200):
@@ -260,7 +205,7 @@ class _Timing:
 
 def _prediction_timing(method: Propagation, dt: float) -> _Timing:
     """Measure first and warmed predictions before simulation uses this method."""
-    state = _initial((1, 0, 0, 0))
+    state = study.initial((1, 0, 0, 0))
     timer = Timer(lambda: _fixed_step(state, dt, method))
     first = timer.timeit(number=1)
     timer.timeit(number=10)

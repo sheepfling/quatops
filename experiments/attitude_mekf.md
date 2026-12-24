@@ -311,3 +311,74 @@ done
 
 Use the one-step runs for timing only. Use the larger paired scenarios
 above with `--include-numba` to assess estimator accuracy.
+
+## Controlled qualification suite
+
+Use [the qualification runner](mekf_qualification.py) to hold the aiding
+schedule fixed while changing the gyro rate. Use the Monte Carlo environment
+above. The default predictor is Solà. Run these commands from the repository
+root.
+
+```sh
+.venv-imu/bin/python -m pytest -q tests/test_attitude_mekf.py experiments/test_imu_consistency.py experiments/test_mekf_qualification.py
+mkdir -p build/imu
+.venv-imu/bin/python -m experiments.mekf_qualification --trials 50 --seed 2027 > build/imu/qualification.json
+.venv-imu/bin/python -m experiments.mekf_qualification --case low_rate --seconds 3600 --trials 1 > build/imu/hour.json
+```
+
+Use `--case` for one scenario and `--method` for one prediction method.
+Repeat a suite with the same seed to compare methods. Cases share random
+streams by design. Treat trials within a case as independent and compare
+cases in pairs. A single hour-long trial checks numerical endurance only.
+
+| Cases | Controlled change from the six-second constant-turn baseline |
+| --- | --- |
+| `constant`, `stationary`, `tumbling`, `aggressive` | Sample a common continuous attitude trajectory at the selected sensor times. The aggressive trajectory runs the tumbling motion at five times the speed. |
+| `low_rate`, `high_rate` | Change the gyro from 50 Hz to 10 or 100 Hz. The accelerometer stays at 10 Hz and the simulated field at 5 Hz. |
+| `quiet`, `noisy` | Multiply both IMU white-noise densities, turn-on gyro bias standard deviation and bias walk strength by 0.25 or 4. The filter receives matching noise parameters. These are synthetic levels without manufacturer calibration. |
+| `field_gap`, `stationary_gap` | Drop the middle third of field updates, respectively during a constant turn and at rest. Continue generating each missing observation so the recovery noise stream stays paired. |
+
+For custom aligned clocks, each aiding frequency must divide the gyro rate.
+Choose a duration divisible by three for the checkpoint comparisons.
+
+```python
+from experiments.mekf_qualification import Scenario, qualify
+
+case = Scenario(seconds=12, gyro_hz=100, accel_hz=20, field_hz=4, field_gap=True)
+report = qualify(case, method="closed_form", seed=47, trials=10)
+print(report.nees, report.end)
+```
+
+The simulator uses independent model instances for the gyro and accelerometer.
+Each integrates over its own interval. Accelerometer increments use the
+start axes, so this offline study applies their equivalent specific-force
+measurements at the interval start. This assumes fixed position, constant
+world specific force and no transport latency. It does not simulate delayed
+fusion. The same seed reproduces identical aiding inputs across gyro rates.
+Gyro noise is sampled on each rate's own grid.
+
+### Interpret the report
+
+- `nees`, `accel_nis` and `field_nis` use independent terminal trial scores as
+  described above. Each measurement score uses that sensor's last available
+  pre-update residual. The three scores have separate reference intervals.
+- `accel_lag_one` and `field_lag_one` average the dot product of consecutive
+  Cholesky-whitened innovations divided by three. Pairs never bridge an
+  outage. A missing pair gives JSON null. Values near zero are a diagnostic
+  for short-term correlation. Other lags and individual axes can still
+  exhibit structure.
+- `converged_trials` counts trials with a full second of consecutive predicted
+  attitude samples below one degree of truth error. `median_convergence_s`
+  is the median time when this first completes among successful trials.
+  This criterion measures attitude settling only. Inspect bias RMSE separately.
+- `first_third`, `second_third` and `end` report ensemble means of the
+  filter's standard deviations along the estimated world vertical in body
+  coordinates. They measure predicted uncertainty in local heading and the
+  corresponding gyro-bias component, in rad and rad/s. The first two points
+  precede the outage and the resumption of field updates. Compare with the
+  matching continuously aided case. A projection onto the vertical is a
+  local rotation error, distinct from Euler yaw near a singularity.
+
+The filter consumes public QuatOps operations. The simulator and diagnostics
+depend on the filter, with no reverse imports into QuatOps. Keep the study
+files and generated reports outside the wheel and source distribution.

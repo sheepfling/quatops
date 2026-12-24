@@ -19,7 +19,9 @@ Install optional experiment dependencies when needed:
 ```
 
 For the [attitude and gyro-bias Monte Carlo study](attitude_mekf.md#monte-carlo-consistency-with-synthetic-imu-increments),
-use its separate Python 3.11+ setup and opt-in tests.
+use its separate Python 3.11+ setup and opt-in tests. The
+[controlled qualification suite](attitude_mekf.md#controlled-qualification-suite)
+compares aligned sensor clocks, motion, noise and heading outages.
 
 ## Script commands
 
