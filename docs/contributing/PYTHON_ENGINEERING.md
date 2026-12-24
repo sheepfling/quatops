@@ -8,7 +8,13 @@ deviate. A **may** is optional.
 
 ## Compatibility decisions
 
-**Python 3.9 is intentional for this alpha.** Preserve it during cleanup,
+The estimator under `packages/quatops-estimation` and the checkout-only
+`qualification` suite use Python 3.12+ and native type statements. Keep their
+dependencies out of the root distribution. Use independent estimator versions
+and prefix its Git tags with `quatops-estimation-v`. Root version discovery
+accepts numeric and `v`-prefixed release tags.
+
+**Python 3.9 is intentional for the QuatOps core alpha and shared CLI.** Preserve it during cleanup,
 typing and documentation work. The general Python 3.12 baseline and the
 3.12/3.15 Numba checks do not change the package minimum. Raising the floor
 requires an explicit breaking-change decision. Revisit these exceptions

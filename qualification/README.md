@@ -1,10 +1,12 @@
 # Attitude and gyro bias with a multiplicative EKF
 
-Run the stationary example and the independent tests from a development checkout.
+Run from the repository root with Python 3.12+. The wheel check builds both
+distributions from source archives in a fresh environment. It runs the
+stationary example before installing SciPy or Numba, then exercises all
+four predictors against independent references.
 
 ```sh
-.venv/bin/python experiments/run.py attitude-mekf
-.venv/bin/python -m pytest -q tests/test_attitude_mekf.py
+python3.12 -m scripts.ci --package quatops-estimation
 ```
 
 The example starts tilted with an incorrect heading. A stationary gyro
@@ -16,7 +18,7 @@ measurements and a fixed random seed.
 
 ## What the filter estimates
 
-[The experiment](attitude_mekf.py) keeps a unit Hamilton **wxyz** quaternion
+[The filter](../packages/quatops-estimation/src/quatops_estimation/mekf.py) keeps a unit Hamilton **wxyz** quaternion
 that maps body vectors into world coordinates and a three-axis gyro bias.
 The Kalman step operates on a six-dimensional error. The first three
 coordinates are local rotation errors in radians, the last three are additive
@@ -28,7 +30,7 @@ prediction, measurement, injection and reset.
 ```python
 import numpy as np
 
-from experiments.attitude_mekf import State, observe_vector, predict
+from quatops_estimation.mekf import State, observe_vector, predict
 
 estimate = State(
     attitude=(1.0, 0.0, 0.0, 0.0),
@@ -77,7 +79,7 @@ angle block. Quaternion sign changes preserve the measured orientation.
 
 The reset uses the SO(3) right Jacobian at the injected increment.
 Its first-order expansion is Solà's `I − [δθ]×/2` in (294).
-The [tests](../tests/test_attitude_mekf.py) differentiate the actual
+The [tests](../packages/quatops-estimation/tests/test_mekf.py) differentiate the actual
 re-centering map and the vector measurement with independent SciPy rotations.
 
 This checkout-only study assumes small errors and synchronized, independent
@@ -89,14 +91,15 @@ estimation. These checks are separate from the published operation catalog.
 
 The [consistency study](imu_consistency.py) uses
 [imu-error-model 0.1.3](https://pypi.org/project/imu-error-model/0.1.3/).
-Use a separate Python 3.11+ environment for this optional dependency. The
-main package and ordinary CI still support Python 3.9. From a checkout run
+The following check creates a reusable `.venv-qualification` with editable
+installs of both packages, the optional predictors and the external sensor
+model. Only this study needs the simulator. On Windows substitute
+`.venv-qualification\Scripts\python.exe` for the interpreter path.
 
 ```sh
-python3.12 -m venv .venv-imu
-.venv-imu/bin/python -m pip install -e . -r experiments/imu_requirements.txt
-.venv-imu/bin/python -m pytest -q tests/test_attitude_mekf.py experiments/test_imu_consistency.py
-.venv-imu/bin/python -m experiments.imu_consistency --seed 47 --trials 100 --steps 100
+python3.12 -m scripts.ci qualification
+.venv-qualification/bin/python -m qualification.demo
+.venv-qualification/bin/python -m qualification.imu_consistency --seed 47 --trials 100 --steps 100
 ```
 
 The command prints JSON. Redirect it to a local file to compare runs.
@@ -242,11 +245,11 @@ the three standard methods. The JSON object has one entry per method. Use
 continues to select Solà and Van Loan.
 
 ```sh
-.venv-imu/bin/python -m experiments.imu_consistency --method all --timing
-.venv-imu/bin/python -m experiments.imu_consistency --method all --dt 0.1 --steps 20
-.venv-imu/bin/python -m experiments.imu_consistency --method all --rate-scale 10
-.venv-imu/bin/python -m experiments.imu_consistency --method all --jitter 0.3
-.venv-imu/bin/python -m experiments.imu_consistency --method all --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 --trials 1000 --seed 2026
+.venv-qualification/bin/python -m qualification.imu_consistency --method all --timing
+.venv-qualification/bin/python -m qualification.imu_consistency --method all --dt 0.1 --steps 20
+.venv-qualification/bin/python -m qualification.imu_consistency --method all --rate-scale 10
+.venv-qualification/bin/python -m qualification.imu_consistency --method all --jitter 0.3
+.venv-qualification/bin/python -m qualification.imu_consistency --method all --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 --trials 1000 --seed 2026
 ```
 
 - `dt` is nominal. Each jittered interval is uniform between
@@ -269,7 +272,7 @@ continues to select Solà and Van Loan.
   state validation and excludes sensor generation, corrections and startup.
   Record BLAS thread settings when comparing timings across machines.
 - For Van Loan, the one-second comparison checks whether splitting an
-  interval changes the result. The [independent tests](../tests/test_attitude_mekf.py)
+  interval changes the result. The [independent tests](../packages/quatops-estimation/tests/test_mekf.py)
   also integrate the covariance differential equation numerically at a
   nonzero rate and verify the analytic zero-rate bias-noise blocks.
 
@@ -282,13 +285,12 @@ propagates the covariance and adds the integrated noise. State validation
 and quaternion updates run on every call. SciPy supplies the linear algebra
 support for Numba's matrix products.
 
-Install the existing performance extra in the study environment. The
+The qualification command installs the performance extra. The
 default demo and `--method all` continue to work without Numba.
 
 ```sh
-.venv-imu/bin/python -m pip install -e '.[performance]'
-.venv-imu/bin/python -m experiments.imu_consistency --method all --include-numba --timing
-.venv-imu/bin/python -m experiments.imu_consistency --method numba --timing
+.venv-qualification/bin/python -m qualification.imu_consistency --method all --include-numba --timing
+.venv-qualification/bin/python -m qualification.imu_consistency --method numba --timing
 ```
 
 The first explicit `predict(..., method="numba")` loads the compiler and
@@ -304,7 +306,7 @@ with a new cache directory. The first run populates it. Compare
 ```sh
 cache_dir=$(mktemp -d)
 for pass in 1 2; do
-    NUMBA_CACHE_DIR="$cache_dir" .venv-imu/bin/python -m experiments.imu_consistency \
+    NUMBA_CACHE_DIR="$cache_dir" .venv-qualification/bin/python -m qualification.imu_consistency \
         --method numba --timing --trials 1 --steps 1
 done
 ```
@@ -320,10 +322,10 @@ above. The default predictor is Solà. Run these commands from the repository
 root.
 
 ```sh
-.venv-imu/bin/python -m pytest -q tests/test_attitude_mekf.py experiments/test_imu_consistency.py experiments/test_mekf_qualification.py
+python3.12 -m scripts.ci qualification
 mkdir -p build/imu
-.venv-imu/bin/python -m experiments.mekf_qualification --trials 50 --seed 2027 > build/imu/qualification.json
-.venv-imu/bin/python -m experiments.mekf_qualification --case low_rate --seconds 3600 --trials 1 > build/imu/hour.json
+.venv-qualification/bin/python -m qualification.mekf_qualification --trials 50 --seed 2027 > build/imu/qualification.json
+.venv-qualification/bin/python -m qualification.mekf_qualification --case low_rate --seconds 3600 --trials 1 > build/imu/hour.json
 ```
 
 Use `--case` for one scenario and `--method` for one prediction method.
@@ -342,7 +344,7 @@ For custom aligned clocks, each aiding frequency must divide the gyro rate.
 Choose a duration divisible by three for the checkpoint comparisons.
 
 ```python
-from experiments.mekf_qualification import Scenario, qualify
+from qualification.mekf_qualification import Scenario, qualify
 
 case = Scenario(seconds=12, gyro_hz=100, accel_hz=20, field_hz=4, field_gap=True)
 report = qualify(case, method="closed_form", seed=47, trials=10)

@@ -58,5 +58,22 @@ jobs:
           tar -xzf quatops-*.tar.gz
           cd quatops-*/
           test ! -d experiments
+          test ! -d packages
+          test ! -d qualification
           python -m pytest --collect-only -qq
           python -m pytest -q tests/test_local_ci.py tests/test_discovery.py
+
+  estimation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build and test isolated distributions
+        run: python -m scripts.ci --package quatops-estimation
+      - name: Test synthetic IMU qualification
+        run: python -m scripts.ci qualification

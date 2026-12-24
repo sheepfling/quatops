@@ -1,4 +1,4 @@
-"""Independent checks of the checkout-only local-error attitude filter."""
+"""Independent checks of the local-error attitude filter."""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ from numpy.testing import assert_allclose
 from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
-from experiments.attitude_mekf import (
+from quatops.python.hamilton import Quaternion
+from quatops_estimation.mekf import (
     Propagation,
     State,
     observe_attitude,
     observe_vector,
     predict,
 )
-from quatops.python.hamilton import Quaternion
 
 _NUMBA = pytest.param(
     "numba",

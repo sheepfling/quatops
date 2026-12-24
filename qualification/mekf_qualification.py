@@ -7,21 +7,21 @@ from dataclasses import asdict, dataclass, replace
 from json import dumps
 from math import radians, sqrt
 from statistics import median
-from typing import Literal, Optional, get_args
+from typing import Literal, get_args
 
 import numpy as np
 from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
-from experiments import _imu_study as study
-from experiments._imu_study import Consistency
-from experiments.attitude_mekf import Propagation, State, observe_vector, predict
+from qualification import _imu_study as study
+from qualification._imu_study import Consistency
 from quatops.python import hamilton
+from quatops_estimation.mekf import Propagation, State, observe_vector, predict
 
 __all__ = ["Motion", "Qualification", "Scenario", "VerticalUncertainty", "qualify"]
 
-Motion = Literal["stationary", "constant", "tumbling", "aggressive"]
+type Motion = Literal["stationary", "constant", "tumbling", "aggressive"]
 
 
 @dataclass(frozen=True)
@@ -44,7 +44,7 @@ class Scenario:
             raise ValueError("duration and frequencies must be positive integers")
         if self.gyro_hz % self.accel_hz or self.gyro_hz % self.field_hz:
             raise ValueError("aiding rates must divide the gyro rate")
-        if self.motion not in get_args(Motion):
+        if self.motion not in get_args(Motion.__value__):
             raise ValueError("unknown motion")
         if not np.isfinite(self.noise_scale) or self.noise_scale <= 0:
             raise ValueError("noise scale must be positive and finite")
@@ -79,9 +79,9 @@ class _Sample:
     field_updates: int
     terminal: study.Trial
     field_nis: float
-    accel_lag: Optional[float]
-    field_lag: Optional[float]
-    convergence_s: Optional[float]
+    accel_lag: float | None
+    field_lag: float | None
+    convergence_s: float | None
     first_third: VerticalUncertainty
     second_third: VerticalUncertainty
     end: VerticalUncertainty
@@ -101,11 +101,11 @@ class Qualification:
     accel_nis: Consistency
     field_nis: Consistency
     accel_lag_one: float
-    field_lag_one: Optional[float]
+    field_lag_one: float | None
     attitude_rmse_rad: float
     bias_rmse_rad_s: float
     converged_trials: int
-    median_convergence_s: Optional[float]
+    median_convergence_s: float | None
     first_third: VerticalUncertainty
     second_third: VerticalUncertainty
     end: VerticalUncertainty
@@ -115,7 +115,7 @@ class _Innovations:
     """Stream pre-fit whitened residuals without keeping a trajectory."""
 
     def __init__(self) -> None:
-        self.previous: Optional[np.ndarray] = None
+        self.previous: np.ndarray | None = None
         self.count: int = 0
         self.pairs: int = 0
         self.product: float = 0.0
@@ -141,7 +141,7 @@ class _Innovations:
         return float(self.previous @ self.previous)
 
     @property
-    def lag(self) -> Optional[float]:
+    def lag(self) -> float | None:
         return self.product / (3 * self.pairs) if self.pairs else None
 
 
@@ -307,7 +307,7 @@ def _main() -> None:
     parser.add_argument("--seconds", type=int, default=6)
     parser.add_argument("--seed", type=int, default=47)
     parser.add_argument("--trials", type=int, default=10)
-    parser.add_argument("--method", choices=get_args(Propagation), default="sola")
+    parser.add_argument("--method", choices=get_args(Propagation.__value__), default="sola")
     parser.add_argument("--case", choices=[*_suite(Scenario()), "all"], default="all")
     args = parser.parse_args()
     try:

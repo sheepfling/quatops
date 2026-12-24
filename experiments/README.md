@@ -18,16 +18,15 @@ Install optional experiment dependencies when needed:
 .venv/bin/python -m pip install -e '.[experiments]'
 ```
 
-For the [attitude and gyro-bias Monte Carlo study](attitude_mekf.md#monte-carlo-consistency-with-synthetic-imu-increments),
-use its separate Python 3.11+ setup and opt-in tests. The
-[controlled qualification suite](attitude_mekf.md#controlled-qualification-suite)
+For the [attitude and gyro-bias Monte Carlo study](../qualification/README.md#monte-carlo-consistency-with-synthetic-imu-increments),
+use its separate Python 3.12+ setup and opt-in tests. The
+[controlled qualification suite](../qualification/README.md#controlled-qualification-suite)
 compares aligned sensor clocks, motion, noise and heading outages.
 
 ## Script commands
 
 | Command | Purpose | Requirements |
 | --- | --- | --- |
-| [`attitude-mekf`](attitude_mekf.md) | Estimate Hamilton attitude and gyro bias with a local error-state Kalman filter | NumPy |
 | `check-homogeneous` | Compare rotation prototypes with exact rational cases | NumPy |
 | `homogeneous-scalar` | Run a scalar rotation prototype example | None |
 | `homogeneous-numpy` | Run a batched NumPy rotation prototype example | NumPy |

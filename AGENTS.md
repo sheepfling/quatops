@@ -19,6 +19,17 @@ roles. Preserve the mathematical tuple layouts and public unpacking contracts.
 Reuse stable immutable values. Explain any copy by the ownership, snapshot,
 normalization or interoperability requirement it serves.
 
+## Choose the package
+
+- Keep quaternion operations in the root QuatOps distribution (Python 3.9+).
+  Run `python3 -m scripts.ci --package quatops` or the equivalent default.
+- Keep attitude filters in [quatops-estimation](packages/quatops-estimation/README.md)
+  (Python 3.12+). Consume public QuatOps operations. Verify both wheels with
+  `python3.12 -m scripts.ci --package quatops-estimation`.
+- Keep `imu-error-model` external and test-only. Run
+  `python3.12 -m scripts.ci qualification` for [sensor studies](qualification/README.md).
+  Neither distribution imports qualification code.
+
 ## Reuse quaternion operations
 
 Recommend Hamilton for new code. Use `quatops.python.hamilton` for tuples

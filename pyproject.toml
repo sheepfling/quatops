@@ -75,6 +75,7 @@ where = ["src"]
 quatops = ["py.typed"]
 
 [tool.setuptools_scm]
+git_describe_command = "git describe --dirty --tags --long --match v[0-9]* --match [0-9]*"
 fallback_version = "0.1.0a0"
 version_scheme = "no-guess-dev"
 local_scheme = "no-local-version"
@@ -119,7 +120,7 @@ include = [
 target-version = "py39"
 
 [tool.ruff.lint.isort]
-known-first-party = ["experiments", "quatops", "scripts", "tests"]
+known-first-party = ["experiments", "qualification", "quatops", "quatops_estimation", "scripts", "tests"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

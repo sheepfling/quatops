@@ -146,6 +146,18 @@ and run the [two-version check](https://github.com/sheepfling/quatops/blob/main/
 python3 -m scripts.ci numba
 ```
 
+### Attitude estimation
+
+For a Hamilton attitude and gyro bias MEKF, see the separate
+`packages/quatops-estimation` distribution and `qualification/README.md`
+in a full checkout. Both use Python 3.12+. The root install and default CI
+remain scoped to QuatOps. Run the wheel checks and sensor studies separately.
+
+```sh
+python3.12 -m scripts.ci --package quatops-estimation
+python3.12 -m scripts.ci qualification
+```
+
 ## Documentation and compatibility
 
 The [API contract](https://github.com/sheepfling/quatops/blob/main/docs/API.md) covers storage rules, available operations,

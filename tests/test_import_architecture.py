@@ -44,8 +44,11 @@ def test_first_party_imports_are_acyclic() -> None:
         package = name if path.name == "__init__.py" else name.rpartition(".")[0]
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for target in _imports(tree, package):
-            if name.startswith("quatops."):
-                assert target.split(".")[0] not in {"tests", "scripts", "experiments"}, name
+            if name == "quatops" or name.startswith("quatops."):
+                assert target.split(".")[0] not in {
+                    "tests", "scripts", "experiments", "qualification",
+                    "imu_error_model", "quatops_estimation",
+                }, name
             if target in modules and target != name:
                 graph.add(name, target)
     graph.prepare()  # CycleError includes the actual dependency path.

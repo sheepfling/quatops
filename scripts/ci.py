@@ -81,7 +81,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "check",
         nargs="?",
-        choices=["all", "setup", "numba", *CHECKS],
+        choices=["all", "setup", "numba", "qualification", *CHECKS],
         default="all",
         help="Default: routine checks. Use numba for Python 3.12 and 3.15, setup to refresh .venv.",
     )
@@ -90,7 +90,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         action="store_true",
         help="Run with the current interpreter and preinstalled tools, as in CI.",
     )
+    parser.add_argument(
+        "--package", choices=["quatops", "quatops-estimation"],
+        help="Default: quatops. Estimation builds and tests isolated wheels.",
+    )
     args = parser.parse_args(argv)
+    if args.package == "quatops-estimation" or args.check == "qualification":
+        if args.current or args.check not in ("all", "qualification") or (
+            args.check == "qualification" and args.package is not None
+        ):
+            parser.error("use --package quatops-estimation or qualification separately")
+        if not (ROOT / "qualification/ci.py").exists():
+            parser.error("estimation checks require the full repository checkout")
+        if sys.version_info < (3, 12):
+            parser.error("estimation checks require Python 3.12+")
+        return subprocess.call(
+            [sys.executable, "-m", "qualification.ci", args.check], cwd=ROOT
+        )
     if args.current and args.check == "setup":
         parser.error("setup installs only into the checkout's .venv")
     if args.current and args.check == "numba":

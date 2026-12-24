@@ -1,4 +1,4 @@
-"""Checks for the opt-in, independently clocked qualification experiments."""
+"""Checks for the opt-in, independently clocked qualification trials."""
 
 from dataclasses import replace
 
@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from experiments import mekf_qualification as suite
-from experiments.attitude_mekf import State
+from qualification import mekf_qualification as suite
+from quatops_estimation.mekf import State
 
 
 def test_gyro_sweep_keeps_aiding_inputs_fixed(monkeypatch: pytest.MonkeyPatch) -> None:

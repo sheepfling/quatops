@@ -1,0 +1,2 @@
+# External sensor simulator for qualification only (Python 3.12+).
+imu-error-model==0.1.3

@@ -9,8 +9,8 @@ from imu_error_model import ImuModel
 from scipy.spatial.transform import Rotation
 from scipy.stats import chi2
 
-from experiments.attitude_mekf import State
 from quatops.python import hamilton
+from quatops_estimation.mekf import State
 
 GYRO_DENSITY = 0.001
 ACCEL_DENSITY = 0.015

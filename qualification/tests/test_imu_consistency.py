@@ -1,5 +1,6 @@
 """Opt-in integration and reference tests for the IMU consistency study."""
 
+import itertools
 import json
 import os
 import subprocess
@@ -12,9 +13,9 @@ from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.testing import assert_allclose
 from scipy.spatial.transform import Rotation
 
-from experiments import _imu_study
-from experiments import imu_consistency as study
-from experiments.attitude_mekf import Propagation
+from qualification import _imu_study
+from qualification import imu_consistency as study
+from quatops_estimation.mekf import Propagation
 
 
 def test_initial_sample_and_rotating_interval_use_start_axes() -> None:
@@ -48,7 +49,7 @@ def test_finer_prediction_converges_to_continuous_reference() -> None:
     results = study.compare_covariance()
     assert [entry.dt for entry in results] == [0.1, 0.02, 0.01, 0.005]
     assert all(
-        0 < b.relative_error < a.relative_error for a, b in zip(results, results[1:])
+        0 < b.relative_error < a.relative_error for a, b in itertools.pairwise(results)
     )
     assert results[-1].relative_error < 0.0004
 
@@ -190,7 +191,7 @@ def test_compiled_timing_requires_jit() -> None:
         [
             sys.executable,
             "-m",
-            "experiments.imu_consistency",
+            "qualification.imu_consistency",
             "--method",
             "numba",
             "--timing",

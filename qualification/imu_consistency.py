@@ -15,10 +15,10 @@ from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
-from experiments import _imu_study as study
-from experiments._imu_study import Consistency
-from experiments.attitude_mekf import Propagation, State, observe_vector, predict
+from qualification import _imu_study as study
+from qualification._imu_study import Consistency
 from quatops.python import hamilton
+from quatops_estimation.mekf import Propagation, State, observe_vector, predict
 
 __all__ = ["Consistency", "CovarianceComparison", "Report", "compare_covariance", "run"]
 
@@ -219,7 +219,7 @@ def _main() -> None:
     parser.add_argument("--trials", type=int, default=100)
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--seed", type=int, default=47)
-    methods = get_args(Propagation)
+    methods = get_args(Propagation.__value__)
     parser.add_argument("--method", choices=(*methods, "both", "all"), default="sola")
     parser.add_argument(
         "--include-numba",

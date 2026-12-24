@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from math import degrees, hypot, isfinite, sin
-from typing import Literal, Optional
+from math import hypot, isfinite, sin
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -20,7 +20,7 @@ from quatops.python import hamilton
 __all__ = ["Propagation", "State", "observe_attitude", "observe_vector", "predict"]
 
 
-Propagation = Literal["sola", "van_loan", "closed_form", "numba"]
+type Propagation = Literal["sola", "van_loan", "closed_form", "numba"]
 
 _I3 = np.eye(3)
 _I3.flags.writeable = False
@@ -51,6 +51,7 @@ class State:
     covariance: np.ndarray
 
     def __post_init__(self) -> None:
+        """Normalize attitude and validate the covariance snapshot."""
         x, y, z = _vector(self.bias)
         p = np.asarray(self.covariance)
         if p.shape != (6, 6) or p.dtype.kind not in "iuf" or not np.isfinite(p).all():
@@ -148,12 +149,12 @@ def _compiled_covariance() -> Callable[
         float,
         float,
         float,
-        Optional[np.ndarray],
+        np.ndarray | None,
     ],
     np.ndarray,
 ]:
     """Load optional JIT dependencies only on an explicit numba prediction."""
-    from numba import njit  # noqa: PLC0415 - optional experiment backend
+    from numba import njit  # noqa: PLC0415 - optional performance extra
 
     compiled = njit(cache=True)(_propagate_covariance)
     if compiled is _propagate_covariance:
@@ -169,7 +170,7 @@ def _propagate_covariance(
     angle_variance: float,
     bias_variance: float,
     theta: float,
-    k: Optional[np.ndarray],
+    k: np.ndarray | None,
 ) -> np.ndarray:
     """Apply the transition and noise, integrating bias walk when K is supplied."""
     f = np.eye(6)
@@ -214,7 +215,7 @@ def _van_loan(
     bias_walk_std: float,
 ) -> np.ndarray:
     """Integrate local angle and bias covariance at a constant corrected rate."""
-    from scipy.linalg import expm  # noqa: PLC0415 - keep the default demo NumPy-only
+    from scipy.linalg import expm  # noqa: PLC0415 - optional van-loan extra
 
     f = np.zeros((6, 6))
     f[:3, :3] = -np.asarray(hamilton.skew_matrix(rate))
@@ -275,29 +276,3 @@ def observe_attitude(
     """Fuse an independent body-to-world attitude with local per-axis std in radians."""
     residual = hamilton.boxminus(measured, state.attitude, frame="body")
     return _correct(state, np.asarray(residual), np.eye(3, 6), std)
-
-
-def _demo() -> None:
-    # Level, stationary platform. Two nonparallel references constrain heading.
-    initial = State(
-        attitude=hamilton.from_rotvec((0.08, -0.05, 0.12)),
-        bias=(0.0, 0.0, 0.0),
-        covariance=np.diag([0.2**2] * 3 + [0.05**2] * 3),
-    )
-    bias = (0.01, -0.02, 0.015)
-    state = initial
-    for i in range(500):
-        state = predict(state, bias, dt=0.01, gyro_std=0.002, bias_walk_std=0.0001)
-        if (i + 1) % 10 == 0:
-            for axis in ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)):
-                state = observe_vector(state, world=axis, body=axis, std=0.01)
-    for label, estimate in {"initial": initial, "after 5 s": state}.items():
-        angle = hamilton.rotation_distance(estimate.attitude, (1, 0, 0, 0))
-        print(
-            f"{label}: attitude error {degrees(angle):.5f} deg, bias {estimate.bias} rad/s"
-        )
-    print(f"simulated gyro bias: {bias} rad/s")
-
-
-if __name__ == "__main__":
-    _demo()
