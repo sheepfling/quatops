@@ -111,6 +111,94 @@ share the first eight histories of the longer study. The MEKF has no
 separate Davis hybrid rule. This experiment assumes an absolute tracker
 and does not establish unaided global acquisition.
 
+## Vector-only acquisition and drift
+
+After the quick setup, run the [vector study](vector_stress.py) and
+[coupled navigation study](coupled_stress.py) from the repository root.
+Each emits one JSON record per condition. Trial indices share sensor draws
+across conditions within each study. The short regression suite runs in CI.
+
+```sh
+.venv-qualification/bin/python -m pytest -q qualification/tests/test_reconstruction.py
+.venv-qualification/bin/python -m qualification.vector_stress --seed 2027 --trials 32
+.venv-qualification/bin/python -m qualification.vector_stress --case drift --drift-s 3600 --trials 4
+.venv-qualification/bin/python -m qualification.coupled_stress --seed 2027 --trials 32
+```
+
+Start from a random SciPy rotation. A static accelerometer sees world up
+(9.81 m/s²) in body axes and an independent field sensor sees a nonparallel
+unit reference. Hamilton `align_vectors` fits body to world with inverse
+variance weights (0.04 m/s² and 0.01 field units per axis). Initial RMS
+angle error was 0.974° over 32 trials. The initial covariance uses a fixed
+0.02 rad per axis. This study does not calibrate the alignment covariance.
+
+The six-state MEKF turns at varying rates with 10 Hz noisy gyro input and
+bias walk. After two seconds of vector tracking, apply a five-second
+disturbance or withhold both references for the requested drift interval.
+Score recovery over the next five seconds. Eleven consecutive samples
+below 1° span a full second. Median time excludes failures. The angular
+errors below are RMS at the last disturbed epoch and at the final epoch.
+
+| Condition | End of disturbance, baseline / protected | Final, protected | Recovered, baseline / protected |
+|---|---:|---:|---:|
+| Clean | 0.21° / 0.21° | 0.18° | 32 / 32 |
+| World acceleration (4, −2, 0) m/s² | 25.56° / 0.64° | 0.18° | 1 / 32 |
+| Field rotated 60° around vertical | 72.12° / 0.80° | 0.18° | 0 / 32 |
+| Both disturbances | 56.94° / 1.69° | 0.18° | 0 / 32 |
+| Persistent false tracker heading | 65.37° / 1.69° | 0.14° | 0 / 32 |
+| Five minutes gyro only | 56.81° / 56.81° | 0.24° | 25 / 32 |
+
+Protection depends on the available evidence. These are experimental
+policies in the simulation. The installed filter retains its existing defaults.
+
+- During vector tracking, compare independent 16.27 NIS gates with
+  unconditional fusion. The rotated field retains its magnitude.
+- In the tracker case, switch to absolute fixes after startup. A fixed
+  60° world yaw offset preserves relative body rotations. Compare trusting
+  each fix with requiring agreement within 0.08 rad of a fresh, independent
+  two-vector fit. The check excluded all 1,600 faulty fixes and admitted
+  all 1,600 subsequent clean ones. This assumes reliable reference vectors.
+  Acceleration or correlated field errors can defeat that assumption.
+- After an outage, compare ordinary vector updates with reinitialization
+  from two consecutive vector fits agreeing within 0.08 rad after gyro
+  propagation. Keep the bias marginal, discard stale cross-correlation
+  and use the second fit once. The median protected recovery took 1.2 s.
+  In four separate hour-long replays both policies recovered in every
+  run, even though the worst sampled angle approached 180°. The angle
+  can wrap during drift. Final error alone misses those excursions.
+
+## Coupled attitude and acceleration reconstruction
+
+The 15-state ESKF starts from the same static alignment procedure.
+An independent SciPy trajectory turns for 12 seconds, reverses its
+horizontal acceleration at 6 s and varies vertical and lateral acceleration.
+`imu-error-model` supplies noisy biased IMU increments at 20 Hz.
+GPS position arrives at 2 Hz and the absolute tracker at 5 Hz. The GPS
+gap and optional 60° tracker offset both cover (4, 8] seconds.
+
+Use `SpecificForce.acceleration` with the estimated attitude and bias
+at the **start** of each IMU interval. Include world gravity once.
+The moving accelerometer drives translation and cannot also serve as
+an independent gravity fix. Score position, velocity and attitude at
+interval end after available updates. Errors are whole-trajectory RMS
+vector norms over 32 paired histories with seed 2027.
+
+| Aiding | Attitude | World acceleration | Velocity | Position |
+|---|---:|---:|---:|---:|
+| Clean | 0.253° | 0.136 m/s² | 0.122 m/s | 0.227 m |
+| GPS gap | 0.253° | 0.138 m/s² | 0.153 m/s | 0.398 m |
+| Gap and unchecked tracker fault | 30.683° | 2.600 m/s² | 3.935 m/s | 8.502 m |
+| Gap and tracker NIS gate | 0.305° | 0.140 m/s² | 0.165 m/s | 0.417 m |
+
+The 16.27 tracker gate rejected all 640 false fixes and accepted all
+640 clean fixes after the gap. The diagnostic
+`acceleration_true_attitude_m_s2` substitutes truth rotation only in scoring
+and keeps the estimated bias. With unchecked faults the error was still
+0.622 m/s², so correcting rotation alone cannot undo bias estimation errors.
+These synthetic cases cover a well-initialized filter under a large abrupt
+fault. Slowly drifting faults and simultaneous loss of trusted references
+remain separate qualification questions.
+
 ## Debug one trial
 
 From the repository root, the fusion command creates the editable environment

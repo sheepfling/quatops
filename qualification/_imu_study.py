@@ -24,8 +24,31 @@ BIAS_STD = 0.01
 BIAS_WALK = 0.0002
 ANGLE_STD = 0.02
 FIELD_STD = 0.01
+STATIC_ACCEL_STD = 0.04
 UP = np.array([0.0, 0.0, 9.81])
 FIELD = np.array([0.8, 0.0, -0.6])
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class References:
+    force: np.ndarray
+    field: np.ndarray
+
+    @classmethod
+    def sample(
+        cls, truth: Rotation, rng: Generator, *, up: np.ndarray, field: np.ndarray
+    ) -> References:
+        return cls(
+            force=truth.inv().apply(up) + rng.normal(scale=STATIC_ACCEL_STD, size=3),
+            field=truth.inv().apply(field) + rng.normal(scale=FIELD_STD, size=3),
+        )
+
+    def align(self) -> hamilton.Quaternion:
+        return hamilton.align_vectors(
+            [self.force, self.field],
+            [UP, FIELD],
+            weights=[STATIC_ACCEL_STD**-2, FIELD_STD**-2],
+        )
 
 
 @dataclass(frozen=True)
