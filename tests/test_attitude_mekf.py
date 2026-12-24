@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
 from experiments.attitude_mekf import State, observe_attitude, observe_vector, predict
@@ -128,3 +129,57 @@ def test_reject_invalid_inputs() -> None:
         observe_vector(_initial(), world=(0, 0, 0), body=(1, 0, 0), std=1)
     with pytest.raises(ValueError, match="standard deviation"):
         observe_attitude(_initial(), (1, 0, 0, 0), std=0)
+
+
+def test_zero_rate_van_loan_integrates_bias_noise() -> None:
+    t = 0.7
+    density = 0.003
+    walk = 0.002
+    state = State((1, 0, 0, 0), (0, 0, 0), np.zeros((6, 6)))
+    p = predict(
+        state,
+        (0, 0, 0),
+        dt=t,
+        gyro_std=density / np.sqrt(t),
+        bias_walk_std=walk,
+        method="van_loan",
+    ).covariance
+    assert_allclose(p[:3, :3], np.eye(3) * (density**2 * t + walk**2 * t**3 / 3))
+    assert_allclose(p[:3, 3:], -np.eye(3) * walk**2 * t**2 / 2)
+    assert_allclose(p[3:, 3:], np.eye(3) * walk**2 * t)
+    assert_allclose(p, p.T, atol=1e-18)
+
+
+def test_van_loan_against_independent_covariance_ode() -> None:
+    dt = 0.23
+    rate = np.array([2.0, -1.0, 5.0])
+    gyro_std = 0.13
+    walk = 0.03
+    a = np.random.default_rng(89).normal(size=(6, 6))
+    state = State((1, 0, 1, 0), (0.25, -0.5, 0.1), a @ a.T)
+    gyro = rate + state.bias
+    # Build each column by the local error dynamics directly, independently
+    # of the implementation's skew matrix and block exponential.
+    f = np.zeros((6, 6))
+    f[:3, :3] = np.column_stack([np.cross(e, rate) for e in np.eye(3)])
+    f[:3, 3:] = -np.eye(3)
+    q = np.diag([gyro_std**2 * dt] * 3 + [walk**2] * 3)
+
+    def derivative(time: float, flat: np.ndarray) -> np.ndarray:
+        p = flat.reshape(6, 6)
+        return (f @ p + p @ f.T + q).ravel()
+
+    integration = solve_ivp(
+        derivative, (0.0, dt), state.covariance.ravel(), rtol=1e-12, atol=1e-14
+    )
+    assert integration.success
+    exact = predict(
+        state, gyro, dt=dt, gyro_std=gyro_std, bias_walk_std=walk, method="van_loan"
+    )
+    default = predict(state, gyro, dt=dt, gyro_std=gyro_std, bias_walk_std=walk)
+    assert exact.attitude == default.attitude
+    assert exact.bias == default.bias == state.bias
+    assert_allclose(
+        exact.covariance, integration.y[:, -1].reshape(6, 6), atol=1e-10, rtol=1e-10
+    )
+    assert np.linalg.eigvalsh(exact.covariance)[0] > 0

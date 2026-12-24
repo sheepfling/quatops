@@ -36,18 +36,6 @@ def test_checkpoint_bias_includes_the_walk_used_in_this_interval() -> None:
     )
 
 
-def test_zero_rate_continuous_covariance_has_integrated_bias_blocks() -> None:
-    t = 0.7
-    p = study._continuous_covariance(np.zeros(3), t, np.zeros((6, 6)))
-    walk = study._BIAS_WALK**2
-    assert_allclose(
-        p[:3, :3], np.eye(3) * (study._GYRO_DENSITY**2 * t + walk * t**3 / 3)
-    )
-    assert_allclose(p[:3, 3:], -np.eye(3) * walk * t**2 / 2)
-    assert_allclose(p[3:, 3:], np.eye(3) * walk * t)
-    assert_allclose(p, p.T, atol=1e-18)
-
-
 def test_finer_prediction_converges_to_continuous_reference() -> None:
     results = study.compare_covariance()
     assert [entry.dt for entry in results] == [0.1, 0.02, 0.01, 0.005]
@@ -81,3 +69,40 @@ def test_reject_empty_ensembles() -> None:
         study.run(trials=0)
     with pytest.raises(ValueError):
         study.run(steps=0)
+
+
+def test_van_loan_repeated_steps_match_one_frozen_step() -> None:
+    for result in study.compare_covariance(method="van_loan"):
+        assert result.relative_error < 1e-12
+
+
+def test_paired_replay_with_jitter_and_fast_turns() -> None:
+    sola = study.run(seed=83, trials=4, steps=15, dt=0.1, jitter=0.3, rate_scale=10)
+    exact = study.run(
+        seed=83,
+        trials=4,
+        steps=15,
+        dt=0.1,
+        jitter=0.3,
+        rate_scale=10,
+        method="van_loan",
+    )
+    assert sola.method == "sola"
+    assert exact.min_terminal_eigenvalue > 0 and sola.min_terminal_eigenvalue > 0
+    assert exact.nees != sola.nees
+    # The single-step accelerometer score is computed before either
+    # predictor touches the covariance. Both must see the same initial IMU draw.
+    first = study.run(seed=83, trials=4, steps=1, jitter=0.3)
+    second = study.run(seed=83, trials=4, steps=1, jitter=0.3, method="van_loan")
+    assert first.accel_nis == second.accel_nis
+    assert first.attitude_rmse_rad == second.attitude_rmse_rad
+    assert first.bias_rmse_rad_s == second.bias_rmse_rad_s
+
+
+def test_invalid_sampling_scenarios() -> None:
+    with pytest.raises(ValueError, match="jitter"):
+        study.run(jitter=1.0)
+    with pytest.raises(ValueError, match="positive"):
+        study.run(dt=0)
+    with pytest.raises(ValueError, match="below pi"):
+        study.run(dt=1, rate_scale=10)

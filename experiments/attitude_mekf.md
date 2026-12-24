@@ -160,3 +160,61 @@ blocks. The default predictor uses Solà's short-step approximation instead.
 by the reference norm, using radians and seconds throughout. Use this to
 check time-step convergence for the frozen model. This calculation alone
 cannot establish consistency under motion or real sensor errors.
+
+## Choose a prediction method
+
+`predict(..., method="sola")` is the NumPy-only default. Select
+`method="van_loan"` for a SciPy reference. Both methods use the same
+bias-corrected gyro sample, quaternion increment, measurement updates and
+error reset. Only the predicted covariance differs.
+
+For local errors, let `F = [[−skew(ω), −I], [0, 0]]`. The continuous
+noise intensity `Q` has diagonal blocks `gyro_std² dt I` and
+`bias_walk_std² I`. The extra dt converts the predictor's **per-sample**
+gyro variance back to a rate noise intensity. The bias parameter already
+has continuous-time units. With a held rate over one interval, compute
+
+```text
+exp(dt [[F, Q], [0, −Fᵀ]]) = [[Φ, B], [0, Φ⁻ᵀ]]
+P_next = Φ P Φᵀ + B Φᵀ
+```
+
+The 12×12 exponential is exact for that frozen linear system. The IMU
+simulator advances bias once per sample. It does not integrate a continuously
+wandering bias within each interval. Agreement with the continuous reference
+and estimator accuracy on simulated samples therefore answer different
+questions.
+
+### Paired experiments
+
+Use the optional environment above. Each invocation below replays the same
+initial conditions, IMU noise, auxiliary field noise and clock stream for
+both methods. The JSON object has one entry per method.
+
+```sh
+.venv-imu/bin/python -m experiments.imu_consistency --method both --timing
+.venv-imu/bin/python -m experiments.imu_consistency --method both --dt 0.1 --steps 20
+.venv-imu/bin/python -m experiments.imu_consistency --method both --rate-scale 10
+.venv-imu/bin/python -m experiments.imu_consistency --method both --jitter 0.3
+.venv-imu/bin/python -m experiments.imu_consistency --method both --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 --trials 1000 --seed 2026
+```
+
+- `dt` is nominal. Each jittered interval is uniform between
+  `dt (1 − jitter)` and `dt (1 + jitter)`. The simulator and both predictors
+  use the actual duration. Reject settings that could alias a turn of π or
+  more between truth poses.
+- A positive rate scale multiplies the entire truth rate. Zero gives a
+  stationary case. The field measurement remains every fifth sample, so
+  reducing the IMU frequency also reduces the field update frequency.
+  Compare the two methods within each scenario.
+- `min_terminal_eigenvalue` is the smallest final covariance eigenvalue
+  across trials. The state checks symmetry and positive semidefiniteness
+  throughout prediction and correction.
+- `prediction_us` is the median of seven warmed batches of 300 single
+  predictions at the nominal dt and the fixed reference rate. It includes
+  state validation and excludes sensor generation, corrections and startup.
+  Record BLAS thread settings when comparing timings across machines.
+- For Van Loan, the one-second comparison checks whether splitting an
+  interval changes the result. The [independent tests](../tests/test_attitude_mekf.py)
+  also integrate the covariance differential equation numerically at a
+  nonzero rate and verify the analytic zero-rate bias-noise blocks.

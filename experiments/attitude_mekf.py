@@ -8,13 +8,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import degrees, isfinite
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from quatops.python import hamilton
 
-__all__ = ["State", "observe_attitude", "observe_vector", "predict"]
+__all__ = ["Propagation", "State", "observe_attitude", "observe_vector", "predict"]
+
+
+Propagation = Literal["sola", "van_loan"]
 
 
 def _vector(value: ArrayLike) -> np.ndarray:
@@ -66,11 +70,14 @@ def predict(
     dt: float,
     gyro_std: float,
     bias_walk_std: float,
+    method: Propagation = "sola",
 ) -> State:
     """Propagate one held body rate in rad/s over positive dt in seconds.
 
     Supply per-sample gyro standard deviation (rad/s) and bias random walk
     ((rad/s)/sqrt(s)). Both are isotropic and independent.
+    Only covariance propagation changes with method. The default uses Solà's
+    short-step model. Van Loan integrates the frozen linearized model with SciPy.
     """
     if not isfinite(dt) or dt <= 0:
         raise ValueError("dt must be finite and positive")
@@ -78,17 +85,50 @@ def predict(
         raise ValueError("noise strengths must be finite and nonnegative")
     rate = _vector(gyro) - state.bias
     step = hamilton.from_rotvec(rate * dt)
-    # Solà (260c,e), (261c,e), (263), (265), (269). The bias block
-    # uses the paper's first-order approximation for short IMU intervals.
-    f = np.eye(6)
-    f[:3, :3] = np.asarray(hamilton.to_rotation_matrix(step)).T
-    f[:3, 3:] = -dt * np.eye(3)
-    p = f @ state.covariance @ f.T
-    p[:3, :3] += (gyro_std * dt) ** 2 * np.eye(3)
-    p[3:, 3:] += bias_walk_std**2 * dt * np.eye(3)
+    if method == "sola":
+        # Solà (260c,e), (261c,e), (263), (265), (269). The bias block
+        # uses the paper's first-order approximation for short IMU intervals.
+        f = np.eye(6)
+        f[:3, :3] = np.asarray(hamilton.to_rotation_matrix(step)).T
+        f[:3, 3:] = -dt * np.eye(3)
+        p = f @ state.covariance @ f.T
+        p[:3, :3] += (gyro_std * dt) ** 2 * np.eye(3)
+        p[3:, 3:] += bias_walk_std**2 * dt * np.eye(3)
+    elif method == "van_loan":
+        p = _van_loan(
+            state.covariance,
+            rate,
+            dt=dt,
+            gyro_std=gyro_std,
+            bias_walk_std=bias_walk_std,
+        )
+    else:
+        raise ValueError(f"unknown propagation method: {method!r}")
     return State(
         attitude=hamilton.multiply(state.attitude, step), bias=state.bias, covariance=p
     )
+
+
+def _van_loan(
+    prior: np.ndarray,
+    rate: np.ndarray,
+    *,
+    dt: float,
+    gyro_std: float,
+    bias_walk_std: float,
+) -> np.ndarray:
+    """Integrate local angle and bias covariance at a constant corrected rate."""
+    from scipy.linalg import expm  # noqa: PLC0415 - keep the default demo NumPy-only
+
+    f = np.zeros((6, 6))
+    f[:3, :3] = -np.asarray(hamilton.skew_matrix(rate))
+    f[:3, 3:] = -np.eye(3)
+    # Convert per-sample rate variance to continuous intensity. Bias walk
+    # is already specified per sqrt(second). The noise sources are independent.
+    q = np.diag([gyro_std**2 * dt] * 3 + [bias_walk_std**2] * 3)
+    block = expm(dt * np.block([[f, q], [np.zeros_like(f), -f.T]]))
+    phi = block[:6, :6]
+    return phi @ prior @ phi.T + block[:6, 6:] @ phi.T
 
 
 def _correct(
