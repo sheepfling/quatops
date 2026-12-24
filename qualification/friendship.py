@@ -84,6 +84,8 @@ class DragModel(StrEnum):
     FIXED = "fixed"
     CONSTANT = "constant"
     OU = "ou"
+    ADAPTIVE = "adaptive"
+    IMM = "imm"
 
 
 class Phase(StrEnum):
@@ -326,6 +328,52 @@ class Score:
     burn: BurnEstimate | None
 
 
+_HYPOTHESES = (DragModel.CONSTANT, DragModel.OU, DragModel.ADAPTIVE)
+
+
+def _phase(mode: Mode) -> Phase:
+    return Phase(mode.state_group or mode.name)
+
+
+def _air_modes(phase: Phase, nav: eskf.State, drag: DragModel) -> Iterator[Mode]:
+    layer = _CAPSULE if phase == Phase.ENTRY else _CANOPY
+    nominal = layer.air.coefficient
+    assert isinstance(nominal, float)
+    enter = (
+        None
+        if drag == DragModel.FIXED
+        else partial(layer.air.initialize, prior=np.array([[(0.05 * nominal) ** 2]]))
+    )
+    initial = enter(nav) if enter else nav
+    grouped = drag == DragModel.IMM
+    for choice in _HYPOTHESES if grouped else (drag,):
+        models = {}
+        if choice in (DragModel.OU, DragModel.ADAPTIVE):
+            adaptive = choice == DragModel.ADAPTIVE
+            rate = 0.002 if adaptive else 0.2
+            diffusion = 0.03 if adaptive else 0.0005
+            models["drag"] = PiecewiseOU(
+                lower=(1 - DRAG_BAND) * nominal,
+                upper=(1 + DRAG_BAND) * nominal,
+                equilibrium=nominal,
+                interior_rate=0.0 if adaptive else 1 / 3600,
+                lower_rate=rate,
+                upper_rate=rate,
+                spectral_density=(diffusion * nominal) ** 2,
+            )
+        yield Mode(
+            name=f"{phase}/{choice}" if grouped else phase,
+            state_group=phase if grouped else None,
+            model=TranslationalDynamics(
+                forces=[_GRAVITY, layer], substeps=4, parameter_models=models
+            ),
+            probability=0.0,
+            state=initial,
+            enter=enter,
+            process_noise=WhiteNoise(driver="CWCA", spectral_density=0.005),
+        )
+
+
 def _initial(
     *, drag: DragModel = DragModel.FIXED, accel_std: float = 0.0, gyro_std: float = 0.0
 ) -> Bank:
@@ -347,7 +395,7 @@ def _initial(
     coast = TranslationalDynamics(forces=[_GRAVITY])
     retro = TranslationalDynamics(forces=[_GRAVITY, _RETRO])
     burn = partial(_RETRO.initialize, prior=np.diag([25.0**2] * 3 + [10.0**2]))
-    modes = []
+    modes: list[Mode] = []
     for phase in Phase:
         enter = None
         model = coast
@@ -355,27 +403,8 @@ def _initial(
             model = retro
             enter = burn
         elif phase in (Phase.ENTRY, Phase.CHUTE):
-            layer = _CAPSULE if phase == Phase.ENTRY else _CANOPY
-            models = {}
-            if drag != DragModel.FIXED:
-                nominal = layer.air.coefficient
-                assert isinstance(nominal, float)
-                enter = partial(
-                    layer.air.initialize, prior=np.array([[(0.05 * nominal) ** 2]])
-                )
-                if drag == DragModel.OU:
-                    models["drag"] = PiecewiseOU(
-                        lower=(1 - DRAG_BAND) * nominal,
-                        upper=(1 + DRAG_BAND) * nominal,
-                        equilibrium=nominal,
-                        interior_rate=1 / 3600,
-                        lower_rate=0.2,
-                        upper_rate=0.2,
-                        spectral_density=(0.0005 * nominal) ** 2,
-                    )
-            model = TranslationalDynamics(
-                forces=[_GRAVITY, layer], substeps=4, parameter_models=models
-            )
+            modes.extend(_air_modes(phase, nav, drag))
+            continue
         modes.append(
             Mode(
                 name=phase,
@@ -403,6 +432,30 @@ def _eligible(bank: Bank, available: tuple[Phase, ...] | None) -> tuple[Phase, .
     return available
 
 
+def _transition(bank: Bank, available: tuple[Phase, ...]) -> np.ndarray:
+    # Allocate mass by phase first. More hypotheses must not buy a phase
+    # more prior probability. Inside a phase retain the current hypothesis.
+    phases = [_phase(mode) for mode in bank.modes]
+    counts = {phase: phases.count(phase) for phase in available}
+    matrix = np.zeros((len(phases), len(phases)))
+    for i, source in enumerate(phases):
+        for j, target in enumerate(phases):
+            if target not in available:
+                continue
+            mass = (
+                1 / len(available)
+                if source not in available
+                else 0.02 / len(available) + 0.98 * (source == target)
+            )
+            count = counts[target]
+            matrix[i, j] = mass * (
+                0.02 / count + 0.98 * (i == j)
+                if source == target and count > 1
+                else 1 / count
+            )
+    return matrix
+
+
 def _predict(
     bank: Bank,
     *,
@@ -415,8 +468,8 @@ def _predict(
     boost: BodyThrust | None,
 ) -> Bank:
     modes = []
-    transition = np.zeros((len(Phase), len(Phase)))
-    for i, mode in enumerate(bank.modes):
+    transition = _transition(bank, available)
+    for mode in bank.modes:
         if mode.name == Phase.ASCENT and boost is not None:
             mode = replace(
                 mode,
@@ -430,13 +483,6 @@ def _predict(
                 model=TranslationalDynamics(forces=[_GRAVITY], substeps=ceil(dt / 10)),
             )
         modes.append(mode)
-        for j, destination in enumerate(bank.modes):
-            if destination.name in available:
-                transition[i, j] = (
-                    1 / len(available)
-                    if mode.name not in available
-                    else 0.02 / len(available) + 0.98 * (i == j)
-                )
     return Bank(modes=tuple(modes)).predict(
         transition=transition,
         dt=dt,

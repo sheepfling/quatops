@@ -1006,7 +1006,7 @@ navigation errors. Each mode retains its own coefficients and covariance.
 - Matrix rows are source modes and columns are destinations in bank order.
   The example assumes a 3% chance of switching per 100 ms interval. Adjust
   the matrix when changing sample rate. Identity disables switching.
-- Self transitions retain all states and correlations. Cross transitions
+- Self transitions retain all states and correlations. By default, switches
   marginalize to the shared 15 errors, then call the destination's `enter`
   rule to restore its layout. These examples start fresh coefficient priors.
   Keep captured priors fixed. A different translation model can supply its
@@ -1020,6 +1020,31 @@ navigation errors. Each mode retains its own coefficients and covariance.
   An ambiguous 180° offset or failure to converge raises `ValueError`.
   Translation-only modes with common gyro inputs and no initial attitude
   coupling cannot resolve attitude errors using velocity alone.
+
+### Share a learned parameter across hypotheses
+
+When only the parameter dynamics change, assign each compatible
+`Mode` the same nonempty `state_group`. The bank then mixes the full
+joint estimate, including navigation–parameter cross-covariances. This
+lets a slow model retain what a faster one learned. Continue to provide
+`enter` for augmented modes. It handles switches from other groups.
+
+```python
+enter_drag = partial(capsule.initialize, prior=np.array([[0.0001**2]]))
+drag_bank = Bank(modes=(
+    Mode(name="constant", model=constant_drag, state=joint, probability=0.5,
+         state_group="capsule", enter=enter_drag),
+    Mode(name="restoring", model=soft_drag, state=joint, probability=0.5,
+         state_group="capsule", enter=enter_drag),
+))
+```
+
+The bank rejects different parameter names, orders or residual acceleration
+layouts within a group. You must verify matching units, frames and physical
+meaning. For example, capsule and canopy drag have the same key but need
+distinct priors. Give them different groups. `Bank.estimate()` still returns
+the 15 shared navigation errors. See the [three-hypothesis drag comparison](../../qualification/README.md#interacting-drag-hypotheses)
+for conditional coefficient estimates and posterior weights.
 
 See the [switching study](../../qualification/README.md#aerospace-mode-switching)
 for a reproducible comparison against individual filters. The

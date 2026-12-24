@@ -116,6 +116,7 @@ class Endpoint:
     position_m: float
     velocity_m_s: float
     drag_coefficient: float | None = None
+    drag_weights: dict[str, float] | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -126,7 +127,9 @@ class Canopy:
     velocity_rmse_m_s: float
     drag_rmse_pct: float
     outside_s: float
+    at_42_s: Endpoint
     at_80_s: Endpoint
+    at_82_s: Endpoint
     at_120_s: Endpoint
     recovery_s: float | None
 
@@ -163,7 +166,9 @@ def _canopy(samples: Mapping[float, Endpoint], conditions: Conditions) -> Canopy
         velocity_rmse_m_s=sqrt(velocity / count),
         drag_rmse_pct=sqrt(drag / count),
         outside_s=outside,
+        at_42_s=samples[CHANGE_START + 2],
         at_80_s=samples[PULSE_END],
+        at_82_s=samples[PULSE_END + 2],
         at_120_s=samples[120.0],
         recovery_s=recovery,
     )
@@ -258,12 +263,24 @@ def _trial(
             state = bank.estimate()
             error = pv - np.concatenate([state.position, state.velocity])
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
+            members = [
+                m
+                for m in bank.modes
+                if flight._phase(m) == epoch.phase and "drag" in m.state.parameters
+            ]
+            total = sum(m.probability for m in members)
+            if members and not total and epoch.phase == Phase.CHUTE:
+                raise ArithmeticError("no canopy probability for drag scoring")
             endpoints[epoch.phase] = Endpoint(
-                drag_coefficient=next(
-                    m.state.parameters.get("drag")
-                    for m in bank.modes
-                    if m.name == epoch.phase
-                ),
+                drag_coefficient=sum(
+                    (m.probability / total) * m.state.parameters["drag"]
+                    for m in members
+                )
+                if total
+                else None,
+                drag_weights={m.name: m.probability / total for m in members}
+                if total and len(members) > 1
+                else None,
                 pv_nis=score(innovation, prior.covariance[:6, :6] + _FIX_COV),
                 pv_nees=score(error, state.covariance[:6, :6]),
                 attitude_nees=score(
@@ -278,7 +295,9 @@ def _trial(
         switch = _window(epoch)
         if switch is not None:
             elapsed[switch] += dt
-            weights = {m.name: m.probability for m in bank.modes}
+            weights = dict.fromkeys(Phase, 0.0)
+            for mode in bank.modes:
+                weights[flight._phase(mode)] += mode.probability
             if switch == Switch.DRAG and weights[Phase.CHUTE] >= 0.9:
                 premature = True
             if switch == Switch.DRAG and Phase.COAST not in active:
@@ -318,7 +337,9 @@ class Tracking:
     velocity_rmse_m_s: float
     drag_rmse_pct: float
     outside_s: float
+    at_42_s: Statistics
     at_80_s: Statistics
+    at_82_s: Statistics
     at_120_s: Statistics
     recoveries: int | None
 
@@ -355,7 +376,9 @@ def _study(trials: list[Trial]) -> Study:
             velocity_rmse_m_s=fmean(r.velocity_rmse_m_s for r in rows),
             drag_rmse_pct=fmean(r.drag_rmse_pct for r in rows),
             outside_s=fmean(r.outside_s for r in rows),
+            at_42_s=_statistics([r.at_42_s for r in rows]),
             at_80_s=_statistics([r.at_80_s for r in rows]),
+            at_82_s=_statistics([r.at_82_s for r in rows]),
             at_120_s=_statistics([r.at_120_s for r in rows]),
             recoveries=sum(r.recovery_s is not None for r in rows)
             if trials[0].conditions.profile == Profile.PULSE
@@ -394,7 +417,7 @@ def compare(
 def compare_drag(
     *, profile: Profile, seed: int = 41, trials: int = 4, first_trial: int = 0
 ) -> dict[DragModel, Study]:
-    """Replay each perturbed flight under all three drag assumptions."""
+    """Replay each perturbed flight under each drag assumption."""
     profile = Profile(profile)
     if trials < 1 or first_trial < 0:
         raise ValueError("expected positive trials and nonnegative first_trial")

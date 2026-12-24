@@ -165,3 +165,37 @@ def test_diagnostics_include_rejections_and_skip_dormant_modes() -> None:
     assert_allclose([r.nis for r in events], [0.0, 25.0])
     assert_allclose([r.state.probability for r in events], [0.75, 0.25])
     assert_allclose([m.probability for m in result.modes], [1, 0, 0])
+
+
+def test_explicit_state_group_retains_joint_moments_only_within_group() -> None:
+    nav = _mode("a", 0, 1).state
+    scalar = Aerodynamics.csac(coefficient=0.01, density=1.0)
+    enter = partial(scalar.initialize, prior=np.array([[0.01]]))
+    prior = enter(nav)
+    covariance = prior.covariance.copy()
+    covariance[0, 0] = 1
+    covariance[-1, 0] = covariance[0, -1] = 0.05
+    learned = replace(prior, parameters={"drag": 0.03}, covariance=covariance)
+    a = Mode(
+        name="slow",
+        state_group="capsule",
+        model=scalar,
+        state=learned,
+        enter=enter,
+        probability=0.5,
+    )
+    b = replace(a, name="fast", state=prior)
+    mix = np.full((2, 2), 0.5)
+    result = _step(Bank(modes=(a, b)), mix)
+    for mode in result.modes:
+        assert_allclose(mode.state.parameters["drag"], 0.02)
+        assert_allclose(mode.state.covariance[-1, -1], 0.0101)
+        assert_allclose(mode.state.covariance[0, -1], 0.025)
+    for group in (None, "canopy"):
+        reset = _step(Bank(modes=(a, replace(b, state_group=group))), mix).modes[1]
+        assert_allclose(reset.state.parameters["drag"], 0.01)
+        assert_allclose(reset.state.covariance[0, -1], 0.0, atol=1e-14)
+    with pytest.raises(ValueError, match="layout"):
+        Bank(modes=(a, replace(b, state=replace(prior, parameters={"other": 0.01}))))
+    with pytest.raises(ValueError, match="group"):
+        replace(a, state_group=" ")

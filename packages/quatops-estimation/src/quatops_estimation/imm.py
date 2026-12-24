@@ -36,6 +36,9 @@ class Mode(Weighted):
     On a switch, enter receives the incoming 15-state navigation marginal
     and supplies the destination's additional states and prior. Omit it for
     unaugmented models. Self transitions retain the entire joint estimate.
+    Set the same state_group on modes with identical state semantics to
+    retain all coordinates and cross-covariances on switches within that
+    group. Switches from outside the group still use enter.
     """
 
     model: eskf.TranslationModel | eskf.MotionModel
@@ -44,10 +47,13 @@ class Mode(Weighted):
     process_noise: ProcessNoise | None = None
     algorithm: MotionAlgorithm = "ekf"
     square_root: bool = False
+    state_group: str | None = None
 
     def __post_init__(self) -> None:
         """Require an identified hypothesis with a valid probability."""
         Weighted.__post_init__(self)
+        if self.state_group is not None and not self.state_group.strip():
+            raise ValueError("expected a nonempty state group")
         if self.algorithm == "hybrid":
             if (
                 not isinstance(self.model, eskf.MotionModel)
@@ -76,15 +82,19 @@ def _mix(states: Sequence[eskf.State], weights: np.ndarray) -> eskf.State:
     return eskf.with_covariance(estimate.point, estimate.covariance)
 
 
+def _same_layout(a: eskf.State, b: eskf.State) -> bool:
+    return tuple(a.parameters) == tuple(b.parameters) and a.dimension == b.dimension
+
+
 def _incoming(destination: Mode, source: Mode) -> eskf.State:
-    if destination is source:
+    if destination is source or (
+        destination.state_group is not None
+        and destination.state_group == source.state_group
+    ):
         return source.state
     nav = source.state.without_parameters(drop_acceleration=True)
     state = nav if destination.enter is None else destination.enter(nav)
-    target = destination.state
-    if tuple(state.parameters) != tuple(target.parameters) or (
-        state.residual_acceleration is None
-    ) != (target.residual_acceleration is None):
+    if not _same_layout(destination.state, state):
         raise ValueError("entry rule changed destination state layout")
     return state
 
@@ -99,6 +109,12 @@ class Bank:
         """Require unique names and normalized probabilities."""
         modes = tuple(self.modes)
         validate(modes)
+        groups: dict[str, eskf.State] = {}
+        for mode in modes:
+            if mode.state_group is not None:
+                reference = groups.setdefault(mode.state_group, mode.state)
+                if not _same_layout(reference, mode.state):
+                    raise ValueError("incompatible state layouts in shared state group")
         object.__setattr__(self, "modes", modes)
 
     def estimate(self) -> eskf.State:

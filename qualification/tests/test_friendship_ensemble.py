@@ -110,3 +110,45 @@ def test_recovery_needs_five_uninterrupted_seconds() -> None:
     samples[84.5] = high
     assert ensemble._canopy(samples, truth).recovery_s == 9.5
     assert ensemble._canopy(dict.fromkeys(samples, high), truth).recovery_s is None
+
+
+def test_three_drag_hypotheses_preserve_phase_odds() -> None:
+    bank = flight._initial(drag=DragModel.IMM)
+    phases = [flight._phase(m) for m in bank.modes]
+    for active in ((Phase.COAST, Phase.ENTRY), (Phase.ENTRY, Phase.CHUTE)):
+        matrix = flight._transition(bank, active)
+        for source, row in zip(phases, matrix, strict=True):
+            assert sum(row) == pytest.approx(1.0)
+            for phase in active:
+                mass = sum(
+                    p for p, dest in zip(row, phases, strict=True) if dest == phase
+                )
+                expected = (
+                    0.5 if source not in active else (0.99 if source == phase else 0.01)
+                )
+                assert mass == pytest.approx(expected)
+    for phase in (Phase.ENTRY, Phase.CHUTE):
+        modes = [m for m in bank.modes if m.state_group == phase]
+        assert len(modes) == 3
+        assert len({m.name for m in modes}) == 3
+        assert all(isinstance(m.model, TranslationalDynamics) for m in modes)
+
+
+def test_drag_imm_pulse_response() -> None:
+    trial = ensemble._trial(41, 0, True, DragModel.IMM, Profile.PULSE)
+    canopy = trial.canopy
+    assert canopy is not None
+    assert trial.delays_s[Switch.DEPLOYMENT] == 0.5
+    assert not trial.premature_canopy
+    assert canopy.recovery_s is not None and canopy.recovery_s < 40.0
+    assert canopy.position_rmse_m < 2.0
+    for sample in (canopy.at_42_s, canopy.at_80_s, canopy.at_82_s, canopy.at_120_s):
+        assert sample.drag_weights is not None
+        assert sum(sample.drag_weights.values()) == pytest.approx(1.0)
+        assert len(sample.drag_weights) == 3
+    assert canopy.at_80_s.drag_coefficient is not None
+    assert canopy.at_80_s.drag_coefficient > 1.10 * CANOPY_DRAG
+    assert canopy.at_42_s.drag_weights is not None
+    assert canopy.at_42_s.drag_weights["chute/adaptive"] > 0.9
+    assert canopy.at_80_s.drag_weights is not None
+    assert canopy.at_80_s.drag_weights["chute/constant"] > 0.8

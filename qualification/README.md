@@ -884,7 +884,7 @@ isolates the effect of an unexpected braking measurement.
 
 ### Changing canopy drag
 
-Use `--profile` to compare all three estimators on the same varied flights.
+Use `--profile` to compare all five estimators on the same varied flights.
 Use `--drag` separately for the nominal versus varied study above. To
 replay a single triplet add `--first-trial 2` and set `--trials 1`.
 
@@ -910,7 +910,7 @@ the configured factor. Estimated values are conditional on the canopy
 mode. Navigation errors use the fused estimate. `outside_s` counts time
 outside the assumed band, which can be justified when truth moves.
 
-Seed 41, indices 0–7, 72 complete flights. Each row compares mean
+The three original baselines used seed 41, indices 0–7, 72 complete flights. Each row compares mean
 position RMSE in meters and mean joint position/velocity NEES at 120 s.
 
 | Profile | Fixed RMSE | Constant RMSE | OU RMSE | Fixed NEES | Constant NEES | OU NEES |
@@ -932,6 +932,61 @@ versus 340.14 for the constant estimate. Recovery can mask a large
 transient error. For sustained mismatch the restoring force repeatedly
 opposes real evidence. Check bounds against the operating regime before
 using this prior. Eight trials per case give preliminary comparisons.
+
+### Interacting drag hypotheses
+
+The [profile commands](#changing-canopy-drag) also run `adaptive` alone
+and `imm` on the same varied flights. To compare nominal and varied
+returns under the IMM alone, use the following command.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_ensemble --drag imm --seed 41 --trials 1
+```
+
+The IMM uses three hypotheses for capsule drag and three for canopy
+drag. Each triplet combines the estimated constant, the original piecewise
+OU and a faster adapting OU. The adaptive hypothesis has zero interior
+drift, an exterior rate of 0.002 s⁻¹ and diffusion spectral density
+(0.03 × nominal factor)² per second. These are illustrative fixed
+settings. Measurements update the mode probabilities. The filter never
+receives the disturbance profile or change times.
+
+Phase transition odds stay the same. Incoming mass from another phase
+splits equally across its three destinations. Within a phase, 98% of
+the retained mass stays with its source hypothesis and 2% redistributes
+uniformly per sample. Each triplet uses one [shared state group](../packages/quatops-estimation/README.md#share-a-learned-parameter-across-hypotheses).
+Switching dynamics within a triplet preserves the learned coefficient
+and correlations. Switching physical phases initializes a fresh prior.
+
+The navigation estimate includes all active hypotheses. Detection uses
+the sum of probabilities within a phase. For scoring, `drag_weights` and
+the weighted `drag_coefficient` are conditional on the truth-labelled
+phase. See each trial's `canopy` checkpoints at 42, 80, 82 and 120 s.
+
+The additional 48 flights used the same seed 41 and indices 0–7 as
+the original baselines. Position is the mean per-flight RMSE in meters.
+Drag is the mean relative RMSE in percent. NEES is for joint position
+and velocity at canopy age 120 s.
+
+| Profile | Adaptive position | IMM position | Adaptive drag | IMM drag | Adaptive NEES | IMM NEES |
+|---|---:|---:|---:|---:|---:|---:|
+| Cyclic | 0.689 | 0.698 | 1.616 | 1.318 | 3.67 | 3.50 |
+| Pulse | 0.686 | 0.675 | 1.833 | 1.362 | 3.73 | 3.35 |
+| Sustained | 0.681 | 0.659 | 1.629 | 0.986 | 3.66 | 3.14 |
+
+The adaptive hypothesis alone met the pulse recovery criterion twice
+in eight flights. The IMM met it in all eight, with a median delay of
+16.5 s (8–28.5 s). Average conditional adaptive probability rose to
+97.9% at 42 s, fell to 6.4% at 80 s and reached 69.0% at 82 s. The
+constant model held 90.9% at 80 s, retaining the learned offset.
+The IMM spent about 159.6 of 160 s outside the assumed band during
+sustained mismatch. Here the true effective coefficient was also
+outside the band, so enforcing a hard limit would introduce bias.
+
+Both new approaches fell below the nominal NEES band at 120 s.
+The IMM tracked effective drag better in these trials, while standalone
+adaptive had slightly lower cyclic position error. These short studies
+do not establish covariance calibration or universal tuning.
 
 ## Orbital coast
 
