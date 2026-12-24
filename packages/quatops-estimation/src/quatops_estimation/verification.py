@@ -3,11 +3,12 @@
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from math import isfinite
+from time import perf_counter_ns
 
 import numpy as np
 
 from ._sigma import split
-from ._transform import checked_matrix
+from ._transform import checked_matrix, error_bounds
 from .inference import (
     ContinuousNoise,
     Estimate,
@@ -365,12 +366,17 @@ class Step:
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class Replay[T]:
-    """Final estimate, time history and local accepted-sensor observability."""
+    """Final estimate, time history and local accepted-sensor observability.
+
+    filter_seconds measures only prediction and update calls, including
+    model callbacks. It excludes scoring and open-loop linearization.
+    """
 
     final: Estimate[T]
     steps: tuple[Step, ...]
     observable_rank: int
     singular_values: tuple[float, ...]
+    filter_seconds: float = 0.0
 
     def settled_at(self, limits: Sequence[float]) -> float | None:
         """First epoch after which every absolute error stays within its axis limit.
@@ -378,13 +384,7 @@ class Replay[T]:
         Return None if the terminal error exceeds a limit. This describes
         only the observed horizon, which may end with a single passing epoch.
         """
-        bounds = np.asarray(limits, dtype=float)
-        if (
-            bounds.shape != (len(self.final.factor),)
-            or not np.isfinite(bounds).all()
-            or np.any(bounds < 0)
-        ):
-            raise ValueError("expected one finite nonnegative limit per local axis")
+        bounds = error_bounds(limits, len(self.final.factor))
         settled = None
         for step in reversed(self.steps):
             if np.any(np.abs(step.error) > bounds):
@@ -448,7 +448,9 @@ def replay[T, U](
     rows: list[np.ndarray] = []
     steps: list[Step] = []
     seconds = 0.0
+    elapsed = 0
     for epoch in epochs:
+        start = perf_counter_ns()
         state = predict(
             state,
             model=model,
@@ -457,6 +459,7 @@ def replay[T, U](
             noise=noise,
             algorithm=algorithm,
         )
+        elapsed += perf_counter_ns() - start
         seconds += epoch.dt
         base = nominal
         nominal = model.propagate(base, epoch.control, epoch.dt)
@@ -472,12 +475,14 @@ def replay[T, U](
         transition = checked_matrix(f, n, n) @ transition
         innovations: list[Innovation] = []
         for sensor in epoch.measurements:
+            start = perf_counter_ns()
             result = update(
                 state,
                 sensor,
                 algorithm=algorithm if update_algorithm is None else update_algorithm,
                 max_nis=max_nis,
             )
+            elapsed += perf_counter_ns() - start
             state = result.state
             m = len(result.innovation)
             innovations.append(
@@ -506,4 +511,5 @@ def replay[T, U](
         steps=tuple(steps),
         observable_rank=rank,
         singular_values=tuple(float(x) for x in values),
+        filter_seconds=elapsed / 1e9,
     )

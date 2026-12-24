@@ -17,8 +17,8 @@ from scipy.spatial.transform import Rotation
 from scipy.stats import chi2
 
 from qualification import _imu_study as study
-from qualification._imu_study import Consistency
 from quatops.python import hamilton
+from quatops_estimation.ensemble import Consistency, summary
 from quatops_estimation.mekf import Propagation, State, observe_vector, predict
 
 __all__ = [
@@ -336,9 +336,9 @@ def qualify(
         trials=trials,
         accel_updates=results[0].accel_updates,
         field_updates=results[0].field_updates,
-        nees=study.summary([r.terminal.nees for r in results], 6),
-        accel_nis=study.summary([r.terminal.accel_nis for r in results], 3),
-        field_nis=study.summary([r.field_nis for r in results], 3),
+        nees=summary([r.terminal.nees for r in results], 6),
+        accel_nis=summary([r.terminal.accel_nis for r in results], 3),
+        field_nis=summary([r.field_nis for r in results], 3),
         accel_lag_one=float(np.mean(accel_lags)) if accel_lags else None,
         field_lag_one=float(np.mean(field_lags)) if field_lags else None,
         attitude_rmse_rad=sqrt(np.mean([r.terminal.angle_squared for r in results])),

@@ -32,6 +32,19 @@ blocks in walkthrough order. Use a text fence for incomplete fragments.
 
 ## Check tracker calibration
 
+After the quick setup above, run the [paired comparison](attitude_ensemble.py).
+
+```sh
+.venv-qualification/bin/python -m qualification.attitude_ensemble --seed 41 --trials 64
+```
+
+Use `--first-trial 7 --trials 1` to replay trial 7. The four predictors
+share an EKF tracker update. Every attitude axis is nonlinear here, so
+hybrid uses the full CKF cloud. The rate counts trials in which any posterior
+body-angle component exceeds 0.1 rad. Median milliseconds cover prediction and
+update calls for one history. See [custom trials](../packages/quatops-estimation/README.md#compare-filter-rules)
+to use your own model and limits.
+
 The [paired attitude test](tests/test_attitude_replay.py) uses 64 independent
 24-step histories with SciPy rotations as truth. Each pair shares initial
 error and tracker readings. Only the assumed tracker standard deviation

@@ -17,6 +17,7 @@ python -m pip install ./packages/quatops ./packages/quatops-estimation
 | Integrate an accelerometer and gyro with known gravity | [`eskf`](#inertial-navigation) |
 | Fuse GPS or an independent attitude fix | [`filtering.update`](#gps-and-star-tracker-updates) |
 | Supply my own state, dynamics, noise or sensor | [`inference`](#custom-state-spaces-and-davis-partitions) |
+| Compare filter accuracy and cost | [Paired Monte Carlo trials](#compare-filter-rules) |
 | Switch between models | [Generic IMM](#mix-models-in-a-common-space) or [navigation IMM](#switch-between-csac-and-cvac-with-an-imm) |
 | Select EKF, CKF, UKF or square-root storage | [Filter selection](#choose-the-filter-and-covariance-form) |
 | Get physical position, velocity and acceleration | [PVA projection](#project-a-model-to-position-velocity-and-acceleration) |
@@ -274,6 +275,50 @@ print(trace.observable_rank, trace.singular_values, trace.settled_at([0.1, 0.1])
   units and linearization. Use `rank_rtol` to investigate weak directions or
   finite-difference noise. Full rank alone cannot establish global observability
   or good conditioning.
+
+## Compare filter rules
+
+Install the optional SciPy dependency with
+`python -m pip install './packages/quatops-estimation[ensemble]'` after
+installing the core package. The [attitude example](../../qualification/attitude_ensemble.py)
+shows a complete simulation. To adapt the motor example above, supply a
+function that draws a fresh prior and a repeatable sequence of epochs.
+
+```text
+from quatops_estimation.ensemble import Trial, compare
+
+def generate(rng):
+    drift = rng.normal(scale=0.1)
+    return Trial(prior=motor, epochs=[
+        Epoch(dt=0.1, control=0.25, truth=np.array([5.0, drift]),
+              measurements=(SpeedReading(measured=5 + drift + rng.normal(scale=0.2)),))
+        for _ in range(100)
+    ])
+
+rows = compare(generate, model=Motor(), trials=64, seed=41,
+               limits=[0.5, 0.3], update_algorithm="ekf")
+for row in rows:
+    print(row.algorithm, row.nees, row.nis, row.divergence_rate, row.median_filter_seconds)
+```
+
+Use the supplied random generator for every draw. Each method receives the
+same trial. By default EKF, CKF, UKF and Davis hybrid use matching prediction
+and update rules. Specify a common update rule to isolate prediction as
+above. Omit hybrid with `algorithms=("ekf", "ckf", "ukf")` if partitions are
+unavailable. Keep state units, terminal time, sensor order and dimensions
+fixed across trials.
+
+- Terminal mean NEES and each terminal sensor's pre-gate mean NIS include
+  nominal 95% chi-square reference ranges. These are individual checks.
+  NEES is unavailable if any terminal covariance loses rank. No terminal
+  readings gives an empty NIS tuple.
+- Any posterior axis crossing its absolute limit counts once per trial.
+  The report includes an exact 95% binomial confidence interval. Reproduce
+  an ID from `diverged_trials` with the same seed, `first_trial=id` and
+  `trials=1`. Exceptions stop comparison and carry the failing seed and ID.
+- Timing is median wall time per history for prediction and update calls.
+  Simulation, observability and scoring are excluded. Compare on the same
+  machine under similar load.
 
 ## Mix models in a common space
 

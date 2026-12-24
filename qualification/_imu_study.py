@@ -8,7 +8,6 @@ import numpy as np
 from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.random import Generator, SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
-from scipy.stats import chi2
 
 from quatops.python import hamilton
 from quatops_estimation import eskf
@@ -30,16 +29,6 @@ FIELD = np.array([0.8, 0.0, -0.6])
 
 
 @dataclass(frozen=True)
-class Consistency:
-    """Mean squared normalized error with a two-sided 95% reference interval."""
-
-    mean: float
-    expected: int
-    lower: float
-    upper: float
-
-
-@dataclass(frozen=True)
 class Trial:
     nees: float
     accel_nis: float
@@ -50,16 +39,6 @@ class Trial:
 
 def score(error: np.ndarray, covariance: np.ndarray) -> float:
     return float(error @ np.linalg.solve(covariance, error))
-
-
-def summary(scores: list[float], dimension: int) -> Consistency:
-    n = len(scores)
-    return Consistency(
-        mean=float(np.mean(scores)),
-        expected=dimension,
-        lower=float(chi2.ppf(0.025, n * dimension) / n),
-        upper=float(chi2.ppf(0.975, n * dimension) / n),
-    )
 
 
 def initial(q: hamilton.Quaternion, *, bias_std: float = BIAS_STD) -> State:

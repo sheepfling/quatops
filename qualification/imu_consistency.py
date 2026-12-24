@@ -16,8 +16,8 @@ from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as study
-from qualification._imu_study import Consistency
 from quatops.python import hamilton
+from quatops_estimation.ensemble import Consistency, summary
 from quatops_estimation.mekf import Propagation, State, observe_vector, predict
 
 __all__ = ["Consistency", "CovarianceComparison", "Report", "compare_covariance", "run"]
@@ -161,8 +161,8 @@ def run(
         rate_scale=rate_scale,
         jitter=jitter,
         min_terminal_eigenvalue=min(r.min_eigenvalue for r in results),
-        nees=study.summary([r.nees for r in results], 6),
-        accel_nis=study.summary([r.accel_nis for r in results], 3),
+        nees=summary([r.nees for r in results], 6),
+        accel_nis=summary([r.accel_nis for r in results], 3),
         attitude_rmse_rad=sqrt(np.mean([r.angle_squared for r in results])),
         bias_rmse_rad_s=sqrt(np.mean([r.bias_squared for r in results])),
         covariance_comparison=compare_covariance(method=method),

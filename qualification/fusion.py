@@ -17,9 +17,9 @@ from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as study
-from qualification._imu_study import Consistency
 from quatops.python import hamilton
 from quatops_estimation import eskf, filtering, mixture
+from quatops_estimation.ensemble import Consistency, summary
 from quatops_estimation.inference import (
     Estimate,
     Observation,
@@ -617,9 +617,9 @@ def compare(
                     no_tracker_trials=sum(r.no_tracker for r in rows),
                     worst_condition=max(r.peak_condition for r in rows),
                     outage_end_rmse_m=sqrt(sum(gaps) / trials) if gaps else None,
-                    nees=study.summary([r.nees for r in rows], 15),
-                    gps_nis=study.summary([r.gps for r in rows], 3),
-                    star_nis=study.summary([r.stars for r in rows], 3),
+                    nees=summary([r.nees for r in rows], 15),
+                    gps_nis=summary([r.gps for r in rows], 3),
+                    star_nis=summary([r.stars for r in rows], 3),
                     position_rmse_m=sqrt(sum(r.position2 for r in rows) / trials),
                     position_rms_sigma_m=sqrt(sum(r.variance for r in rows) / trials),
                     attitude_rmse_rad=sqrt(sum(r.angle2 for r in rows) / trials),

@@ -5,6 +5,8 @@
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.
 
+- Added the optional `ensemble` extra for paired Monte Carlo comparisons,
+  terminal consistency statistics, divergence intervals and filter timings.
 - Added custom history replay with posterior NEES, pre-gate NIS, settling time,
   covariance conditioning and local observability diagnostics.
 - Added opt-in `quatops_estimation.verification` checks for custom state spaces,

@@ -12,10 +12,10 @@ import numpy as np
 from numpy.random import default_rng
 
 from qualification import _imu_study as study
-from qualification._imu_study import Consistency
 from quatops.python import hamilton
 from quatops_estimation import eskf, filtering
 from quatops_estimation.aerodynamics import Aerodynamics
+from quatops_estimation.ensemble import Consistency, summary
 from quatops_estimation.filtering import Algorithm, MotionAlgorithm, RootState
 
 __all__ = ["Result", "compare"]
@@ -109,7 +109,7 @@ def compare(*, trials: int = 100, seed: int = 2027) -> list[Result]:
                     algorithm=algorithm,
                     square_root=use_root,
                     velocity_rmse_m_s=sqrt(squared / trials),
-                    velocity_nees=study.summary(scores, 3),
+                    velocity_nees=summary(scores, 3),
                     median_us=median(times),
                 )
             )

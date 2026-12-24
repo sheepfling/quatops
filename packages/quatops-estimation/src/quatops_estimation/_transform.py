@@ -1,7 +1,7 @@
 """Shared local geometry and paired moment transforms."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from math import pi
 from typing import Literal, Self
@@ -152,6 +152,17 @@ class Moments[V]:
     mean: V
     state_columns: np.ndarray
     output_columns: np.ndarray
+
+
+def error_bounds(limits: Sequence[float], dimension: int) -> np.ndarray:
+    bounds = np.asarray(limits, dtype=float)
+    if (
+        bounds.shape != (dimension,)
+        or not np.isfinite(bounds).all()
+        or np.any(bounds < 0)
+    ):
+        raise ValueError("expected one finite nonnegative limit per local axis")
+    return bounds
 
 
 def checked_matrix(value: np.ndarray, rows: int, cols: int) -> np.ndarray:

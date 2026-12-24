@@ -11,10 +11,10 @@ from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as study
-from qualification._imu_study import Consistency
 from quatops.python import hamilton
 from quatops_estimation import eskf, motion
 from quatops_estimation.aerodynamics import Aerodynamics
+from quatops_estimation.ensemble import Consistency, summary
 
 __all__ = ["Comparison", "Model", "Result", "Trajectory", "compare"]
 
@@ -219,8 +219,8 @@ def compare(
                     attitude_rmse_rad=sqrt(
                         sum(s.angle_squared for s in samples) / trials
                     ),
-                    nees=study.summary([s.nees for s in samples], 9),
-                    nis=study.summary([s.nis for s in samples], 6),
+                    nees=summary([s.nees for s in samples], 9),
+                    nis=summary([s.nis for s in samples], 6),
                 )
             )
     return Comparison(

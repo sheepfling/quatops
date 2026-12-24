@@ -11,9 +11,9 @@ from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as study
-from qualification._imu_study import Consistency
 from quatops.python import hamilton
 from quatops_estimation import eskf
+from quatops_estimation.ensemble import Consistency, summary
 
 __all__ = ["Drift", "Motion", "Qualification", "Scenario", "qualify"]
 
@@ -244,9 +244,9 @@ def qualify(
         method=method,
         seed=seed,
         trials=trials,
-        nees=study.summary([s.nees for s in samples], 15),
-        position_nis=study.summary([s.position_nis for s in samples], 3),
-        velocity_nis=study.summary([s.velocity_nis for s in samples], 3),
+        nees=summary([s.nees for s in samples], 15),
+        position_nis=summary([s.position_nis for s in samples], 3),
+        velocity_nis=summary([s.velocity_nis for s in samples], 3),
         position_rmse_m=float(rms[0]),
         velocity_rmse_m_s=float(rms[1]),
         attitude_rmse_rad=float(rms[2]),
