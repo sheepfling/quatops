@@ -152,3 +152,15 @@ def test_drag_imm_pulse_response() -> None:
     assert canopy.at_42_s.drag_weights["chute/adaptive"] > 0.9
     assert canopy.at_80_s.drag_weights is not None
     assert canopy.at_80_s.drag_weights["chute/constant"] > 0.8
+
+
+def test_elapsed_time_refresh_preserves_phase_and_drag_probabilities() -> None:
+    bank = flight._initial(drag=DragModel.IMM)
+    model = flight._FlightSwitching(
+        available=(Phase.ENTRY, Phase.CHUTE), rates=flight.FlightRates()
+    )
+    half = model.matrix(bank.modes, dt=0.5)
+    full = model.matrix(bank.modes, dt=1.0)
+    assert half @ half == pytest.approx(full, abs=1e-13)
+    with pytest.raises(ValueError):
+        flight.FlightRates(phase=-1.0)

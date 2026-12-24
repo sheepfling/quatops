@@ -988,6 +988,79 @@ The IMM tracked effective drag better in these trials, while standalone
 adaptive had slightly lower cyclic position error. These short studies
 do not establish covariance calibration or universal tuning.
 
+### Alpha qualification with elapsed-time switching
+
+For continuous-time cases, independent Poisson events redraw a phase
+uniformly among eligible phases and a hypothesis uniformly within the
+current phase. A phase redraw also redraws the hypothesis. A clock with
+intensity r has event probability 1 − exp(−r Δt) during an interval.
+This closed form composes across intervals while eligibility stays
+fixed. When a phase becomes unavailable its mass immediately redistributes
+across eligible phases. Availability remains scheduled or altitude-based.
+
+Run the full pulse mission, then compare the same first six trial
+indices under each setting. The CLI defaults to four trials and seed 41,
+so pass the study settings explicitly.
+
+```sh
+py=.venv-qualification/bin/python
+"$py" -m qualification.friendship_ensemble --case continuous --seed 1907 --trials 24 > /tmp/continuous.json
+for case in discrete continuous slow sparse low-noise; do
+  "$py" -m qualification.friendship_ensemble --case "$case" --seed 1907 --trials 6 > "/tmp/matched-$case.json"
+done
+"$py" -m qualification.filter_methods --seed 1907 --trials 256 --allocations
+"$py" -m qualification.fusion --scenario outage --scenario fault --trials 12 --seed 1907 --table
+```
+
+The 24 independent continuous-time flights detected all four
+transitions, with no premature canopy selections. All met the pulse
+recovery criterion, with median delay 17 s. Mean position RMSE during
+the 160 s scoring window was 0.695 m. The six-dimensional 95% reference
+band for each checkpoint mean is 4.69–7.46.
+
+| Canopy age | Position and velocity NEES | Position and velocity NIS |
+|---|---:|---:|
+| 42 s | 4.24 | 4.54 |
+| 80 s | 2.79 | 5.28 |
+| 82 s | 4.45 | 4.86 |
+| 120 s | 4.06 | 5.07 |
+
+All four NEES means fall below the band. The navigation covariance
+remains conservative in this synthetic setting. These checkpoints share
+trajectories. Treat the bands as diagnostic references, especially for
+mixtures, and avoid pooling successive observations as independent draws.
+
+The matched sensitivity comparison below uses only indices 0–5. The
+continuous baseline refreshes phases at 0.02/s and hypotheses at 0.04/s.
+It uses CWCA intensity 0.005 m²/s³ for the air modes. Sparse fixes withhold
+alternate observations during the first 200 s under canopy, preserving
+the 0.5 s propagation cadence and the random draws. The reported 120 s
+checkpoint includes a correction in every case.
+
+| Case | Single change from continuous | Mean position RMSE (m) | Mean drag RMSE (%) | 120 s NEES |
+|---|---|---:|---:|---:|
+| continuous | Baseline | 0.641 | 1.346 | 4.83 |
+| discrete | Original per-sample switching | 0.640 | 1.353 | 4.82 |
+| slow | Hypothesis refresh 0.01/s | 0.638 | 1.390 | 4.80 |
+| sparse | Canopy fixes at 1 Hz | 0.855 | 1.787 | 3.37 |
+| low-noise | Air CWCA intensity 0.0025 m²/s³ | 0.586 | 1.331 | 4.04 |
+
+All six flights recovered in each case. Keep the baseline settings until
+a larger independent comparison supports retuning.
+
+In the separate 256-draw turning benchmark, terminal velocity NEES means
+were 3.087–3.097 across EKF, CKF, UKF and Davis hybrid, in both full
+and square-root forms (reference 2.707–3.307). On this Python 3.12
+checkout median cycle times ranged from 760 to 2,051 μs. The optional
+allocation pass measured 23,018–73,897 peak traced bytes in a separate
+warmed cycle. This excludes untraced native allocations. Timings are
+machine-specific and do not establish a speed advantage for either form.
+
+Across the separate 12-trial outage and spike studies, all five methods
+(including IMM) rejected all injected spikes and rejected no valid
+measurements. Full-state NEES means ranged from 15.704 to 17.106
+(reference 12.062–18.254). These results cover simulated data only.
+
 ## Orbital coast
 
 After [quick setup](#everyday-development), replay three synthetic laps.

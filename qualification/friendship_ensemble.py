@@ -34,6 +34,7 @@ from .friendship import (
 
 __all__ = [
     "Canopy",
+    "Case",
     "Endpoint",
     "Statistics",
     "Study",
@@ -42,6 +43,7 @@ __all__ = [
     "Trial",
     "compare",
     "compare_drag",
+    "run_case",
 ]
 
 _GYRO_BIAS, _GYRO_WALK, _GYRO_DENSITY = 1e-5, 1e-8, 2e-5
@@ -190,12 +192,24 @@ def _gravity(point: flight._Point) -> np.ndarray:
     return -flight._MU * point.position / hypot(*point.position) ** 3
 
 
+class Case(StrEnum):
+    """Matched pulse-flight comparisons, one change per case."""
+
+    DISCRETE = "discrete"
+    CONTINUOUS = "continuous"
+    SLOW = "slow"
+    LOW_NOISE = "low-noise"
+    SPARSE = "sparse"
+
+
 def _trial(
     seed: int,
     index: int,
     varied: bool,
     drag: DragModel,
     profile: Profile = Profile.STEADY,
+    *,
+    case: Case = Case.DISCRETE,
 ) -> Trial:
     sensor, fix, density, thrust, mass = SeedSequence(seed, spawn_key=(index,)).spawn(5)
     conditions = (
@@ -212,7 +226,17 @@ def _trial(
     imu = ImuModel(_IMU, rng=default_rng(sensor))
     velocity = np.zeros(3)
     imu.measure(0.0, velocity, np.eye(3))
-    bank = flight._initial(drag=drag, accel_std=_ACCEL_BIAS, gyro_std=_GYRO_BIAS)
+    rates = (
+        None
+        if case == Case.DISCRETE
+        else flight.FlightRates(drag=0.01 if case == Case.SLOW else 0.04)
+    )
+    bank = flight._initial(
+        drag=drag,
+        accel_std=_ACCEL_BIAS,
+        gyro_std=_GYRO_BIAS,
+        air_noise=0.0025 if case == Case.LOW_NOISE else 0.005,
+    )
     previous = flight._ascent(0.0)
     seconds = 0.0
     endpoints: dict[Phase, Endpoint] = {}
@@ -239,6 +263,7 @@ def _trial(
             available=active,
             dt=dt,
             boost=epoch.boost,
+            rates=rates,
             gyro=sample.angular_rate,
             gyro_std=_GYRO_DENSITY / sqrt(dt),
             gyro_walk_std=_GYRO_WALK,
@@ -255,12 +280,19 @@ def _trial(
         if epoch.fix:
             pv = np.concatenate([truth.position, truth.velocity])
             observation = pv + rng.normal(size=6) * _FIX_STD
+            if epoch.phase == Phase.CHUTE:
+                age += dt
             prior = bank.estimate()
             innovation = observation - np.concatenate([prior.position, prior.velocity])
-            bank = bank.observe_position(observation[:3], std=3.0).observe_velocity(
-                observation[3:], std=0.15
-            )
-            state = bank.estimate()
+            # Hold out alternate canopy fixes during the scoring window.
+            # Draw their errors anyway to preserve paired streams.
+            if case == Case.SPARSE and 0 < age <= 200 and age % 1 != 0:
+                state = prior
+            else:
+                bank = bank.observe_position(observation[:3], std=3.0).observe_velocity(
+                    observation[3:], std=0.15
+                )
+                state = bank.estimate()
             error = pv - np.concatenate([state.position, state.velocity])
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
             members = [
@@ -291,7 +323,6 @@ def _trial(
                 velocity_m_s=hypot(*error[3:]),
             )
             if epoch.phase == Phase.CHUTE:
-                age += dt
                 samples[age] = endpoints[epoch.phase]
         switch = _window(epoch)
         if switch is not None:
@@ -433,17 +464,48 @@ def compare_drag(
     }
 
 
+def run_case(
+    *, case: Case, seed: int = 1907, first_trial: int = 0, trials: int = 24
+) -> Study:
+    """Score the full IMM on independent pulse flights with paired noise streams."""
+    if trials < 1 or first_trial < 0:
+        raise ValueError("expected positive trials and nonnegative first_trial")
+    case = Case(case)
+    return _study(
+        [
+            _trial(seed, i, True, DragModel.IMM, Profile.PULSE, case=case)
+            for i in range(first_trial, first_trial + trials)
+        ]
+    )
+
+
 def _main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--first-trial", type=int, default=0)
     parser.add_argument("--trials", type=int, default=4)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--case", type=Case, choices=list(Case))
     group.add_argument("--profile", type=Profile, choices=list(Profile))
     group.add_argument(
         "--drag", type=DragModel, choices=list(DragModel), default=DragModel.FIXED
     )
     args = parser.parse_args()
+    if args.case is not None:
+        suite = run_case(
+            case=args.case,
+            seed=args.seed,
+            first_trial=args.first_trial,
+            trials=args.trials,
+        )
+        print(
+            dumps(
+                {"case": args.case, "seed": args.seed, "study": asdict(suite)},
+                allow_nan=False,
+                indent=2,
+            )
+        )
+        return
     if args.profile is None:
         reports = compare(
             seed=args.seed,

@@ -7,7 +7,7 @@ from enum import StrEnum
 from functools import partial
 from itertools import groupby
 from json import dumps
-from math import ceil, cos, hypot, pi, sin, sqrt
+from math import ceil, cos, expm1, hypot, isfinite, pi, sin, sqrt
 
 import numpy as np
 from numpy.random import default_rng
@@ -35,6 +35,7 @@ __all__ = [
     "BurnEstimate",
     "Conditions",
     "DragModel",
+    "FlightRates",
     "Phase",
     "Profile",
     "Score",
@@ -336,7 +337,9 @@ def _phase(mode: Mode) -> Phase:
     return Phase(mode.state_group or mode.name)
 
 
-def _air_modes(phase: Phase, nav: eskf.State, drag: DragModel) -> Iterator[Mode]:
+def _air_modes(
+    phase: Phase, nav: eskf.State, drag: DragModel, density: float
+) -> Iterator[Mode]:
     layer = _CAPSULE if phase == Phase.ENTRY else _CANOPY
     nominal = layer.air.coefficient
     assert isinstance(nominal, float)
@@ -371,12 +374,16 @@ def _air_modes(phase: Phase, nav: eskf.State, drag: DragModel) -> Iterator[Mode]
             probability=0.0,
             state=initial,
             enter=enter,
-            process_noise=WhiteNoise(driver="CWCA", spectral_density=0.005),
+            process_noise=WhiteNoise(driver="CWCA", spectral_density=density),
         )
 
 
 def _initial(
-    *, drag: DragModel = DragModel.FIXED, accel_std: float = 0.0, gyro_std: float = 0.0
+    *,
+    drag: DragModel = DragModel.FIXED,
+    air_noise: float = 0.005,
+    accel_std: float = 0.0,
+    gyro_std: float = 0.0,
 ) -> Bank:
     start = _ascent(0.0)
     nav = eskf.State(
@@ -404,7 +411,7 @@ def _initial(
             model = retro
             enter = burn
         elif phase in (Phase.ENTRY, Phase.CHUTE):
-            modes.extend(_air_modes(phase, nav, drag))
+            modes.extend(_air_modes(phase, nav, drag, air_noise))
             continue
         modes.append(
             Mode(
@@ -434,16 +441,26 @@ def _eligible(bank: Bank, available: tuple[Phase, ...] | None) -> tuple[Phase, .
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class FlightRates:
+    """Independent phase and within-phase refresh intensities per second."""
+
+    phase: float = 0.02
+    drag: float = 0.04
+
+    def __post_init__(self) -> None:
+        """Require finite nonnegative intensities."""
+        if not all(isfinite(x) and x >= 0 for x in (self.phase, self.drag)):
+            raise ValueError("expected finite nonnegative refresh rates")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _FlightSwitching(TransitionModel[Mode]):
     available: tuple[Phase, ...]
-    phase_refresh: float = 0.02
-    drag_refresh: float = 0.02
+    rates: FlightRates | None = None
 
     def __post_init__(self) -> None:
         if not self.available or len(set(self.available)) != len(self.available):
             raise ValueError("expected distinct available phases")
-        if not 0 <= self.phase_refresh <= 1 or not 0 <= self.drag_refresh <= 1:
-            raise ValueError("refresh probabilities must be in [0, 1]")
 
     def matrix(
         self, modes: tuple[Mode, ...], *, dt: float, start: float | None = None
@@ -454,22 +471,25 @@ class _FlightSwitching(TransitionModel[Mode]):
         phases = [_phase(mode) for mode in modes]
         counts = {phase: phases.count(phase) for phase in available}
         matrix = np.zeros((len(phases), len(phases)))
+        phase_refresh = 0.02 if self.rates is None else -expm1(-self.rates.phase * dt)
+        drag_refresh = 0.02 if self.rates is None else -expm1(-self.rates.drag * dt)
         for i, source in enumerate(phases):
             for j, target in enumerate(phases):
                 if target not in available:
                     continue
-                mass = (
-                    1 / len(available)
-                    if source not in available
-                    else self.phase_refresh / len(available)
-                    + (1 - self.phase_refresh) * (source == target)
-                )
                 count = counts[target]
-                matrix[i, j] = mass * (
-                    self.drag_refresh / count + (1 - self.drag_refresh) * (i == j)
-                    if source == target and count > 1
-                    else 1 / count
-                )
+                if source not in available:
+                    matrix[i, j] = 1 / len(available) / count
+                    continue
+                # A continuous-time phase refresh redraws the drag hypothesis
+                # even if it selects the same phase. This gives P(t+s)=P(t)P(s).
+                reset = phase_refresh / len(available)
+                stay = (1 - phase_refresh) * (source == target)
+                within = drag_refresh / count + (1 - drag_refresh) * (i == j)
+                if self.rates is None and source == target:
+                    matrix[i, j] = (reset + stay) * within
+                else:
+                    matrix[i, j] = reset / count + stay * within
         return matrix
 
 
@@ -483,6 +503,7 @@ def _predict(
     gyro_walk_std: float = 0.0,
     accel_walk_std: float = 0.0,
     boost: BodyThrust | None,
+    rates: FlightRates | None = None,
 ) -> Bank:
     modes = []
     for mode in bank.modes:
@@ -500,7 +521,7 @@ def _predict(
             )
         modes.append(mode)
     return Bank(
-        modes=tuple(modes), switching=_FlightSwitching(available=available)
+        modes=tuple(modes), switching=_FlightSwitching(available=available, rates=rates)
     ).predict(
         dt=dt,
         gyro=gyro,

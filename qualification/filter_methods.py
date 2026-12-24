@@ -1,5 +1,6 @@
 """Paired one-step CVAC prediction and nonlinear velocity observation benchmark."""
 
+import tracemalloc
 from argparse import ArgumentParser
 from dataclasses import asdict, dataclass
 from json import dumps
@@ -37,6 +38,7 @@ class Result:
     velocity_rmse_m_s: float
     velocity_nees: Consistency
     median_us: float
+    traced_peak_bytes: int | None = None
 
 
 def _body_velocity(s: eskf.Nominal) -> hamilton.Vector:
@@ -70,7 +72,33 @@ def _cycle[T: (eskf.State, RootState)](
     )
 
 
-def compare(*, trials: int = 100, seed: int = 2027) -> list[Result]:
+def _peak(algorithm: MotionAlgorithm, use_root: bool, seed: int) -> int:
+    # Trace a separate warmed-up cycle so timing and Monte Carlo draws stay unchanged.
+    if tracemalloc.is_tracing():
+        raise RuntimeError(
+            "allocation measurement requires an idle tracemalloc session"
+        )
+    truth = np.array([_SPEED, 0.0, 0.0])
+    nav = study.navigation_initial(default_rng(seed), velocity=truth)
+    if use_root:
+        return _trace_cycle(RootState.from_state(nav), algorithm, truth)
+    return _trace_cycle(nav, algorithm, truth)
+
+
+def _trace_cycle[T: (eskf.State, RootState)](
+    prior: T, algorithm: MotionAlgorithm, truth: np.ndarray
+) -> int:
+    tracemalloc.start()
+    try:
+        _cycle(prior, algorithm, truth)
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def compare(
+    *, trials: int = 100, seed: int = 2027, allocations: bool = False
+) -> list[Result]:
     """Run paired independent trials with analytic planar turning truth."""
     if type(trials) is not int or trials < 1:
         raise ValueError("expected positive integer trials")
@@ -111,6 +139,9 @@ def compare(*, trials: int = 100, seed: int = 2027) -> list[Result]:
                     velocity_rmse_m_s=sqrt(squared / trials),
                     velocity_nees=summary(scores, 3),
                     median_us=median(times),
+                    traced_peak_bytes=_peak(algorithm, use_root, seed)
+                    if allocations
+                    else None,
                 )
             )
     return results
@@ -120,9 +151,16 @@ def _main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--trials", type=int, default=100)
     parser.add_argument("--seed", type=int, default=2027)
+    parser.add_argument(
+        "--allocations",
+        action="store_true",
+        help="trace peak Python allocation in a separate cycle",
+    )
     args = parser.parse_args()
     try:
-        result = compare(trials=args.trials, seed=args.seed)
+        result = compare(
+            trials=args.trials, seed=args.seed, allocations=args.allocations
+        )
     except ValueError as exc:
         parser.error(str(exc))
     print(dumps([asdict(row) for row in result], allow_nan=False, indent=2))
