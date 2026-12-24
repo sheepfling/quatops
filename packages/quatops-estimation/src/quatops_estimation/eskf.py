@@ -4,9 +4,10 @@ Hamilton wxyz maps body to world. Position and velocity are in world axes,
 specific force, angular rate and both biases in body axes. All units are SI.
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from math import hypot, isfinite
+from types import MappingProxyType
 from typing import Literal, Self
 
 import numpy as np
@@ -70,14 +71,21 @@ class AccelerationPrior:
             raise ValueError("max_nis must be finite and nonnegative")
 
 
+def _parameters(values: Mapping[str, float]) -> Mapping[str, float]:
+    if any(not str.strip(k) or not isfinite(v) for k, v in values.items()):
+        raise ValueError("expected named finite motion parameters")
+    return MappingProxyType({k: float(v) for k, v in values.items()})
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class State:
-    """Inertial estimate with a read-only 15×15 or 18×18 covariance snapshot.
+    """Inertial estimate with a read-only covariance snapshot.
 
     Error order is position (m), velocity (m/s), local angle (rad),
     accelerometer bias (m/s²), gyro bias (rad/s), then optional world residual
-    acceleration (m/s²). Construction normalizes
-    the attitude and requires a finite symmetric positive semidefinite covariance.
+    acceleration (m/s²), then additive motion parameters in insertion order.
+    Construction normalizes the attitude and requires a finite symmetric
+    positive semidefinite covariance.
     """
 
     position: hamilton.Vector
@@ -87,6 +95,7 @@ class State:
     gyro_bias: hamilton.Vector
     covariance: np.ndarray
     residual_acceleration: hamilton.Vector | None = None
+    parameters: Mapping[str, float] = field(default_factory=dict[str, float])
 
     def __post_init__(self) -> None:
         """Snapshot vectors and validate the nominal state and error covariance."""
@@ -103,12 +112,43 @@ class State:
                 "residual_acceleration",
                 components(vector(self.residual_acceleration)),
             )
-        object.__setattr__(self, "covariance", covariance(self.covariance, size))
+        object.__setattr__(self, "parameters", _parameters(self.parameters))
+        object.__setattr__(
+            self, "covariance", covariance(self.covariance, size + len(self.parameters))
+        )
+
+    def with_parameters(self, means: Mapping[str, float], *, prior: np.ndarray) -> Self:
+        """Append an independent model prior in the supplied key order.
+
+        For correlated initialization construct State with the full joint covariance.
+        """
+        if self.parameters or not means:
+            raise ValueError("expected new parameters on a state without parameters")
+        n = len(self.covariance)
+        p = np.zeros((n + len(means), n + len(means)))
+        p[:n, :n] = self.covariance
+        p[n:, n:] = covariance(prior, len(means))
+        return replace(self, parameters=means, covariance=p)
+
+    def without_parameters(self, *, drop_acceleration: bool = False) -> Self:
+        """Marginalize model parameters, optionally dropping residual acceleration too."""
+        residual = None if drop_acceleration else self.residual_acceleration
+        size = _SIZE if residual is None else _RESIDUAL.stop
+        if size == len(self.covariance):
+            return self
+        return replace(
+            self,
+            parameters={},
+            residual_acceleration=residual,
+            covariance=self.covariance[:size, :size],
+        )
 
     def with_residual_acceleration(
         self, *, std: float, mean: hamilton.Vector = (0.0, 0.0, 0.0)
     ) -> Self:
         """Append independent world acceleration in m/s² for white jerk driving noise."""
+        if self.parameters:
+            raise ValueError("initialize residual acceleration before model parameters")
         if self.residual_acceleration is not None:
             raise ValueError("residual acceleration is already present")
         if not isfinite(std) or std < 0:
@@ -123,9 +163,10 @@ class State:
 class TranslationStep:
     """Discrete prediction of world position and velocity for one interval.
 
-    jacobian contains the six output rows of the discrete error transition
-    in State order, including all 15 or 18 input columns. Optional noise
-    is independent discrete 6×6 position/velocity covariance for this step.
+    Output order is position, velocity, explicitly propagated residual
+    acceleration (omit to hold constant), then all named parameters.
+    Jacobian columns follow State order. Independent discrete noise
+    follows the output order on both axes.
     Arrays are snapshotted at construction.
     """
 
@@ -133,34 +174,52 @@ class TranslationStep:
     velocity: hamilton.Vector
     jacobian: np.ndarray
     noise: np.ndarray | None = None
+    residual_acceleration: hamilton.Vector | None = None
+    parameters: Mapping[str, float] = field(default_factory=dict[str, float])
 
     def __post_init__(self) -> None:
         """Validate the model output before applying it to a covariance."""
         object.__setattr__(self, "position", components(vector(self.position)))
         object.__setattr__(self, "velocity", components(vector(self.velocity)))
+        object.__setattr__(self, "parameters", _parameters(self.parameters))
+        count = len(self.parameters)
+        rows = 6 + count
+        if self.residual_acceleration is not None:
+            object.__setattr__(
+                self,
+                "residual_acceleration",
+                components(vector(self.residual_acceleration)),
+            )
+            rows += 3
         j = np.asarray(self.jacobian)
         if (
-            j.shape not in ((6, _SIZE), (6, _RESIDUAL.stop))
+            j.shape not in ((rows, _SIZE + count), (rows, _RESIDUAL.stop + count))
+            or (
+                self.residual_acceleration is not None
+                and j.shape[1] != _RESIDUAL.stop + count
+            )
             or j.dtype.kind not in "iuf"
             or not np.isfinite(j).all()
         ):
-            raise ValueError("expected a finite real 6x15 or 6x18 translation Jacobian")
+            raise ValueError("invalid translation Jacobian dimensions or values")
         j = j.astype(float, copy=True)
         j.flags.writeable = False
         object.__setattr__(self, "jacobian", j)
         if self.noise is not None:
-            object.__setattr__(self, "noise", covariance(self.noise, 6))
+            object.__setattr__(self, "noise", covariance(self.noise, rows))
 
 
 type TranslationModel = Callable[[State, float], TranslationStep]
 
 
-def _add_process_noise(p: np.ndarray, model: ProcessNoise, dt: float) -> None:
+def _add_process_noise(
+    p: np.ndarray, model: ProcessNoise, dt: float, state: State
+) -> None:
     q = np.asarray(model(dt))
     if q.shape in ((3, 3), (6, 6)):
         p[: len(q), : len(q)] += covariance(q, len(q))
     elif q.shape == (9, 9):
-        if len(p) == _SIZE:
+        if state.residual_acceleration is None:
             raise ValueError(
                 "9x9 process noise requires state.with_residual_acceleration(std=...)"
             )
@@ -225,6 +284,10 @@ def predict(
         for v in (accel_std, gyro_std, accel_walk_std, gyro_walk_std)
     ):
         raise ValueError("noise strengths must be finite and nonnegative")
+    if state.parameters:
+        raise ValueError(
+            "use predict_motion or marginalize model parameters before IMU prediction"
+        )
     measured = vector(accel)
     gravity_world = vector(gravity)
     size = len(state.covariance)
@@ -286,7 +349,7 @@ def predict(
     else:
         raise ValueError(f"unknown propagation method: {method!r}")
     if process_noise is not None:
-        _add_process_noise(p, process_noise, dt)
+        _add_process_noise(p, process_noise, dt, state)
     velocity = np.asarray(state.velocity)
     position = state.position + dt * (velocity + 0.5 * acceleration * dt)
     if prior is not None:
@@ -332,12 +395,25 @@ def predict_motion(
     rotvec = (vector(gyro) - state.gyro_bias) * dt
     translation = model(state, dt)
     size = len(state.covariance)
+    if tuple(translation.parameters) != tuple(state.parameters):
+        raise ValueError("motion parameter names and order must match the state")
+    if (
+        translation.residual_acceleration is not None
+        and state.residual_acceleration is None
+    ):
+        raise ValueError("model requires a residual acceleration state")
     if translation.jacobian.shape[1] != size:
         raise ValueError("translation Jacobian must match the state's error dimension")
     step = hamilton.from_rotvec(rotvec)
     rate_map = dt * np.asarray(hamilton.so3_right_jacobian(rotvec))
     phi = np.eye(size)
-    phi[:6] = translation.jacobian
+    start = (
+        size - len(state.parameters)
+        if translation.residual_acceleration is None
+        else _SIZE
+    )
+    rows = [*range(6), *range(start, size)]
+    phi[rows] = translation.jacobian
     phi[_ANGLE, _ANGLE] = np.asarray(hamilton.to_rotation_matrix(step)).T
     phi[_ANGLE, _GYRO] = -rate_map
     p = phi @ state.covariance @ phi.T
@@ -345,13 +421,17 @@ def predict_motion(
     p[_ACCEL, _ACCEL] += dt * accel_walk_std**2 * np.eye(3)
     p[_GYRO, _GYRO] += dt * gyro_walk_std**2 * np.eye(3)
     if translation.noise is not None:
-        p[:6, :6] += translation.noise
+        p[np.ix_(rows, rows)] += translation.noise
     if process_noise is not None:
-        _add_process_noise(p, process_noise, dt)
+        _add_process_noise(p, process_noise, dt, state)
     return replace(
         state,
         position=translation.position,
         velocity=translation.velocity,
+        parameters=translation.parameters,
+        residual_acceleration=translation.residual_acceleration
+        if translation.residual_acceleration is not None
+        else state.residual_acceleration,
         attitude=hamilton.multiply(state.attitude, step),
         covariance=p,
     )
@@ -379,6 +459,12 @@ def _inject(state: State, update: Correction) -> State:
             if state.residual_acceleration is not None
             else None
         ),
+        parameters={
+            name: float(value + delta[i])
+            for i, (name, value) in enumerate(
+                state.parameters.items(), start=len(delta) - len(state.parameters)
+            )
+        },
         covariance=update.covariance,
     )
 

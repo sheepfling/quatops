@@ -8,10 +8,18 @@ import numpy as np
 from quatops.python import hamilton
 
 from ._chain import free_flow
-from ._filter import components, vector
+from ._filter import components, covariance, vector
+from .chains import transition
 from .eskf import State, TranslationStep
 
-__all__ = ["KinematicBicycle", "QuadraticDrag", "free_chain"]
+__all__ = ["ConstantJerk", "KinematicBicycle", "QuadraticDrag", "free_chain"]
+
+
+def _check_plain_step(state: State, dt: float) -> None:
+    if state.parameters:
+        raise ValueError("marginalize motion parameters before switching to this model")
+    if not isfinite(dt) or dt <= 0:
+        raise ValueError("dt must be finite and positive")
 
 
 def free_chain(state: State, dt: float) -> TranslationStep:
@@ -20,8 +28,7 @@ def free_chain(state: State, dt: float) -> TranslationStep:
     Use with predict_motion and independent process_noise. In this model
     residual_acceleration is the entire acceleration, including gravity.
     """
-    if not isfinite(dt) or dt <= 0:
-        raise ValueError("dt must be finite and positive")
+    _check_plain_step(state, dt)
     acceleration = state.residual_acceleration
     phi = np.kron(free_flow(2 if acceleration is None else 3, dt), np.eye(3))
     jacobian = np.zeros((6, len(state.covariance)))
@@ -33,6 +40,69 @@ def free_chain(state: State, dt: float) -> TranslationStep:
     return TranslationStep(
         position=components(mean[:3]), velocity=components(mean[3:]), jacobian=jacobian
     )
+
+
+_JERK = ("jerk_x", "jerk_y", "jerk_z")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class ConstantJerk:
+    """World PVAJ model with optional continuous white snap (m²/s⁷).
+
+    Start from a state carrying net acceleration. The three jerk parameters
+    follow acceleration in the error state. Leave process_noise unset for
+    pure white snap.
+    """
+
+    snap_density: float | np.ndarray = 0.0
+
+    def __post_init__(self) -> None:
+        """Snapshot a scalar or three-axis snap spectral density."""
+        if isinstance(self.snap_density, np.ndarray):
+            object.__setattr__(self, "snap_density", covariance(self.snap_density, 3))
+        elif not isfinite(self.snap_density) or self.snap_density < 0:
+            raise ValueError("snap density must be finite and nonnegative")
+
+    def initialize(
+        self,
+        state: State,
+        *,
+        prior: np.ndarray,
+        mean: hamilton.Vector = (0.0, 0.0, 0.0),
+    ) -> State:
+        """Append world jerk in m/s³ with an independent 3×3 prior."""
+        if state.residual_acceleration is None:
+            raise ValueError("initialize net acceleration before jerk")
+        return state.with_parameters(
+            dict(zip(_JERK, components(vector(mean)), strict=True)), prior=prior
+        )
+
+    def __call__(self, state: State, dt: float) -> TranslationStep:
+        """Advance position, velocity, acceleration and jerk jointly."""
+        if state.residual_acceleration is None or tuple(state.parameters) != _JERK:
+            raise ValueError("initialize the acceleration and jerk states first")
+        if not isfinite(dt) or dt <= 0:
+            raise ValueError("dt must be finite and positive")
+        step = transition("PVAJ", dt, spectral_density=self.snap_density)
+        mean = step.phi @ np.concatenate(
+            [
+                state.position,
+                state.velocity,
+                state.residual_acceleration,
+                list(state.parameters.values()),
+            ]
+        )
+        jacobian = np.zeros((12, len(state.covariance)))
+        jacobian[:, :6] = step.phi[:, :6]
+        jacobian[:, 15:] = step.phi[:, 6:]
+        return TranslationStep(
+            position=components(mean[:3]),
+            velocity=components(mean[3:6]),
+            residual_acceleration=components(mean[6:9]),
+            parameters=state.parameters,
+            jacobian=jacobian,
+            noise=step.noise,
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -61,8 +131,7 @@ class QuadraticDrag:
 
     def __call__(self, state: State, dt: float) -> TranslationStep:
         """Apply half the external impulse on each side of the exact drag flow."""
-        if not isfinite(dt) or dt <= 0:
-            raise ValueError("dt must be finite and positive")
+        _check_plain_step(state, dt)
         a = np.asarray(self.external_acceleration)
         if state.residual_acceleration is not None:
             a = a + state.residual_acceleration
@@ -125,8 +194,7 @@ class KinematicBicycle:
 
     def __call__(self, state: State, dt: float) -> TranslationStep:
         """Integrate a constant-curvature arc from the initial projected heading."""
-        if not isfinite(dt) or dt <= 0:
-            raise ValueError("dt must be finite and positive")
+        _check_plain_step(state, dt)
         r = np.asarray(hamilton.to_rotation_matrix(state.attitude))
         forward = r[:2, 0]
         length = hypot(*forward)

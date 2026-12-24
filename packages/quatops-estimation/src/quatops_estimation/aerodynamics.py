@@ -106,15 +106,39 @@ class Aerodynamics:
             noise[:size, :size] += covariance(increment, size)
         return Transition(phi=phi, noise=noise)
 
+    def _names(self) -> tuple[str, ...]:
+        if self.representation == "scalar":
+            return ("drag",)
+        if self.representation == "vtc":
+            return ("vtc_v", "vtc_t", "vtc_c")
+        return ("cartesian_x", "cartesian_y", "cartesian_z")
+
+    def initialize(self, state: State, *, prior: np.ndarray) -> State:
+        """Estimate the configured coefficients jointly with navigation.
+
+        Supply an independent 1×1 or 3×3 covariance in coefficient order.
+        Subsequent predictions use the state's current coefficient estimate.
+        """
+        return state.with_parameters(
+            dict(
+                zip(
+                    self._names(), np.atleast_1d(self.coefficient).tolist(), strict=True
+                )
+            ),
+            prior=prior,
+        )
+
     def load(self, velocity: ArrayLike) -> Load:
         """Evaluate the air load at world velocity, excluding external forces.
 
         Zero relative speed yields zero load and first derivatives. Nonzero
         flow parallel to the VTC reference has no defined transverse axis.
         """
-        u = vector(velocity) - self.wind
+        return self._load(vector(velocity), np.atleast_1d(self.coefficient))
+
+    def _load(self, velocity: np.ndarray, alpha: np.ndarray) -> Load:
+        u = velocity - self.wind
         speed = hypot(*u)
-        alpha = np.atleast_1d(self.coefficient)
         if speed == 0:
             return Load(
                 acceleration=np.zeros(3),
@@ -168,8 +192,18 @@ class Aerodynamics:
             raise ValueError("dt must be finite and positive")
         # Column zero is the mean. Other columns differentiate with respect
         # to initial velocity and, when present, residual acceleration.
+        if state.parameters and tuple(state.parameters) != self._names():
+            raise ValueError(
+                "motion parameters do not match aerodynamic representation"
+            )
+        count = len(state.parameters)
+        alpha = (
+            np.array(list(state.parameters.values()))
+            if count
+            else np.atleast_1d(self.coefficient)
+        )
         augmented = state.residual_acceleration is not None
-        y = np.zeros((6, 7 if augmented else 4))
+        y = np.zeros((6, (7 if augmented else 4) + count))
         y[:3, 0] = state.position
         y[3:, 0] = state.velocity
         y[3:, 1:4] = np.eye(3)
@@ -177,14 +211,16 @@ class Aerodynamics:
         forcing[:, 0] = self.external_acceleration
         if state.residual_acceleration is not None:
             forcing[:, 0] += state.residual_acceleration
-            forcing[:, 4:] = np.eye(3)
+            forcing[:, 4:7] = np.eye(3)
 
         def rhs(stage: np.ndarray) -> np.ndarray:
-            load = self.load(stage[3:, 0])
+            load = self._load(stage[3:, 0], alpha)
             rates = np.empty_like(stage)
             rates[:3] = stage[3:]
             rates[3:, 0] = load.acceleration
             rates[3:, 1:] = load.velocity_jacobian @ stage[3:, 1:]
+            if count:
+                rates[3:, -count:] += load.coefficient_jacobian
             rates[3:] += forcing
             return rates
 
@@ -193,12 +229,17 @@ class Aerodynamics:
         k3 = rhs(y + 0.5 * dt * k2)
         k4 = rhs(y + dt * k3)
         y += dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
-        jacobian = np.eye(6, len(state.covariance))
-        jacobian[:, 3:6] = y[:, 1:4]
+        jacobian = np.eye(6 + count, len(state.covariance))
+        jacobian[:6, 3:6] = y[:, 1:4]
         if augmented:
-            jacobian[:, 15:18] = y[:, 4:]
+            jacobian[:6, 15:18] = y[:, 4:7]
+        if count:
+            jacobian[6:] = 0.0
+            jacobian[6:, -count:] = np.eye(count)
+            jacobian[:6, -count:] = y[:, -count:]
         return TranslationStep(
             position=components(y[:3, 0]),
             velocity=components(y[3:, 0]),
             jacobian=jacobian,
+            parameters=state.parameters,
         )

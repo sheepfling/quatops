@@ -10,8 +10,13 @@ from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
 from quatops_estimation import eskf
-from quatops_estimation.aerodynamics import Aerodynamics
-from quatops_estimation.motion import KinematicBicycle, QuadraticDrag, free_chain
+from quatops_estimation.aerodynamics import Aerodynamics, Representation
+from quatops_estimation.motion import (
+    ConstantJerk,
+    KinematicBicycle,
+    QuadraticDrag,
+    free_chain,
+)
 from quatops_estimation.process_noise import ProcessNoise, WhiteNoise
 
 
@@ -293,3 +298,120 @@ def test_direct_prediction_requires_positive_elapsed_time(dt: float) -> None:
         air(_start(), dt)
     with pytest.raises(ValueError, match="dt"):
         free_chain(_start(), dt)
+
+
+def test_joint_jerk_and_model_switch() -> None:
+    model = ConstantJerk(snap_density=0.3)
+    state = model.initialize(
+        _start().with_residual_acceleration(std=0.5),
+        mean=(3.0, 0.0, 0.0),
+        prior=np.eye(3),
+    )
+    step = _advance(state, model, 2.0)
+    assert_allclose(step.position, [19.0, -2.0, 5.0])
+    assert_allclose(step.velocity, [13.0, -2.0, 1.0])
+    assert step.residual_acceleration == (6.0, 0.0, 0.0)
+    assert_allclose(step.covariance[0, 18], 8 / 6 + 0.3 * 16 / 24)
+    assert_allclose(step.covariance[18, 18], 1.6)
+    split = _advance(_advance(state, model, 0.7), model, 1.3)
+    assert_allclose(split.covariance, step.covariance, atol=1e-13)
+    assert_allclose(split.position, step.position)
+    post = eskf.observe_velocity(step, (14.0, -2.0, 1.0), std=0.1)
+    assert post.parameters["jerk_x"] > 3.0
+    assert post.covariance[18, 18] < 1.6
+    coast = post.without_parameters()
+    assert coast.residual_acceleration == post.residual_acceleration
+    assert_allclose(coast.covariance, post.covariance[:18, :18])
+    nav = post.without_parameters(drop_acceleration=True)
+    assert_allclose(nav.covariance, post.covariance[:15, :15])
+    assert _advance(nav, free_chain, 0.2).velocity == post.velocity
+
+
+def test_drag_is_learned_and_carried_between_predictions() -> None:
+    air = Aerodynamics(representation="scalar", coefficient=0.01, density=1.0)
+    state = air.initialize(_start(), prior=np.array([[1e-4]]))
+    step = _advance(state, air, 0.2)
+    assert step.covariance[3, 15] < 0.0
+    rejected = eskf.observe_velocity(step, (5.0, -2.0, 1.0), std=0.01, max_nis=0.001)
+    assert rejected is step
+    post = eskf.observe_velocity(step, (6.84, -1.95, 0.97), std=0.01)
+    assert post.parameters["drag"] > 0.01
+    assert post.covariance[15, 15] < 1e-4
+    expected = replace(air, coefficient=post.parameters["drag"])(
+        post.without_parameters(), 0.2
+    )
+    assert_allclose(_advance(post, air, 0.2).velocity, expected.velocity)
+    with pytest.raises(ValueError, match="parameters"):
+        _advance(post, free_chain, 0.1)
+    with pytest.raises(ValueError, match="parameters"):
+        eskf.predict(
+            post,
+            gyro=(0, 0, 0),
+            accel=(0, 0, 0),
+            gravity=(0, 0, 0),
+            dt=0.1,
+            accel_std=0,
+            gyro_std=0,
+            gyro_walk_std=0,
+            accel_walk_std=0,
+        )
+
+
+@pytest.mark.parametrize("representation", ["vtc", "cartesian"])
+def test_coefficient_sensitivities(representation: Representation) -> None:
+    alpha = np.array([-0.02, 0.01, 0.005])
+    air = Aerodynamics(
+        representation=representation, coefficient=(-0.02, 0.01, 0.005), density=1.1
+    )
+    base = _start().with_residual_acceleration(std=0.2)
+    state = air.initialize(base, prior=np.eye(3))
+    step = _advance(state, air, 0.3)
+
+    def predicted(a: np.ndarray) -> np.ndarray:
+        result = replace(air, coefficient=(a[0], a[1], a[2]))(base, 0.3)
+        return np.concatenate([result.position, result.velocity])
+
+    eps = 1e-6
+    ref = np.column_stack(
+        [
+            (predicted(alpha + d) - predicted(alpha - d)) / (2 * eps)
+            for d in eps * np.eye(3)
+        ]
+    )
+    assert_allclose(step.covariance[:6, -3:], ref, atol=1e-8)
+    incompatible = replace(
+        air, representation="cartesian" if representation == "vtc" else "vtc"
+    )
+    with pytest.raises(ValueError, match="parameters"):
+        _advance(step, incompatible, 0.1)
+
+
+def test_custom_parameter_transition_and_correlated_noise() -> None:
+    means = {"speed": 2.0}
+    state = _start().with_parameters(means, prior=np.array([[1.0]]))
+    means["speed"] = 50.0
+
+    def conveyor(state: eskf.State, dt: float) -> eskf.TranslationStep:
+        speed = state.parameters["speed"]
+        j = np.eye(7, 16)
+        j[6, 6] = 0.0
+        j[6, 15] = 0.5
+        j[0, 15] = dt
+        impulse = np.array([dt, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+        return eskf.TranslationStep(
+            position=(state.position[0] + speed * dt, 2.0, 3.0),
+            velocity=state.velocity,
+            parameters={"speed": 0.5 * speed},
+            jacobian=j,
+            noise=np.outer(impulse, impulse),
+        )
+
+    step = _advance(state, conveyor, 2.0)
+    assert step.position[0] == 5.0
+    assert step.parameters["speed"] == 1.0
+    assert_allclose(
+        step.covariance[np.ix_([0, 15], [0, 15])], [[8.0, 3.0], [3.0, 1.25]]
+    )
+    post = eskf.observe_position(step, (8.0, 2.0, 3.0), std=1.0)
+    assert_allclose(post.parameters["speed"], 2.0)
+    assert_allclose(post.covariance[15, 15], 0.25)

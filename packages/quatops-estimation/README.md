@@ -261,8 +261,44 @@ desired discrete covariance. For example, use
 `lambda dt: transition("PV", dt, held_acceleration=0.04).noise` for a fresh
 acceleration draw per prediction. Reconcile the acceleration baseline
 before switching to IMU propagation, where only the residual is stored.
-P and PVAJ are standalone transitions. The ESKF requires velocity and has
-no jerk state.
+P remains standalone because the ESKF always carries velocity.
+
+### Switch translation models
+
+Start with a navigation estimate and choose what to keep. This example
+starts a new acceleration prior, then estimates jerk from velocity observations.
+
+```python
+from quatops_estimation import motion
+
+base = nav.without_parameters(drop_acceleration=True)
+accelerating = base.with_residual_acceleration(std=0.5, mean=(1.0, 0.0, 0.0))
+maneuver = motion.ConstantJerk(snap_density=0.03)
+tracked = maneuver.initialize(accelerating, prior=0.04 * np.eye(3))
+tracked = eskf.predict_motion(
+    tracked, model=maneuver, dt=0.2, gyro=(0.0, 0.0, 0.1),
+    gyro_std=0.01, gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+tracked = eskf.observe_velocity(tracked, (0.3, 0.0, 0.0), std=0.05)
+jerk_x = tracked.parameters["jerk_x"]
+
+# Retain the updated acceleration for PVA, or drop it for PV.
+pva = tracked.without_parameters()
+pv = tracked.without_parameters(drop_acceleration=True)
+```
+
+The 21-error PVAJ state carries net acceleration and world jerk.
+`prior` is jerk covariance in m²/s⁶. White snap density in m²/s⁷ drives the
+entire chain, including position–jerk correlations. Supply it once.
+To continue under PVA or PV, pass the corresponding state to
+`eskf.predict_motion` with `model=motion.free_chain`.
+
+Marginalization retains the shared means and their full covariance block.
+Discarded parameters and their correlations cannot be recovered by
+initializing a new independent prior. Keep the state intact when only
+controls or noise strengths change. Before switching to IMU prediction,
+remove model parameters and drop net acceleration unless you have explicitly
+converted it into a residual relative to the IMU.
 
 ### Vehicle motion models
 
@@ -348,9 +384,8 @@ inverse mass in the coefficients.
   make the frame singular. At zero airspeed the load vanishes.
 
 One RK4 step advances translation and its Jacobian together. Check step
-convergence for strong loads or rapid changes. Density, wind, reference
-and coefficients are prescribed independently of the estimate and held
-over the step. Spatial gradients, moments and stall are outside this model.
+convergence for strong loads or rapid changes. Density, wind and reference are prescribed
+independently of the estimate and held over the step. Spatial gradients, moments and stall are outside this model.
 
 For known coefficients use the model directly. For separate coefficient
 studies, `air.coefficient_transition(dt)` preserves a constant uncertain
@@ -360,7 +395,29 @@ are 1×1 for scalar and 3×3 for vector loads. At a specified flow,
 `load.acceleration_covariance(P)` projects the coefficient block into
 acceleration uncertainty. Persistent coefficient errors correlate across
 time. Adding this projection as independent step noise loses that correlation.
-Joint estimation requires additional states and cross-covariances.
+
+To learn persistent coefficients, initialize once and reuse the resulting
+state at each step. Starting from the PV estimate above,
+
+```python
+flight_state = air.initialize(pv, prior=1e-7 * np.eye(3))
+flight_state = eskf.predict_motion(
+    flight_state, model=next_air, dt=0.02, gyro=(0.0, 0.0, 0.1),
+    gyro_std=0.01, gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+flight_state = eskf.observe_velocity(flight_state, (0.31, 0.0, -0.2), std=0.05)
+along_flow = flight_state.parameters["vtc_v"]
+```
+
+The configured coefficients seed the estimate. Prediction then uses
+`state.parameters` and propagates its sensitivities through all four RK4
+stages. Position and velocity observations can update the coefficients
+through cross-covariance. At zero relative airspeed the load carries no
+coefficient information. The joint model assumes constant signed coefficients
+between corrections, with no positivity constraint. Rate, diffusion and event
+transitions above remain separate studies. Keep the same physical coefficient
+meaning and reference convention across steps. For a different representation,
+marginalize and initialize a new prior or transform the entire joint state.
 
 #### Supply your own translation model
 
@@ -371,13 +428,20 @@ Pass a function or callable object with signature
 - Return the **next** world position and velocity and their six discrete
   Jacobian rows with respect to the complete starting error state. Columns
   are position, velocity, local angle, accelerometer bias, gyro bias and
-  optionally residual acceleration. Use 6×15 or 6×18 as appropriate.
+  optional residual acceleration, followed by named model parameters.
+- Use `state.with_parameters(means, prior=...)` for independent additive
+  parameters. Key insertion order defines covariance order. For correlated
+  priors construct `eskf.State` with the entire covariance. Return all next
+  parameter values in `TranslationStep.parameters` in the same order.
+  Append one Jacobian row per parameter, including identity rows for constants.
+  See the conveyor example in `tests/test_motion.py` for a custom model.
 - Include gravity, control effects and residual acceleration in the model
-  where applicable. The filter preserves the residual acceleration between
-  corrections. The bicycle applies it as an interval departure from the
+  where applicable. Omit `TranslationStep.residual_acceleration` to hold it
+  constant. If updated, insert its three output rows after velocity and
+  before parameter rows. The bicycle applies it as an interval departure from the
   wheel-derived arc. Drag treats it as additional external acceleration.
-- Supply optional `noise=` on the step for a model-specific discrete 6×6
-  covariance. Additional independent `process_noise=` on the predictor uses
+- Supply optional `noise=` on the step for a model-specific discrete
+  covariance in output order, including cross-blocks (6×6 for PV alone). Additional independent `process_noise=` on the predictor uses
   the same callable interface as IMU prediction. The white-noise kernels
   describe free translation. For disturbances shaped by drag or vehicle
   constraints, discretize them with your model and supply the result once.
