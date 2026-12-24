@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from math import hypot, isfinite
-from typing import Literal, get_args
+from typing import Literal, Self, get_args
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -51,6 +51,51 @@ class Aerodynamics:
     wind: hamilton.Vector = (0.0, 0.0, 0.0)
     reference_axis: hamilton.Vector = (0.0, 0.0, 1.0)
     external_acceleration: hamilton.Vector = (0.0, 0.0, 0.0)
+
+    @classmethod
+    def csac(
+        cls,
+        *,
+        coefficient: float,
+        density: float,
+        wind: hamilton.Vector = (0.0, 0.0, 0.0),
+        external_acceleration: hamilton.Vector = (0.0, 0.0, 0.0),
+    ) -> Self:
+        """Build a constant scalar aerospace coefficient model, positive for drag."""
+        return cls(
+            representation="scalar",
+            coefficient=coefficient,
+            density=density,
+            wind=wind,
+            external_acceleration=external_acceleration,
+        )
+
+    @classmethod
+    def cvac(
+        cls,
+        *,
+        coefficient: hamilton.Vector,
+        frame: Literal["cartesian", "vtc"],
+        density: float,
+        wind: hamilton.Vector = (0.0, 0.0, 0.0),
+        reference_axis: hamilton.Vector = (0.0, 0.0, 1.0),
+        external_acceleration: hamilton.Vector = (0.0, 0.0, 0.0),
+    ) -> Self:
+        """Build a constant vector aerospace coefficient model in explicit axes.
+
+        Cartesian coefficients remain fixed in the world. VTC components
+        follow the flow and use negative longitudinal coefficients for drag.
+        """
+        if frame not in ("cartesian", "vtc"):
+            raise ValueError("CVAC requires a Cartesian or VTC frame")
+        return cls(
+            representation=frame,
+            coefficient=coefficient,
+            density=density,
+            wind=wind,
+            reference_axis=reference_axis,
+            external_acceleration=external_acceleration,
+        )
 
     def __post_init__(self) -> None:
         """Check the coefficient layout and normalize the chart reference."""

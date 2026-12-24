@@ -102,3 +102,14 @@ def test_coefficient_evolution_distinguishes_events_and_elapsed_time() -> None:
     )
     with pytest.raises(ValueError):
         vector.coefficient_transition(1.0, increment=variance)
+
+
+def test_csac_and_cvac_direction_contracts() -> None:
+    scalar = Aerodynamics.csac(coefficient=0.02, density=1.2)
+    fixed = Aerodynamics.cvac(
+        frame="cartesian", coefficient=(-0.02, 0.0, 0.0), density=1.2
+    )
+    local = Aerodynamics.cvac(frame="vtc", coefficient=(-0.02, 0.0, 0.0), density=1.2)
+    for v in ([10.0, 0.0, 0.0], [0.0, 10.0, 0.0]):
+        assert_allclose(scalar.load(v).acceleration, local.load(v).acceleration)
+        assert_allclose(fixed.load(v).acceleration, [-2.4, 0.0, 0.0])
