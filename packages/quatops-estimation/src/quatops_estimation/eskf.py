@@ -4,6 +4,7 @@ Hamilton wxyz maps body to world. Position and velocity are in world axes,
 specific force, angular rate and both biases in body axes. All units are SI.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from math import hypot, isfinite
 from typing import Literal, Self
@@ -20,10 +21,13 @@ __all__ = [
     "AccelerationPrior",
     "Propagation",
     "State",
+    "TranslationModel",
+    "TranslationStep",
     "observe_attitude",
     "observe_position",
     "observe_velocity",
     "predict",
+    "predict_motion",
 ]
 
 type Propagation = Literal["sola", "van_loan"]
@@ -113,6 +117,42 @@ class State:
         p[:_SIZE, :_SIZE] = self.covariance
         p[_RESIDUAL, _RESIDUAL] = np.eye(3) * std**2
         return replace(self, residual_acceleration=mean, covariance=p)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class TranslationStep:
+    """Discrete prediction of world position and velocity for one interval.
+
+    jacobian contains the six output rows of the discrete error transition
+    in State order, including all 15 or 18 input columns. Optional noise
+    is independent discrete 6×6 position/velocity covariance for this step.
+    Arrays are snapshotted at construction.
+    """
+
+    position: hamilton.Vector
+    velocity: hamilton.Vector
+    jacobian: np.ndarray
+    noise: np.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the model output before applying it to a covariance."""
+        object.__setattr__(self, "position", components(vector(self.position)))
+        object.__setattr__(self, "velocity", components(vector(self.velocity)))
+        j = np.asarray(self.jacobian)
+        if (
+            j.shape not in ((6, _SIZE), (6, _RESIDUAL.stop))
+            or j.dtype.kind not in "iuf"
+            or not np.isfinite(j).all()
+        ):
+            raise ValueError("expected a finite real 6x15 or 6x18 translation Jacobian")
+        j = j.astype(float, copy=True)
+        j.flags.writeable = False
+        object.__setattr__(self, "jacobian", j)
+        if self.noise is not None:
+            object.__setattr__(self, "noise", covariance(self.noise, 6))
+
+
+type TranslationModel = Callable[[State, float], TranslationStep]
 
 
 def _add_process_noise(p: np.ndarray, model: ProcessNoise, dt: float) -> None:
@@ -260,6 +300,59 @@ def predict(
         accel_bias=state.accel_bias,
         gyro_bias=state.gyro_bias,
         residual_acceleration=state.residual_acceleration,
+        covariance=p,
+    )
+
+
+def predict_motion(
+    state: State,
+    *,
+    model: TranslationModel,
+    gyro: ArrayLike,
+    dt: float,
+    gyro_std: float,
+    gyro_walk_std: float,
+    accel_walk_std: float,
+    process_noise: ProcessNoise | None = None,
+) -> State:
+    """Predict translation from model(state, dt) and attitude from the gyro.
+
+    The model owns all translation effects including gravity and any
+    residual acceleration. Use independent controls. Supply the same body
+    rate, per-sample gyro std and bias walk strengths as in predict.
+    Optional process_noise adds independent discrete noise after the model.
+    The gyro uses a held sample and both bias walks enter at interval end.
+    """
+    if not isfinite(dt) or dt <= 0:
+        raise ValueError("dt must be finite and positive")
+    if not all(
+        isfinite(s) and s >= 0 for s in (gyro_std, gyro_walk_std, accel_walk_std)
+    ):
+        raise ValueError("noise strengths must be finite and nonnegative")
+    rotvec = (vector(gyro) - state.gyro_bias) * dt
+    translation = model(state, dt)
+    size = len(state.covariance)
+    if translation.jacobian.shape[1] != size:
+        raise ValueError("translation Jacobian must match the state's error dimension")
+    step = hamilton.from_rotvec(rotvec)
+    rate_map = dt * np.asarray(hamilton.so3_right_jacobian(rotvec))
+    phi = np.eye(size)
+    phi[:6] = translation.jacobian
+    phi[_ANGLE, _ANGLE] = np.asarray(hamilton.to_rotation_matrix(step)).T
+    phi[_ANGLE, _GYRO] = -rate_map
+    p = phi @ state.covariance @ phi.T
+    p[_ANGLE, _ANGLE] += gyro_std**2 * (rate_map @ rate_map.T)
+    p[_ACCEL, _ACCEL] += dt * accel_walk_std**2 * np.eye(3)
+    p[_GYRO, _GYRO] += dt * gyro_walk_std**2 * np.eye(3)
+    if translation.noise is not None:
+        p[:6, :6] += translation.noise
+    if process_noise is not None:
+        _add_process_noise(p, process_noise, dt)
+    return replace(
+        state,
+        position=translation.position,
+        velocity=translation.velocity,
+        attitude=hamilton.multiply(state.attitude, step),
         covariance=p,
     )
 

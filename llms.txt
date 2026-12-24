@@ -5,6 +5,7 @@
 - [Core agent guide](packages/quatops/llms.txt) explains conventions and backend selection.
 - [Operation index](packages/quatops/docs/operations.md) and [JSON catalog](packages/quatops/docs/operations.json) identify public functions and tests.
 - [Inertial ESKF](packages/quatops-estimation/README.md#inertial-navigation) estimates position, velocity, Hamilton attitude and both IMU biases with known gravity.
+- [Vehicle motion](packages/quatops-estimation/README.md#vehicle-motion-models) covers custom translation, quadratic drag and wheel-driven bicycle motion.
 - [Attitude MEKF](packages/quatops-estimation/README.md) estimates Hamilton attitude and gyro bias.
 - [Qualification](qualification/README.md) covers simulation and consistency tests.
 

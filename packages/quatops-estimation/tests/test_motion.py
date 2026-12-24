@@ -1,0 +1,236 @@
+"""Vehicle trajectories, numerical linearizations and custom motion models."""
+
+from dataclasses import replace
+from math import atan, pi
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from scipy.integrate import solve_ivp
+from scipy.spatial.transform import Rotation
+
+from quatops_estimation import eskf
+from quatops_estimation.motion import KinematicBicycle, QuadraticDrag
+from quatops_estimation.process_noise import ProcessNoise, WhiteNoise
+
+
+def _start() -> eskf.State:
+    return eskf.State(
+        position=(1.0, 2.0, 3.0),
+        velocity=(7.0, -2.0, 1.0),
+        attitude=(1.0, 0.0, 0.0, 0.0),
+        accel_bias=(0.0, 0.0, 0.0),
+        gyro_bias=(0.0, 0.0, 0.0),
+        covariance=np.zeros((15, 15)),
+    )
+
+
+def _advance(
+    state: eskf.State,
+    model: eskf.TranslationModel,
+    dt: float,
+    noise: ProcessNoise | None = None,
+) -> eskf.State:
+    return eskf.predict_motion(
+        state,
+        model=model,
+        gyro=(0.5, -0.2, 0.3),
+        dt=dt,
+        gyro_std=0.0,
+        gyro_walk_std=0.0,
+        accel_walk_std=0.0,
+        process_noise=noise,
+    )
+
+
+def test_wind_relative_drag_against_independent_ode() -> None:
+    state = _start()
+    wind = np.array([-3.0, 1.0, 0.5])
+    drag = QuadraticDrag(coefficient=0.2, wind=(-3.0, 1.0, 0.5))
+
+    def rhs(t: float, y: np.ndarray) -> np.ndarray:
+        air = y[3:] - wind
+        return np.concatenate([y[3:], -0.2 * np.linalg.norm(air) * air])
+
+    ref = solve_ivp(
+        rhs,
+        (0.0, 2.0),
+        np.concatenate([state.position, state.velocity]),
+        rtol=1e-12,
+        atol=1e-13,
+    )
+    assert ref.success
+    actual = _advance(state, drag, 2.0)
+    assert_allclose([*actual.position, *actual.velocity], ref.y[:, -1], atol=1e-11)
+    split = _advance(_advance(state, drag, 0.4), drag, 1.6)
+    assert_allclose(split.position, actual.position, atol=1e-13)
+    assert_allclose(split.velocity, actual.velocity, atol=1e-13)
+
+
+def test_ballistic_and_zero_airspeed_limits() -> None:
+    state = _start()
+    ballistic = QuadraticDrag(coefficient=0.0, external_acceleration=(0, 0, -9.81))
+    post = _advance(state, ballistic, 2.0)
+    assert_allclose(post.position, [15.0, -2.0, 5.0 - 19.62])
+    assert_allclose(post.velocity, [7.0, -2.0, 1.0 - 19.62])
+    coast = QuadraticDrag(coefficient=0.4, wind=state.velocity)(state, 2.0)
+    assert_allclose(coast.velocity, state.velocity)
+    assert_allclose(coast.jacobian[:3, 3:6], 2 * np.eye(3))
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_rear_axle_quarter_circle_and_independent_gyro(sign: float) -> None:
+    # A 4 m radius, signed 2 m/s speed, wheelbase 2 m.
+    model = KinematicBicycle(wheelbase=2.0, speed=sign * 2, steering=atan(0.5))
+    state = _start()
+    turn = eskf.predict_motion(
+        state,
+        model=model,
+        dt=pi,
+        gyro=(0, 0, 0),
+        gyro_std=0.0,
+        gyro_walk_std=0.0,
+        accel_walk_std=0.0,
+    )
+    assert_allclose(turn.position, [1 + sign * 4, 6, 3], atol=1e-13)
+    assert_allclose(turn.velocity, [0, 2, 0], atol=1e-13)
+    assert turn.attitude == state.attitude
+    straight = _advance(state, replace(model, steering=0.0), 1.0)
+    assert_allclose(straight.position, [1 + sign * 2, 2, 3])
+
+
+def _rotation(state: eskf.State) -> Rotation:
+    w, x, y, z = state.attitude
+    return Rotation.from_quat([x, y, z, w])
+
+
+def _perturb(state: eskf.State, d: np.ndarray) -> eskf.State:
+    x, y, z, w = (_rotation(state) * Rotation.from_rotvec(d[6:9])).as_quat()
+    assert state.residual_acceleration is not None
+    return replace(
+        state,
+        position=state.position + d[:3],
+        velocity=state.velocity + d[3:6],
+        attitude=(w, x, y, z),
+        accel_bias=state.accel_bias + d[9:12],
+        gyro_bias=state.gyro_bias + d[12:15],
+        residual_acceleration=state.residual_acceleration + d[15:],
+    )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        QuadraticDrag(
+            coefficient=0.17, wind=(0.3, 0.4, -0.6), external_acceleration=(0, 0, -9.81)
+        ),
+        KinematicBicycle(wheelbase=2.4, speed=7.0, steering=-0.3),
+    ],
+)
+def test_entire_transition_by_local_differences(model: eskf.TranslationModel) -> None:
+    rng = np.random.default_rng(44)
+    a = rng.normal(size=(18, 18))
+    state = replace(
+        _start(),
+        attitude=(1.0, 0.12, 0.2, -0.3),
+        covariance=a @ a.T,
+        residual_acceleration=(0.1, 0.3, -0.4),
+    )
+    post = _advance(state, model, 0.3)
+
+    def error(d: np.ndarray) -> np.ndarray:
+        trial = _advance(_perturb(state, d), model, 0.3)
+        return np.concatenate(
+            [
+                np.subtract(trial.position, post.position),
+                np.subtract(trial.velocity, post.velocity),
+                (_rotation(post).inv() * _rotation(trial)).as_rotvec(),
+                d[9:],
+            ]
+        )
+
+    eps = 1e-5
+    phi = np.column_stack(
+        [(error(d) - error(-d)) / (2 * eps) for d in eps * np.eye(18)]
+    )
+    assert_allclose(
+        post.covariance, phi @ state.covariance @ phi.T, rtol=2e-8, atol=2e-8
+    )
+
+
+@pytest.mark.parametrize("steering", [0.0, 1e-10, -0.35])
+def test_control_noise_and_independent_process_noise(steering: float) -> None:
+    state = _start()
+    car = KinematicBicycle(
+        wheelbase=2.0, speed=10.0, steering=steering, speed_std=0.2, steering_std=0.04
+    )
+
+    def evaluate(speed: float, angle: float) -> np.ndarray:
+        result = replace(car, speed=speed, steering=angle)(state, 0.6)
+        return np.concatenate([result.position, result.velocity])
+
+    h = 1e-5
+    jac = np.column_stack(
+        [
+            (evaluate(10 + h, steering) - evaluate(10 - h, steering)) / (2 * h),
+            (evaluate(10, steering + h) - evaluate(10, steering - h)) / (2 * h),
+        ]
+    )
+    noise = WhiteNoise(driver="CWCA", spectral_density=0.05)
+    post = _advance(state, car, 0.6, noise)
+    expected = jac @ np.diag([0.2**2, 0.04**2]) @ jac.T + noise(0.6)
+    assert_allclose(post.covariance[:6, :6], expected, atol=1e-9)
+    assert_allclose(post.covariance[6:], 0.0)
+
+
+def test_custom_model_and_bias_walk() -> None:
+    def parked(state: eskf.State, dt: float) -> eskf.TranslationStep:
+        j = np.zeros((6, 15))
+        j[:3, :3] = np.eye(3)
+        return eskf.TranslationStep(
+            position=state.position,
+            velocity=(0, 0, 0),
+            jacobian=j,
+            noise=np.eye(6) * dt,
+        )
+
+    state = _start()
+    post = eskf.predict_motion(
+        state,
+        model=parked,
+        dt=2.0,
+        gyro=(0, 0, 0),
+        gyro_std=0.1,
+        gyro_walk_std=0.2,
+        accel_walk_std=0.3,
+    )
+    assert post.position == state.position
+    assert post.velocity == (0, 0, 0)
+    assert_allclose(
+        post.covariance, np.diag(np.repeat([2.0, 2.0, 0.04, 0.18, 0.08], 3))
+    )
+    with pytest.raises(ValueError, match="dimension"):
+        _advance(state.with_residual_acceleration(std=0), parked, 1.0)
+
+
+def test_invalid_vehicle_inputs() -> None:
+    with pytest.raises(ValueError, match="coefficient"):
+        QuadraticDrag(coefficient=-1.0)
+    car = KinematicBicycle(wheelbase=2.0, speed=2.0, steering=0.0)
+    with pytest.raises(ValueError, match="wheelbase"):
+        replace(car, wheelbase=0.0)
+    with pytest.raises(ValueError, match="steering"):
+        replace(car, steering=pi / 2)
+    with pytest.raises(ValueError, match="heading"):
+        _advance(replace(_start(), attitude=(1.0, 0.0, 1.0, 0.0)), car, 1.0)
+    with pytest.raises(ValueError, match="dt"):
+        _advance(_start(), car, 0.0)
+    with pytest.raises(ValueError, match="Jacobian"):
+        eskf.TranslationStep(position=(0, 0, 0), velocity=(0, 0, 0), jacobian=np.eye(6))
+    with pytest.raises(ValueError, match="semidefinite"):
+        eskf.TranslationStep(
+            position=(0, 0, 0),
+            velocity=(0, 0, 0),
+            jacobian=np.eye(6, 15),
+            noise=-np.eye(6),
+        )

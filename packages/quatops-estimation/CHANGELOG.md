@@ -14,3 +14,6 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
   uncertainty weighting and NIS fallback to IMU-only prediction.
 - Added callable translation process noise, built-in CWCV, CWCA and CWCJ
   spectral densities, and explicit residual acceleration augmentation for jerk.
+- Added `eskf.predict_motion` with callable translation models, discrete
+  Jacobians and model-specific covariance. Included wind-relative quadratic
+  drag and a planar rear-axle kinematic bicycle.

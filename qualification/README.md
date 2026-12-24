@@ -612,3 +612,34 @@ They also compare a one-second prediction with successive 0.3 s and 0.7 s
 predictions under each inertial integrator, isolating translation noise by
 zeroing other dynamics and noise sources. This checks the cross-blocks and
 time powers without assuming the full nonlinear filter is subdivision invariant.
+
+### Vehicle-driven translation
+
+The [vehicle API](../packages/quatops-estimation/README.md#vehicle-motion-models)
+uses a discrete model at each prediction. Its six Jacobian rows replace
+the position and velocity rows of the transition. The filter appends
+gyro-driven local rotation dynamics and identity bias and residual dynamics.
+It propagates the entire covariance, including the translation–attitude
+cross-covariance. A model can also contribute independent control noise.
+
+- The point-mass model uses the [NASA Glenn drag equation](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/).
+  The acceleration factor is density times drag coefficient times reference
+  area divided by twice the mass. For air-relative velocity $u$, step $h$
+  and factor $k$, define $x=k h \lVert u\rVert$. Under drag alone, the
+  next relative velocity is $u/(1+x)$ and relative displacement is
+  $h u \log(1+x)/x$, using the continuous limit at zero. Constant wind
+  adds its world displacement. Other forces use symmetric half steps.
+- The rear-axle model uses the [MathWorks bicycle kinematics convention](https://www.mathworks.com/help/releases/r2023a/pdf_doc/robotics/robotics_ug.pdf#page=652).
+  The turn angle is signed distance times steering tangent divided by
+  wheelbase. A midpoint-heading chord handles forward and reverse turns
+  continuously through zero curvature. The two control derivatives map
+  independent speed and steering uncertainty into a joint 6×6 covariance.
+
+The [model tests](../packages/quatops-estimation/tests/test_motion.py)
+compare drag with independent ODE integration and the bicycle with analytic
+quarter circles and straight travel. Central differences perturb all 18
+local coordinates, including orientation and residual acceleration, then
+compare the propagated dense covariance. Separate control perturbations
+check speed and steering noise near zero and in a turn. These tests validate
+the equations under their assumptions. They do not establish vehicle-specific
+parameters or accuracy on road or flight data.

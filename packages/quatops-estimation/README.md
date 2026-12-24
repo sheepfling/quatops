@@ -224,3 +224,89 @@ The callable supplies Q only. It cannot replace the nominal dynamics or
 transition matrix. The extra disturbance must be independent of the modeled
 IMU noise and bias walks. In particular, leave it off if the accelerometer
 noise already accounts for the same uncertainty.
+
+### Vehicle motion models
+
+Use `eskf.predict_motion` when a vehicle model owns the position and velocity
+prediction. Keep `eskf.predict` when the accelerometer drives translation.
+Both paths preserve the same state and observation APIs, so the choice can
+change between intervals. Apply one prediction per interval.
+
+For a car, supply signed rear-axle speed and front wheel steering angle.
+The model assumes a horizontal road with world z up, body x forward and
+positive steering to the left. Position refers to the rear axle center.
+Use measurements transformed to that point.
+
+```python
+from quatops_estimation import motion
+
+car = motion.KinematicBicycle(
+    wheelbase=2.7, speed=8.0, steering=0.12,
+    speed_std=0.15, steering_std=0.005,
+)
+next_nav = eskf.predict_motion(
+    nav, model=car, dt=0.02, gyro=(0.0, 0.0, 0.36),
+    gyro_std=0.01, gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+```
+
+Use m/s and radians. The bicycle follows a circular arc starting from the
+projected body heading. It derives velocity from wheel speed each step.
+Independent control uncertainties enter the position and velocity covariance
+together. Gyro measurements propagate attitude. Steering does not correct
+the gyro or estimate tire slip. Large disagreement between wheel and gyro
+turn rates calls for checking sensor alignment and the no-slip assumption.
+
+For flight or ballistic motion with wind, supply a quadratic drag factor
+in inverse meters, world wind in m/s and other world acceleration in m/s².
+
+```python
+flight = motion.QuadraticDrag(
+    coefficient=0.007, wind=(3.0, -1.0, 0.0),
+    external_acceleration=(0.0, 0.0, -9.81),
+)
+next_nav = eskf.predict_motion(
+    nav, model=flight, dt=0.02, gyro=(0.0, 0.0, 0.1),
+    gyro_std=0.01, gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+```
+
+Drag acts on air-relative velocity. The model divides the non-drag impulse
+equally before and after the exact drag step. Use shorter steps if gravity
+or thrust changes velocity substantially. Lift, stall and rotational
+aerodynamics require a different model.
+
+#### Supply your own translation model
+
+Pass a function or callable object with signature
+`(state: eskf.State, dt: float) -> eskf.TranslationStep`. For example, a
+constant-velocity coast for the base 15-error configuration is
+
+```python
+def coast(state: eskf.State, dt: float) -> eskf.TranslationStep:
+    transition = np.eye(6, 15)
+    transition[:3, 3:6] = dt * np.eye(3)
+    x, y, z = np.asarray(state.position) + dt * np.asarray(state.velocity)
+    return eskf.TranslationStep(
+        position=(float(x), float(y), float(z)),
+        velocity=state.velocity,
+        jacobian=transition,
+    )
+```
+
+- Return the **next** world position and velocity and their six discrete
+  Jacobian rows with respect to the complete starting error state. Columns
+  are position, velocity, local angle, accelerometer bias, gyro bias and
+  optionally residual acceleration. Use 6×15 or 6×18 as appropriate.
+- Include gravity, control effects and residual acceleration in the model
+  where applicable. The filter preserves the residual acceleration between
+  corrections. The bicycle applies it as an interval departure from the
+  wheel-derived arc. Drag treats it as additional external acceleration.
+- Supply optional `noise=` on the step for a model-specific discrete 6×6
+  covariance. Additional independent `process_noise=` on the predictor uses
+  the same callable interface as IMU prediction. The white-noise kernels
+  describe free translation. For disturbances shaped by drag or vehicle
+  constraints, discretize them with your model and supply the result once.
+- The filter propagates gyro attitude, bias random walks and all cross-blocks.
+  Model control noise must be independent of gyro and bias noise. Reusing
+  the same noisy input in both predictions violates that assumption.
