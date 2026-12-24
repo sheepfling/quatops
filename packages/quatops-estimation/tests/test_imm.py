@@ -1,0 +1,153 @@
+"""Analytical IMM weights, attitude charts, and different-dimensional mixing."""
+
+from dataclasses import replace
+from functools import partial
+from math import pi
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from scipy.spatial.transform import Rotation
+
+from quatops_estimation import eskf, motion
+from quatops_estimation.aerodynamics import Aerodynamics
+from quatops_estimation.imm import Bank, Mode
+
+
+def _mode(name: str, x: float, probability: float, yaw: float = 0.0) -> Mode:
+    z = Rotation.from_rotvec([0, 0, yaw]).as_quat()
+    state = eskf.State(
+        position=(x, 0, 0),
+        velocity=(0, 0, 0),
+        attitude=(z[3], 0, 0, z[2]),
+        accel_bias=(0, 0, 0),
+        gyro_bias=(0, 0, 0),
+        covariance=np.zeros((15, 15)),
+    )
+    return Mode(
+        name=name, model=motion.free_chain, state=state, probability=probability
+    )
+
+
+def _step(bank: Bank, transition: np.ndarray) -> Bank:
+    return bank.predict(
+        transition=transition,
+        gyro=(0, 0, 0),
+        dt=0.1,
+        gyro_std=0,
+        gyro_walk_std=0,
+        accel_walk_std=0,
+    )
+
+
+def test_asymmetric_markov_mixing_and_spread() -> None:
+    bank = Bank(modes=(_mode("a", 0.0, 0.75), _mode("b", 4.0, 0.25)))
+    result = _step(bank, np.array([[0.8, 0.2], [0.4, 0.6]]))
+    a, b = result.modes
+    assert_allclose([a.probability, b.probability], [0.7, 0.3])
+    assert_allclose(a.state.position[0], 4 / 7)
+    assert_allclose(b.state.position[0], 2)
+    fused = result.estimate()
+    assert_allclose(fused.position, [1, 0, 0])
+    assert_allclose(fused.covariance[0, 0], 3)
+    assert_allclose(bank.estimate().covariance, fused.covariance)
+
+
+def test_gaussian_determinant_and_extreme_innovation() -> None:
+    a = _mode("a", 0.0, 0.5)
+    b = _mode("b", 0.0, 0.5)
+    b = replace(b, state=replace(b.state, covariance=3 * np.eye(15)))
+    bank = Bank(modes=(a, b))
+    assert_allclose(
+        bank.observe_position([0.0, 0.0, 0.0], std=1.0).modes[0].probability, 8 / 9
+    )
+    result = bank.observe_velocity([100.0, 0.0, 0.0], std=1.0)
+    assert result.modes[1].probability == 1
+    assert_allclose(result.modes[1].state.velocity, [75.0, 0.0, 0.0])
+    revived = _step(result, np.array([[0.9, 0.1], [0.2, 0.8]]))
+    assert_allclose(revived.modes[0].probability, 0.2)
+
+
+def test_attitude_mixing_around_pi_and_cross_covariance() -> None:
+    a = _mode("a", -1, 0.5, pi - 0.1)
+    b = _mode("b", 1, 0.5, -pi + 0.1)
+    estimate = Bank(modes=(a, b)).estimate()
+    assert_allclose(abs(estimate.attitude[3]), 1.0)
+    assert_allclose(estimate.covariance[0, 8], 0.1)
+    assert_allclose(estimate.covariance[8, 8], 0.01)
+    flipped = replace(
+        b, state=replace(b.state, attitude=tuple(-np.array(b.state.attitude)))
+    )
+    assert_allclose(
+        Bank(modes=(a, flipped)).estimate().covariance, estimate.covariance, atol=1e-14
+    )
+
+
+def test_different_dimension_interaction_retains_self_and_resets_on_entry() -> None:
+    nav = _mode("a", 0, 1).state
+    scalar = Aerodynamics.csac(coefficient=0.01, density=1.0)
+    vector = Aerodynamics.cvac(frame="vtc", coefficient=(-0.01, 0.0, 0.0), density=1.0)
+    enter_scalar = partial(scalar.initialize, prior=np.array([[0.01]]))
+    enter_vector = partial(vector.initialize, prior=0.02 * np.eye(3))
+    a = Mode(
+        name="csac",
+        model=scalar,
+        state=replace(enter_scalar(nav), parameters={"drag": 0.03}),
+        enter=enter_scalar,
+        probability=0.5,
+    )
+    b = Mode(
+        name="cvac",
+        model=vector,
+        state=enter_vector(nav),
+        enter=enter_vector,
+        probability=0.5,
+    )
+    bank = Bank(modes=(a, b))
+    result = _step(bank, np.full((2, 2), 0.5))
+    assert_allclose(result.modes[0].state.parameters["drag"], 0.02)
+    assert_allclose(result.modes[0].state.covariance[-1, -1], 0.0101)
+    assert result.modes[1].state.parameters == b.state.parameters
+    assert result.estimate().covariance.shape == (15, 15)
+    assert _step(bank, np.eye(2)).modes[0].state.parameters == a.state.parameters
+    with pytest.raises(ValueError, match="layout"):
+        _step(Bank(modes=(replace(a, enter=enter_vector), b)), np.full((2, 2), 0.5))
+
+
+def test_invalid_inputs() -> None:
+    a = _mode("a", 0, 0.5)
+    b = _mode("b", 1, 0.5, pi)
+    with pytest.raises(ValueError, match="unique"):
+        Bank(modes=(a, a))
+    with pytest.raises(ValueError, match="sum"):
+        Bank(modes=(b,))
+    bank = Bank(modes=(a, b))
+    with pytest.raises(ValueError, match="ambiguous"):
+        bank.estimate()
+    for matrix in (np.eye(3), np.ones((2, 2)), np.array([[-0.1, 1.1], [0.0, 1.0]])):
+        with pytest.raises(ValueError, match="transition"):
+            _step(bank, matrix)
+
+
+def test_covariance_transport_against_local_rotation_differences() -> None:
+    a = _mode("a", 0.0, 0.5, -0.4)
+    b = _mode("b", 0.0, 0.5, 0.4)
+    perturb = np.zeros(15)
+    perturb[[0, 6]] = [0.2, 0.1]
+    a = replace(a, state=replace(a.state, covariance=np.outer(perturb, perturb)))
+    estimate = Bank(modes=(a, b)).estimate()
+    center = Rotation.from_rotvec([0.0, 0.0, -0.4])
+    eps = 1e-5
+    plus = (center * Rotation.from_rotvec(eps * perturb[6:9])).as_rotvec()
+    minus = (center * Rotation.from_rotvec(-eps * perturb[6:9])).as_rotvec()
+    perturb[6:9] = (plus - minus) / (2 * eps)
+    expected = 0.5 * np.outer(perturb, perturb)
+    expected[8, 8] += 0.4**2
+    assert_allclose(estimate.covariance, expected, atol=1e-11)
+
+
+def test_independent_process_noise_per_mode() -> None:
+    a = replace(_mode("a", 0.0, 0.25), process_noise=lambda dt: np.eye(3) * dt)
+    b = _mode("b", 0.0, 0.75)
+    result = _step(Bank(modes=(a, b)), np.eye(2))
+    assert_allclose(result.estimate().covariance[:3, :3], 0.025 * np.eye(3))

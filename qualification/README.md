@@ -1,7 +1,8 @@
 # Attitude and inertial filter qualification
 
 For the 15-state navigation filter, jump to [inertial navigation](#inertial-navigation).
-For model selection, see [paired motion comparison](#paired-motion-comparison).
+For model selection, see [paired motion comparison](#paired-motion-comparison)
+and [aerospace mode switching](#aerospace-mode-switching).
 The first study covers the six-state attitude and gyro bias MEKF.
 
 Run from the repository root with Python 3.12+. The wheel check builds both
@@ -493,6 +494,35 @@ In particular, check whether a low predicted uncertainty accompanies a large
 observed error. A model can fit the aided segment and extrapolate poorly.
 These synthetic cases exercise fixed assumptions during each trial. They
 do not qualify automatic model switching or establish field performance.
+
+## Aerospace mode switching
+
+After running `python3.12 -m scripts.ci qualification`, run
+
+```sh
+.venv-qualification/bin/python -m qualification.aerospace_imm --seed 2027 --trials 100
+```
+
+The [study](aerospace_imm.py) compares CSAC, flow-relative CVAC and their
+interacting pair. Each trial shares one noisy initial estimate and identical
+10 Hz velocity measurements with 0.05 m/s standard deviation per axis.
+Each fixed model estimates its coefficients independently for the entire
+run. The IMM starts evenly weighted and assigns 3% switch probability per
+step in either direction. On entry, its destination reinitializes coefficients
+around the straight-flight prior. This reset helps adaptation after the
+fixed CVAC filter has become confident in a small transverse coefficient.
+
+Truth starts at 24 m/s along world x, in still air at 1 kg/m³ with balanced
+external forces. Each phase lasts two seconds. With speed s and heading ψ,
+the analytic trajectory integrates ds/dt = −0.01 s² and dψ/dt = T s.
+T changes from zero to 0.012 then back to zero, in m²/kg. Heading here means
+velocity direction. Body attitude stays fixed and gyro noise is zero.
+
+The report gives pre-update velocity vector RMSE over each phase and the
+mean posterior CVAC probability at its final sample. This tests adaptation
+to a prescribed lateral load. CVAC also represents straight drag, so the
+posterior depends on the priors and transition matrix. The trial does not
+test aerodynamic moments, attitude tracking or field calibration.
 
 ## Inertial navigation
 

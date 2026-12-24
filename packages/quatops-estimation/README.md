@@ -419,6 +419,68 @@ transitions above remain separate studies. Keep the same physical coefficient
 meaning and reference convention across steps. For a different representation,
 marginalize and initialize a new prior or transform the entire joint state.
 
+### Switch between CSAC and CVAC with an IMM
+
+Use `Aerodynamics.csac` for a constant scalar aerospace coefficient
+and `Aerodynamics.cvac` for a constant vector aerospace coefficient.
+Select `frame="cartesian"` for a fixed world vector or `frame="vtc"` for
+flow-relative components. Both constructors use the air model above.
+At the same density, positive scalar drag `d` produces the same load as
+VTC `(-d, 0, 0)` wherever the VTC frame exists.
+
+Use an interacting multiple model (IMM) bank when the active model is
+uncertain. Starting from a 15-error navigation state such as `pv` above,
+
+```python
+from functools import partial
+
+from quatops_estimation.imm import Bank, Mode
+
+scalar = Aerodynamics.csac(coefficient=0.01, density=1.0)
+vector = Aerodynamics.cvac(
+    coefficient=(-0.01, 0.0, 0.0), frame="vtc", density=1.0,
+)
+enter_scalar = partial(scalar.initialize, prior=np.array([[0.002**2]]))
+enter_vector = partial(vector.initialize, prior=np.diag([0.002**2, 0.01**2, 0.01**2]))
+bank = Bank(modes=(
+    Mode(name="CSAC", model=scalar, state=enter_scalar(pv),
+         enter=enter_scalar, probability=0.5),
+    Mode(name="CVAC", model=vector, state=enter_vector(pv),
+         enter=enter_vector, probability=0.5),
+))
+bank = bank.predict(
+    transition=[[0.97, 0.03], [0.03, 0.97]], dt=0.1, gyro=(0.0, 0.0, 0.0),
+    gyro_std=0.01, gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+bank = bank.observe_velocity((0.31, 0.0, -0.2), std=0.05)
+navigation = bank.estimate()
+probabilities = {mode.name: mode.probability for mode in bank.modes}
+```
+
+Continue with the returned bank. The fused estimate contains the 15 shared
+navigation errors. Each mode retains its own coefficients and covariance.
+
+- Matrix rows are source modes and columns are destinations in bank order.
+  The example assumes a 3% chance of switching per 100 ms interval. Adjust
+  the matrix when changing sample rate. Identity disables switching.
+- Self transitions retain all states and correlations. Cross transitions
+  marginalize to the shared 15 errors, then call the destination's `enter`
+  rule to restore its layout. These examples start fresh coefficient priors.
+  Keep captured priors fixed. A different translation model can supply its
+  own entry function and independent `process_noise` callable.
+- Position and velocity updates use the predicted Gaussian innovation
+  likelihood including its covariance determinant. Supply independent
+  measurements once each. A zero-probability mode stays inactive until
+  it receives transition mass. Tiny probabilities can round to zero.
+- The mixture uses a local rotation mean, transports covariance to that
+  tangent and includes between-mode spread. Use concentrated attitudes.
+  An ambiguous 180° offset or failure to converge raises `ValueError`.
+  Translation-only modes with common gyro inputs and no initial attitude
+  coupling cannot resolve attitude errors using velocity alone.
+
+See the [switching study](../../qualification/README.md#aerospace-mode-switching)
+for a reproducible comparison against individual filters.
+
 #### Supply your own translation model
 
 Pass a function or callable object with signature
