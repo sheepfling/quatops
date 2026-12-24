@@ -1,5 +1,8 @@
 # Attitude and inertial filter qualification
 
+For a new process or sensor, start with the [custom model checks](../packages/quatops-estimation/README.md#verify-a-custom-model).
+The quick run below exercises those checks on a 15-dimensional inertial prior.
+
 ## Everyday development
 
 From the repository root, run the editable checks with Python 3.12+.

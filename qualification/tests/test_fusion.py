@@ -10,6 +10,7 @@ from numpy.testing import assert_allclose
 from qualification import fusion
 from quatops_estimation.eskf import Nominal
 from quatops_estimation.inference import Estimate
+from quatops_estimation.verification import verify_process
 
 
 def test_replay_and_gating() -> None:
@@ -192,3 +193,16 @@ def test_invalid_replay_requests() -> None:
         fusion.compare(methods=["ekf", "ekf"])
     with pytest.raises(ValueError, match="scenarios"):
         fusion.compare(stress=True, scenarios=[fusion.Scenario.CLEAN])
+
+
+def test_inertial_model_contract() -> None:
+    history = fusion._generate(np.random.SeedSequence(47))
+    model = fusion._Inertial()
+    verify_process(
+        history.initial,
+        model=model,
+        control=history.epochs[0].control,
+        dt=0.1,
+        noise=model.noise,
+        algorithm="hybrid",
+    ).assert_valid()

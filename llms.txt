@@ -6,6 +6,7 @@
 - [Operation index](packages/quatops/docs/operations.md) and [JSON catalog](packages/quatops/docs/operations.json) identify public functions and tests.
 - [Estimator entry points](packages/quatops-estimation/README.md#choose-an-entry-point) cover generic state spaces, process noise, Davis partitions and sensor models. Use `mixture.Bank` for arbitrary state spaces and `imm.Bank` for navigation.
 - [Inertial ESKF](packages/quatops-estimation/README.md#inertial-navigation) estimates position, velocity, Hamilton attitude and both IMU biases with known gravity.
+- [Verify custom models](packages/quatops-estimation/README.md#verify-a-custom-model) with `quatops_estimation.verification` before running sensor studies.
 - [Vehicle motion](packages/quatops-estimation/README.md#vehicle-motion-models) covers custom translation, quadratic drag and wheel-driven bicycle motion.
 - [Attitude MEKF](packages/quatops-estimation/README.md) estimates Hamilton attitude and gyro bias.
 - [Qualification](qualification/README.md) covers simulation and consistency tests.

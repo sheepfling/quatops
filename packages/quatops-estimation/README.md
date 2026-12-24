@@ -187,6 +187,49 @@ corrected_motor = update(predicted_motor, SpeedReading(measured=5.1)).state
   increment per linear column per point. Prefer full CKF when unsure.
   Check the partition against independent moments and representative data.
 
+## Verify a custom model
+
+Start with one representative prior, control interval and measurement. These
+checks ship with the estimator and run only when called. Continue the motor
+example above in a test or an interactive session.
+
+```python
+from quatops_estimation.verification import verify_observation, verify_process
+
+report = verify_process(
+    motor, model=Motor(), control=0.5, dt=0.1, noise=disturbances, algorithm="hybrid",
+)
+report.assert_valid()
+verify_observation(predicted_motor, SpeedReading(measured=5.1)).assert_valid()
+```
+
+- Run `verify_space(prior)` on its own to isolate injection, difference and
+  reset transport. Both model checks include it. Use deterministic callbacks
+  since checks evaluate them repeatedly. Invalid covariance inputs, dimensions
+  and chart excursions raise directly.
+- Supplied Jacobians are compared with centered differences even when the
+  selected algorithm skips them. Observation derivatives describe the
+  prediction. Use residuals in fixed coordinates across samples. For a
+  prior-local attitude sensor, center the reading at the prior for this test.
+- Declared Davis partitions are probed for omitted dependencies, conditional
+  affinity and any supplied linear response. Include correlated priors and
+  repeat at several operating points. Adjust `Settings(radius=...)` to keep
+  local probes inside the chart.
+- Inspect `report.checks` for the worst component index and error ratio per
+  comparison. Ratios above one fail. Defaults allow an absolute error of
+  1e-7 plus 1e-5 times the expected magnitude. Sampling checks add five
+  estimated standard errors per component over 2,048 Gaussian prior draws
+  with seed zero. Pass `settings=Settings(samples=8192, seed=42)` from
+  `quatops_estimation.verification` to repeat with a larger sample.
+
+Sampling compares the selected rule's predictive mean and covariance against
+direct propagation or residual evaluation, subtracting independent additive
+noise from the filter covariance. A failure can reveal approximation error
+even with correct derivatives. Compare rules and prior scales before changing
+tolerances. These local checks cannot establish physical accuracy, noise
+calibration or long-run consistency. Use independent truth and the
+[replay studies](../../qualification/README.md) for those questions.
+
 ## Mix models in a common space
 
 Use `quatops_estimation.mixture.Bank` for any common point type. For
