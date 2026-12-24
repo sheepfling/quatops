@@ -1,12 +1,13 @@
 """Opt-in local contract and predictive moment checks for custom filter models."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from math import isfinite
 
 import numpy as np
 
 from ._sigma import split
+from ._transform import checked_matrix
 from .inference import (
     ContinuousNoise,
     Estimate,
@@ -22,8 +23,13 @@ from .inference import (
 
 __all__ = [
     "Check",
+    "Epoch",
+    "Innovation",
+    "Replay",
     "Report",
     "Settings",
+    "Step",
+    "replay",
     "verify_observation",
     "verify_process",
     "verify_space",
@@ -320,4 +326,184 @@ def verify_observation[T](
         covariance=result.innovation_covariance
         - _matrix(measurement.noise(prior.point)),
         settings=settings,
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Epoch[T, U]:
+    """Control held for dt seconds, then ordered readings and independent end truth."""
+
+    dt: float
+    control: U
+    truth: T
+    measurements: tuple[Observation[T], ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Innovation:
+    """Pre-gate normalized innovation squared and its nominal degrees of freedom."""
+
+    nis: float
+    dimension: int
+    accepted: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Step:
+    """Posterior truth error in local coordinates and readings in input order.
+
+    NEES is unavailable for rank-deficient factors. The condition number
+    refers to the full posterior covariance in the supplied coordinate units.
+    """
+
+    seconds: float
+    error: tuple[float, ...]
+    nees: float | None
+    covariance_condition: float
+    innovations: tuple[Innovation, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Replay[T]:
+    """Final estimate, time history and local accepted-sensor observability."""
+
+    final: Estimate[T]
+    steps: tuple[Step, ...]
+    observable_rank: int
+    singular_values: tuple[float, ...]
+
+    def settled_at(self, limits: Sequence[float]) -> float | None:
+        """First epoch after which every absolute error stays within its axis limit.
+
+        Return None if the terminal error exceeds a limit. This describes
+        only the observed horizon, which may end with a single passing epoch.
+        """
+        bounds = np.asarray(limits, dtype=float)
+        if (
+            bounds.shape != (len(self.final.factor),)
+            or not np.isfinite(bounds).all()
+            or np.any(bounds < 0)
+        ):
+            raise ValueError("expected one finite nonnegative limit per local axis")
+        settled = None
+        for step in reversed(self.steps):
+            if np.any(np.abs(step.error) > bounds):
+                break
+            settled = step.seconds
+        return settled
+
+
+def _step[T](
+    state: Estimate[T], truth: T, seconds: float, innovations: list[Innovation]
+) -> Step:
+    error = state.space.minus(truth, state.point)
+    factor = state.factor
+    if error.shape != (len(factor),) or not np.isfinite(error).all():
+        raise ValueError("invalid local truth error")
+    singular = np.linalg.svd(factor, compute_uv=False)
+    if singular[-1] <= singular[0] * len(factor) * np.finfo(float).eps:
+        nees = None
+        condition = float("inf")
+    else:
+        whitened = np.linalg.solve(factor, error)
+        nees = float(whitened @ whitened)
+        condition = float(singular[0] / singular[-1]) ** 2
+    return Step(
+        seconds=seconds,
+        error=tuple(float(x) for x in error),
+        nees=nees,
+        covariance_condition=condition,
+        innovations=tuple(innovations),
+    )
+
+
+def replay[T, U](
+    prior: Estimate[T],
+    epochs: Iterable[Epoch[T, U]],
+    *,
+    model: ProcessModel[T, U],
+    noise: Noise[T, U] | None = None,
+    algorithm: Rule = "ekf",
+    update_algorithm: Rule | None = None,
+    max_nis: float | None = None,
+    rank_rtol: float | None = None,
+) -> Replay[T]:
+    """Run a deterministic model against a nonempty independent truth history.
+
+    Use the prediction rule for updates unless overridden. The optional NIS
+    gate applies to every reading. Compute local observability along a separate
+    open-loop nominal trajectory starting at the prior, with supplied Jacobians
+    or centered differences. Only accepted readings contribute rows. Callbacks
+    must be repeatable and valid along both trajectories. Set rank_rtol to
+    discard singular values at or below this fraction of the largest value.
+    The default uses machine epsilon times the larger matrix dimension.
+    """
+    if rank_rtol is not None and (not isfinite(rank_rtol) or not 0 <= rank_rtol < 1):
+        raise ValueError("expected rank_rtol in [0, 1)")
+    state = prior
+    space = prior.space
+    n = len(prior.factor)
+    nominal = prior.point
+    transition = np.eye(n)
+    rows: list[np.ndarray] = []
+    steps: list[Step] = []
+    seconds = 0.0
+    for epoch in epochs:
+        state = predict(
+            state,
+            model=model,
+            control=epoch.control,
+            dt=epoch.dt,
+            noise=noise,
+            algorithm=algorithm,
+        )
+        seconds += epoch.dt
+        base = nominal
+        nominal = model.propagate(base, epoch.control, epoch.dt)
+        f = model.jacobian(base, epoch.control, epoch.dt)
+        if f is None:
+            f = _derivative(
+                lambda d, base=base, epoch=epoch, nominal=nominal: space.minus(
+                    model.propagate(space.plus(base, d), epoch.control, epoch.dt),
+                    nominal,
+                ),
+                n,
+            )
+        transition = checked_matrix(f, n, n) @ transition
+        innovations: list[Innovation] = []
+        for sensor in epoch.measurements:
+            result = update(
+                state,
+                sensor,
+                algorithm=algorithm if update_algorithm is None else update_algorithm,
+                max_nis=max_nis,
+            )
+            state = result.state
+            m = len(result.innovation)
+            innovations.append(
+                Innovation(nis=result.nis, dimension=m, accepted=result.accepted)
+            )
+            if result.accepted:
+                h = sensor.jacobian(nominal)
+                if h is None:
+                    h = _derivative(
+                        lambda d, sensor=sensor, nominal=nominal: (
+                            -sensor.residual(space.plus(nominal, d))
+                        ),
+                        n,
+                    )
+                rows.append(checked_matrix(h, m, n) @ transition)
+        steps.append(_step(state, epoch.truth, seconds, innovations))
+    if not steps:
+        raise ValueError("expected at least one replay epoch")
+    matrix = np.vstack(rows) if rows else np.empty((0, n))
+    values = np.linalg.svd(matrix, compute_uv=False)
+    if rank_rtol is None:
+        rank_rtol = max(matrix.shape) * np.finfo(float).eps
+    rank = int(np.count_nonzero(values > values[0] * rank_rtol)) if values.size else 0
+    return Replay(
+        final=state,
+        steps=tuple(steps),
+        observable_rank=rank,
+        singular_values=tuple(float(x) for x in values),
     )

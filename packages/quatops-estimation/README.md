@@ -230,6 +230,51 @@ tolerances. These local checks cannot establish physical accuracy, noise
 calibration or long-run consistency. Use independent truth and the
 [replay studies](../../qualification/README.md) for those questions.
 
+## Replay a custom model against truth
+
+Use `verification.replay` when you have a sequence of controls, independent
+truth and sensor readings. For the motor above, a control of 0.25 balances
+drag at speed 5. Here the sensor has a fixed drift of 0.04. Truth is used
+only for scoring.
+
+```python
+from quatops_estimation.verification import Epoch, replay
+
+rng = np.random.default_rng(41)
+epochs = (
+    Epoch(
+        dt=0.1, control=0.25, truth=np.array([5.0, 0.04]),
+        measurements=(SpeedReading(measured=5.04 + rng.normal(scale=0.2)),),
+    )
+    for _ in range(100)
+)
+trace = replay(motor, epochs, model=Motor(), algorithm="hybrid", update_algorithm="ekf")
+last = trace.steps[-1]
+print(last.nees, last.innovations[0].nis, last.covariance_condition)
+print(trace.observable_rank, trace.singular_values, trace.settled_at([0.1, 0.1]))
+```
+
+- Supply a nonempty iterable. Each epoch predicts for `dt` seconds with the
+  given control, applies readings in order and then compares against end
+  truth. Omit measurements during outages. Pass `noise=` for process noise
+  and `max_nis=` for a common gate. The final estimate is `trace.final`.
+- `step.error` is truth relative to the posterior in local error order.
+  `settled_at` returns the earliest epoch from which all errors stay within
+  per-axis absolute bounds through the final sample, or `None` if outside
+  at the end. Check the duration of that interval before declaring convergence.
+- Normalized estimation error squared (NEES) has nominal expectation equal
+  to the local dimension under a calibrated Gaussian model. A numerically
+  rank-deficient factor gives `nees=None` and infinite covariance condition.
+  Each innovation retains its pre-gate NIS, dimension and acceptance. Compare
+  the same epoch across independent trials for calibration. Successive
+  posterior errors within one run are correlated.
+- Local observability uses the stacked accepted sensor Jacobians multiplied
+  by cumulative state transitions along a separate open-loop trajectory.
+  Callbacks must be deterministic. The unweighted singular values depend on
+  units and linearization. Use `rank_rtol` to investigate weak directions or
+  finite-difference noise. Full rank alone cannot establish global observability
+  or good conditioning.
+
 ## Mix models in a common space
 
 Use `quatops_estimation.mixture.Bank` for any common point type. For

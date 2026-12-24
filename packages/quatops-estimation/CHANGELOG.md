@@ -5,6 +5,8 @@
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.
 
+- Added custom history replay with posterior NEES, pre-gate NIS, settling time,
+  covariance conditioning and local observability diagnostics.
 - Added opt-in `quatops_estimation.verification` checks for custom state spaces,
   process and observation models, Davis partitions and predictive moments.
 - Added optional `max_nis` rejection for vector and attitude measurements.

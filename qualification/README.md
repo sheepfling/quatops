@@ -22,12 +22,24 @@ On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
 | State geometry, dynamics, noise or Davis partitions | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_inference.py` |
 | Sensor residuals, covariance or gating | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_measurements.py` |
 | Generic model switching | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_mixture.py` |
+| [Custom history replay](../packages/quatops-estimation/README.md#replay-a-custom-model-against-truth) | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_replay.py qualification/tests/test_attitude_replay.py` |
 | End-to-end replay | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_fusion.py` |
 
 Before submission also run `python3.12 -m scripts.ci --package quatops-estimation`.
 That builds isolated wheels and runs the estimator README in a clean
 interpreter before installing optional dependencies. Keep runnable Python
 blocks in walkthrough order. Use a text fence for incomplete fragments.
+
+## Check tracker calibration
+
+The [paired attitude test](tests/test_attitude_replay.py) uses 64 independent
+24-step histories with SciPy rotations as truth. Each pair shares initial
+error and tracker readings. Only the assumed tracker standard deviation
+changes, from 0.01 rad to one third of that value. The test compares terminal
+NEES and terminal NIS separately with the 95% chi-square reference range for
+64 independent three-dimensional errors. The optimistic model should exceed
+the upper bound. This fixed-seed regression covers constant body rate and
+independent tracker noise. Use the IMU studies below for bias and drift.
 
 ## Debug one trial
 
