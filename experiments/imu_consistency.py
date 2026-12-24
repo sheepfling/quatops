@@ -267,7 +267,7 @@ def _main() -> None:
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--seed", type=int, default=47)
     methods = get_args(Propagation)
-    parser.add_argument("--method", choices=(*methods, "both"), default="sola")
+    parser.add_argument("--method", choices=(*methods, "both", "all"), default="sola")
     parser.add_argument(
         "--dt", type=float, default=_DT, help="nominal interval in seconds"
     )
@@ -282,7 +282,12 @@ def _main() -> None:
         "--timing", action="store_true", help="include median warm prediction time"
     )
     args = parser.parse_args()
-    selected = methods if args.method == "both" else (args.method,)
+    if args.method == "all":
+        selected = methods
+    elif args.method == "both":
+        selected = ("sola", "van_loan")
+    else:
+        selected = (args.method,)
     reports = {}
     for method in selected:
         try:
@@ -302,7 +307,7 @@ def _main() -> None:
             reports[method]["prediction_us"] = _prediction_us(method, args.dt)
     print(
         dumps(
-            reports if args.method == "both" else reports[args.method],
+            reports if len(selected) > 1 else reports[args.method],
             indent=2,
             allow_nan=False,
         )

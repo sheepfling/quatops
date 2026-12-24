@@ -7,6 +7,7 @@ from numpy.testing import assert_allclose
 from scipy.spatial.transform import Rotation
 
 from experiments import imu_consistency as study
+from experiments.attitude_mekf import Propagation
 
 
 def test_initial_sample_and_rotating_interval_use_start_axes() -> None:
@@ -71,8 +72,9 @@ def test_reject_empty_ensembles() -> None:
         study.run(steps=0)
 
 
-def test_van_loan_repeated_steps_match_one_frozen_step() -> None:
-    for result in study.compare_covariance(method="van_loan"):
+@pytest.mark.parametrize("method", ["van_loan", "closed_form"])
+def test_repeated_steps_match_one_frozen_step(method: Propagation) -> None:
+    for result in study.compare_covariance(method=method):
         assert result.relative_error < 1e-12
 
 
@@ -86,6 +88,30 @@ def test_paired_replay_with_jitter_and_fast_turns() -> None:
         jitter=0.3,
         rate_scale=10,
         method="van_loan",
+    )
+    closed = study.run(
+        seed=83,
+        trials=4,
+        steps=15,
+        dt=0.1,
+        jitter=0.3,
+        rate_scale=10,
+        method="closed_form",
+    )
+    assert_allclose(
+        [
+            closed.nees.mean,
+            closed.accel_nis.mean,
+            closed.attitude_rmse_rad,
+            closed.bias_rmse_rad_s,
+        ],
+        [
+            exact.nees.mean,
+            exact.accel_nis.mean,
+            exact.attitude_rmse_rad,
+            exact.bias_rmse_rad_s,
+        ],
+        rtol=1e-11,
     )
     assert sola.method == "sola"
     assert exact.min_terminal_eigenvalue > 0 and sola.min_terminal_eigenvalue > 0

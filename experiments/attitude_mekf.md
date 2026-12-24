@@ -163,8 +163,13 @@ cannot establish consistency under motion or real sensor errors.
 
 ## Choose a prediction method
 
-`predict(..., method="sola")` is the NumPy-only default. Select
-`method="van_loan"` for a SciPy reference. Both methods use the same
+| `predict` method | Covariance model | Dependencies |
+| --- | --- | --- |
+| `sola` (default) | Short-step bias coupling and independent discrete noise | NumPy |
+| `closed_form` | Integrated transition and noise for the frozen six-state model | NumPy |
+| `van_loan` | Block exponential of the same frozen model | NumPy and SciPy |
+
+All three methods use the same
 bias-corrected gyro sample, quaternion increment, measurement updates and
 error reset. Only the predicted covariance differs.
 
@@ -185,28 +190,72 @@ wandering bias within each interval. Agreement with the continuous reference
 and estimator accuracy on simulated samples therefore answer different
 questions.
 
+### Closed form for isotropic noise
+
+This is a QuatOps derivation for the local six-state model above. It assumes
+constant corrected body rate over the interval and independent, isotropic
+gyro noise and bias walk. Anisotropic or correlated inputs require a new
+noise integral. The default Solà discretization remains available unchanged.
+
+Let `T = dt`, `r = ω T`, `θ = ‖r‖`, `K = skew(r/θ)` and `K = 0` at rest.
+Define `A(t) = exp(−skew(ω) t)` and `D(t) = ∫₀ᵗ A(s) ds`. Integrating the
+angle error driven by a constant bias gives the upper-right transition
+block `−D(T) = −T Jᵣ(r)`. The implementation uses
+`hamilton.so3_right_jacobian` for this integral.
+
+```text
+Φ(t) = [[A(t), −D(t)], [0, I]]
+Qd   = ∫₀ᵀ Φ(t) Q Φ(t)ᵀ dt
+```
+
+Because A is orthogonal, isotropic gyro noise contributes
+`(gyro_std T)² I` to the angle block. For the bias walk let
+`b = bias_walk_std² T`. Its contribution is
+
+```text
+Qd_bias = b [[T² M, −T L], [−T Lᵀ, I]]
+L = ∫₀ᵀ D(t) dt / T²
+M = ∫₀ᵀ D(t) D(t)ᵀ dt / T³
+```
+
+Expand `A(t) = I − sin(‖ω‖t) K + (1 − cos(‖ω‖t)) K²` and integrate,
+using `K³ = −K`. With `sinc(x) = sin(x)/x` and `sinc(0) = 1`, this gives
+
+```text
+u = (1 − sinc(θ)) / θ²
+L = I/2 − θ u K + (1 − sinc(θ/2)²) K²/2
+M = I/3 + (1/3 − 2u) K²
+```
+
+Near zero, evaluate u by its even series starting at 1/6 to avoid
+cancellation. At rest the bias contributions are `b T² I/3` to the
+angle block and `−b T I/2` to each cross block. These terms remain
+nonzero even when the instrument is stationary.
+
 ### Paired experiments
 
 Use the optional environment above. Each invocation below replays the same
 initial conditions, IMU noise, auxiliary field noise and clock stream for
-both methods. The JSON object has one entry per method.
+all three methods. The JSON object has one entry per method. Use
+`--method closed_form` for a single report. The original `--method both`
+continues to select Solà and Van Loan.
 
 ```sh
-.venv-imu/bin/python -m experiments.imu_consistency --method both --timing
-.venv-imu/bin/python -m experiments.imu_consistency --method both --dt 0.1 --steps 20
-.venv-imu/bin/python -m experiments.imu_consistency --method both --rate-scale 10
-.venv-imu/bin/python -m experiments.imu_consistency --method both --jitter 0.3
-.venv-imu/bin/python -m experiments.imu_consistency --method both --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 --trials 1000 --seed 2026
+.venv-imu/bin/python -m experiments.imu_consistency --method all --timing
+.venv-imu/bin/python -m experiments.imu_consistency --method all --dt 0.1 --steps 20
+.venv-imu/bin/python -m experiments.imu_consistency --method all --rate-scale 10
+.venv-imu/bin/python -m experiments.imu_consistency --method all --jitter 0.3
+.venv-imu/bin/python -m experiments.imu_consistency --method all --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 --trials 1000 --seed 2026
 ```
 
 - `dt` is nominal. Each jittered interval is uniform between
-  `dt (1 − jitter)` and `dt (1 + jitter)`. The simulator and both predictors
+  `dt (1 − jitter)` and `dt (1 + jitter)`. The simulator and all predictors
   use the actual duration. Reject settings that could alias a turn of π or
   more between truth poses.
 - A positive rate scale multiplies the entire truth rate. Zero gives a
   stationary case. The field measurement remains every fifth sample, so
   reducing the IMU frequency also reduces the field update frequency.
-  Compare the two methods within each scenario.
+  Compare the methods within each scenario.
 - `min_terminal_eigenvalue` is the smallest final covariance eigenvalue
   across trials. The state checks symmetry and positive semidefiniteness
   throughout prediction and correction.

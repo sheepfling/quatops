@@ -8,7 +8,13 @@ from numpy.testing import assert_allclose
 from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
-from experiments.attitude_mekf import State, observe_attitude, observe_vector, predict
+from experiments.attitude_mekf import (
+    Propagation,
+    State,
+    observe_attitude,
+    observe_vector,
+    predict,
+)
 from quatops.python.hamilton import Quaternion
 
 
@@ -131,7 +137,8 @@ def test_reject_invalid_inputs() -> None:
         observe_attitude(_initial(), (1, 0, 0, 0), std=0)
 
 
-def test_zero_rate_van_loan_integrates_bias_noise() -> None:
+@pytest.mark.parametrize("method", ["van_loan", "closed_form"])
+def test_zero_rate_integrates_bias_noise(method: Propagation) -> None:
     t = 0.7
     density = 0.003
     walk = 0.002
@@ -142,7 +149,7 @@ def test_zero_rate_van_loan_integrates_bias_noise() -> None:
         dt=t,
         gyro_std=density / np.sqrt(t),
         bias_walk_std=walk,
-        method="van_loan",
+        method=method,
     ).covariance
     assert_allclose(p[:3, :3], np.eye(3) * (density**2 * t + walk**2 * t**3 / 3))
     assert_allclose(p[:3, 3:], -np.eye(3) * walk**2 * t**2 / 2)
@@ -150,7 +157,10 @@ def test_zero_rate_van_loan_integrates_bias_noise() -> None:
     assert_allclose(p, p.T, atol=1e-18)
 
 
-def test_van_loan_against_independent_covariance_ode() -> None:
+@pytest.mark.parametrize("method", ["van_loan", "closed_form"])
+def test_exact_prediction_against_independent_covariance_ode(
+    method: Propagation,
+) -> None:
     dt = 0.23
     rate = np.array([2.0, -1.0, 5.0])
     gyro_std = 0.13
@@ -174,7 +184,7 @@ def test_van_loan_against_independent_covariance_ode() -> None:
     )
     assert integration.success
     exact = predict(
-        state, gyro, dt=dt, gyro_std=gyro_std, bias_walk_std=walk, method="van_loan"
+        state, gyro, dt=dt, gyro_std=gyro_std, bias_walk_std=walk, method=method
     )
     default = predict(state, gyro, dt=dt, gyro_std=gyro_std, bias_walk_std=walk)
     assert exact.attitude == default.attitude
@@ -183,3 +193,27 @@ def test_van_loan_against_independent_covariance_ode() -> None:
         exact.covariance, integration.y[:, -1].reshape(6, 6), atol=1e-10, rtol=1e-10
     )
     assert np.linalg.eigvalsh(exact.covariance)[0] > 0
+
+
+@pytest.mark.parametrize(
+    "angle",
+    [0.0, 1e-12, 1e-6, 1e-4, 0.249999, 0.25, 0.250001, 1.8, np.pi, 2 * np.pi, 9.0],
+)
+@pytest.mark.parametrize("walk", [0.0, 0.2])
+def test_closed_form_matches_van_loan_over_turns(angle: float, walk: float) -> None:
+    # Check a correlated prior and isolate process noise with a zero prior.
+    a = np.random.default_rng(4).normal(size=(6, 6))
+    dt = 0.375
+    gyro = np.array([2.0, -3.0, 6.0]) * (angle / (7 * dt))
+    for prior in (a @ a.T, np.zeros((6, 6))):
+        state = State((1, 0, 0, 0), (0, 0, 0), prior)
+        reference = predict(
+            state, gyro, dt=dt, gyro_std=0.0, bias_walk_std=walk, method="van_loan"
+        )
+        actual = predict(
+            state, gyro, dt=dt, gyro_std=0.0, bias_walk_std=walk, method="closed_form"
+        )
+        assert actual.attitude == reference.attitude
+        scale = np.linalg.norm(reference.covariance)
+        assert np.linalg.norm(actual.covariance - reference.covariance) <= 1e-12 * scale
+        assert np.linalg.eigvalsh(actual.covariance)[0] >= -1e-14 * scale
