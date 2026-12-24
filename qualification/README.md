@@ -721,6 +721,103 @@ observed error. A model can fit the aided segment and extrapolate poorly.
 These synthetic cases exercise fixed assumptions during each trial. They
 do not qualify automatic model switching or establish field performance.
 
+## Aerospace prediction benchmark
+
+After the [quick setup](#everyday-development), compare four prediction rules
+on the same continuous synthetic flight. The first command is a smoke test.
+The second produces a local JSON report for analysis.
+
+```sh
+.venv-qualification/bin/python -m qualification.aerospace_benchmark --trials 1 --table
+.venv-qualification/bin/python -m qualification.aerospace_benchmark --trials 64 --seed 2027 > aerospace.json
+```
+
+Replay one history with `--seed 2027 --first-trial 7 --trials 1 --table`.
+In Python, `qualification.aerospace_benchmark.compare` accepts an
+`algorithms` sequence to narrow the comparison.
+
+### Scope and provenance
+
+The [Friendship 7 study guide](https://github.com/sheepfling/Notes/blob/f8a00ddf9645a16b984b7f6b51c12429803a3671/notes/state-estimation/mercury-engineering.md)
+scores a synthetic three-orbit coast. It describes launch and recovery
+schematically. Its [coefficient persistence experiment](https://github.com/sheepfling/Notes/blob/f8a00ddf9645a16b984b7f6b51c12429803a3671/examples/state-estimation/persistence_lab.py)
+is a separate linear bench. We borrow the phase sequence, paired readouts
+and missing-fix idea. This short local experiment uses **no Mercury flight
+data or orbital propagation**. Its timings, external forces, outages and
+switches are synthetic.
+
+[Filter-Hub A08–A12](https://github.com/sheepfling/Filter-Hub/blob/ed80c8ba33ceca5d279b57993047d1503109b9b9/experiments/atlas_aero_environment.py)
+supplies starting values for density, speed components, the decay law and
+coefficient scales. Here air-relative velocity evolves with the forces
+in still air. Truth uses SciPy DOP853 with independently evaluated loads.
+The filters use their own RK4 dynamics.
+
+### Flight and scoring
+
+Start at (36, 22, 0) m/s. Each phase lasts twelve 0.1 s steps. Density
+is constant within each step. Velocity and estimates carry across boundaries.
+
+| Phase | Density in kg/m³ | External acceleration in m/s² | Air load | Velocity fix |
+|---|---|---|---|---|
+| Boost | 1.2 exp(−t/5) at step start | (1, 0, 4) | Drag | Every step |
+| Coast | 0 | (0, 0, −2) | None | None |
+| Entry | Equal steps from 0.1 to 1.2 | (0, 0, −2) | Drag plus transverse and climb | Every step |
+| Recovery | 1.2 | (0, 0, −2) | Drag | Every step |
+
+The drag coefficient is 0.002 m²/kg. Entry adds 0.0012 and 0.0008 m²/kg
+along the VTC transverse and cross axes with world z as reference.
+Both models receive the environment. Neither receives the transverse
+switch. CSAC and CVAC start with drag standard deviation 0.00032 m²/kg.
+CVAC starts with zero lateral coefficients and standard deviations of
+0.0012 m²/kg. The equal-weight IMM switches with probability 0.03 each
+step. Only mode entry restores that mode's coefficient prior. Self-transitions
+retain coefficient estimates. A fixed CVAC can therefore become confident
+in an obsolete load. With no observations, weights evolve solely through
+the transition matrix.
+
+- Each trial shares one noisy initial estimate and the same 0.05 m/s
+  per-axis velocity errors across all twelve combinations. Updates use
+  the same linear world velocity sensor. This tests translation and
+  coefficient adaptation. Attitude is uncoupled.
+- RMSE pools pre-update 3D velocity errors within a phase. The terminal
+  scores use one sample per trial. NEES uses posterior velocity covariance.
+  NIS uses the predicted velocity covariance plus readout variance. Coast
+  NIS is absent. IMM scores use the moment-matched mixture including
+  between-mode spread. Gaussian 95% ranges are diagnostic for these
+  deliberately switching, potentially misspecified models.
+- The report includes mean final CVAC probability, peak posterior velocity
+  covariance condition number and median milliseconds per phase for bank
+  prediction and correction. Every posterior velocity covariance must pass
+  Cholesky factorization. Timing excludes truth, environment setup and
+  scoring. Rule order rotates by trial.
+- Full CKF propagates 32 CSAC and 36 CVAC points. UKF reuses the nominal
+  prediction for its central point. Davis hybrid propagates 8 and 12
+  points because velocity and coefficients form the nonlinear subspace.
+  Compare the measured times separately from the reduction in cloud size.
+
+### Interpreting the reference run
+
+With seed 2027 and 64 trials starting at zero, Davis hybrid gave the
+following pre-update velocity RMSE in m/s. The last column is the mean
+CVAC probability after the final update or coast prediction.
+
+| Phase | CSAC | CVAC | IMM | P(CVAC) |
+|---|---:|---:|---:|---:|
+| Boost | 0.0577 | 0.0879 | 0.0616 | 0.014 |
+| Coast | 0.0325 | 0.0463 | 0.0332 | 0.269 |
+| Entry | 0.7022 | 0.4986 | 0.0829 | 0.990 |
+| Recovery | 1.0669 | 0.3137 | 0.0867 | 0.016 |
+
+The fixed CSAC was most accurate early. Switching helped most after
+the abrupt load change. All four IMM predictors agreed on entry RMSE
+to four decimal places. The nominal 95% range for each three-axis mean
+was 2.43–3.63. Hybrid IMM velocity NEES was inside that range throughout.
+Its terminal NIS was low at boost (2.12), entry (2.41) and recovery (2.24).
+Check mixture spread and coefficient reset assumptions before treating
+these innovations as calibrated. Rank or conditioning checks alone cannot
+detect this issue. The very large late fixed-model errors are specific
+to the constant-coefficient assumption and the imposed load switches.
+
 ## Aerospace mode switching
 
 After running `python3.12 -m scripts.ci qualification`, run

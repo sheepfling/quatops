@@ -854,7 +854,10 @@ navigation errors. Each mode retains its own coefficients and covariance.
   coupling cannot resolve attitude errors using velocity alone.
 
 See the [switching study](../../qualification/README.md#aerospace-mode-switching)
-for a reproducible comparison against individual filters.
+for a reproducible comparison against individual filters. The
+[aerospace benchmark](../../qualification/README.md#aerospace-prediction-benchmark)
+compares EKF, CKF, UKF and Davis hybrid through changing density, a coast
+outage, lateral loading and recovery.
 
 ### Choose the filter and covariance form
 
