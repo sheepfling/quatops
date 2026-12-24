@@ -425,14 +425,7 @@ def update[T: (State, RootState)](
     result = inference.update(prior, measurement, algorithm=algorithm, max_nis=max_nis)
 
     posterior = _restore(state, result.state) if result.accepted else state
-    return Update(
-        state=posterior,
-        accepted=result.accepted,
-        innovation=result.innovation,
-        innovation_covariance=result.innovation_covariance,
-        nis=result.nis,
-        log_likelihood=result.log_likelihood,
-    )
+    return result.with_state(posterior)
 
 
 def _projection_moments(

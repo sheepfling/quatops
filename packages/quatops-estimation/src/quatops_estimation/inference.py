@@ -145,6 +145,17 @@ class Update[T]:
     nis: float
     log_likelihood: float
 
+    def with_state[V](self, state: V) -> "Update[V]":
+        """Carry the diagnostics across a change in posterior representation."""
+        return Update(
+            state=state,
+            accepted=self.accepted,
+            innovation=self.innovation,
+            innovation_covariance=self.innovation_covariance,
+            nis=self.nis,
+            log_likelihood=self.log_likelihood,
+        )
+
 
 def project[T, V](
     prior: Estimate[T],

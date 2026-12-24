@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from math import isfinite, log
+from math import isfinite
 from typing import Self, get_args
 
 import numpy as np
@@ -13,9 +13,10 @@ from quatops.python import hamilton
 
 from . import eskf, filtering
 from ._filter import components, covariance, vector
-from ._sigma import attitude_mean
+from ._mixing import Weighted, mix, reweight, transition_mass, validate
+from ._sigma import root
 from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
-from .inference import Rule
+from .inference import Estimate, Rule, Update
 from .measurements import GpsPosition, MeasurementModel, StarTracker, WorldVelocity
 from .process_noise import ProcessNoise
 
@@ -29,7 +30,7 @@ def _isotropic(std: float) -> np.ndarray:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Mode:
+class Mode(Weighted):
     """One hypothesis and its transition entry rule.
 
     On a switch, enter receives the incoming 15-state navigation marginal
@@ -37,10 +38,8 @@ class Mode:
     unaugmented models. Self transitions retain the entire joint estimate.
     """
 
-    name: str
     model: eskf.TranslationModel | eskf.MotionModel
     state: eskf.State
-    probability: float
     enter: Callable[[eskf.State], eskf.State] | None = None
     process_noise: ProcessNoise | None = None
     algorithm: MotionAlgorithm = "ekf"
@@ -48,8 +47,7 @@ class Mode:
 
     def __post_init__(self) -> None:
         """Require an identified hypothesis with a valid probability."""
-        if not self.name.strip() or not 0 <= self.probability <= 1:
-            raise ValueError("expected a mode name and probability in [0, 1]")
+        Weighted.__post_init__(self)
         if self.algorithm == "hybrid":
             if (
                 not isinstance(self.model, eskf.MotionModel)
@@ -67,35 +65,15 @@ class Mode:
 
 
 def _mix(states: Sequence[eskf.State], weights: np.ndarray) -> eskf.State:
-    base = states[int(np.argmax(weights))]
     if len(states) == 1:
-        return base
-    q = attitude_mean([s.attitude for s in states], weights, base.attitude)
-    coords = np.array([s.coordinates(q) for s in states])
-    mean = weights @ coords
-    p = np.zeros_like(base.covariance)
-    for s, w, x in zip(states, weights, coords, strict=True):
-        # d Log(Exp(offset) Exp(error)) / d error in the mean tangent.
-        transport = np.eye(len(p))
-        transport[6:9, 6:9] = hamilton.so3_right_jacobian_inverse(x[6:9])
-        p += w * (transport @ s.covariance @ transport.T + np.outer(x - mean, x - mean))
-    return eskf.State(
-        position=components(mean[:3]),
-        velocity=components(mean[3:6]),
-        attitude=q,
-        accel_bias=components(mean[9:12]),
-        gyro_bias=components(mean[12:15]),
-        residual_acceleration=components(mean[15:18])
-        if base.residual_acceleration is not None
-        else None,
-        parameters={
-            key: float(mean[i])
-            for i, key in enumerate(
-                base.parameters, start=len(p) - len(base.parameters)
-            )
-        },
-        covariance=0.5 * (p + p.T),
-    )
+        return states[0]
+    space = filtering.NavigationSpace()
+    estimates: list[Estimate[eskf.Nominal]] = [
+        Estimate(space=space, point=state, factor=root(state.covariance))
+        for state in states
+    ]
+    estimate = mix(estimates, weights)
+    return eskf.with_covariance(estimate.point, estimate.covariance)
 
 
 def _incoming(destination: Mode, source: Mode) -> eskf.State:
@@ -120,10 +98,7 @@ class Bank:
     def __post_init__(self) -> None:
         """Require unique names and normalized probabilities."""
         modes = tuple(self.modes)
-        if len({m.name for m in modes}) != len(modes):
-            raise ValueError("mode names must be unique")
-        if abs(sum(m.probability for m in modes) - 1) > 1e-12:
-            raise ValueError("mode probabilities must sum to one")
+        validate(modes)
         object.__setattr__(self, "modes", modes)
 
     def estimate(self) -> eskf.State:
@@ -184,16 +159,9 @@ class Bank:
         The matrix applies to this interval. Supply identity to propagate
         without switching. Gyro and bias noise units follow eskf.predict_motion.
         """
-        matrix = np.asarray(transition)
-        n = len(self.modes)
-        if (
-            matrix.shape != (n, n)
-            or matrix.dtype.kind not in "iuf"
-            or np.any(matrix < 0)
-            or not np.allclose(matrix.sum(axis=1), 1, atol=1e-12, rtol=0)
-        ):
-            raise ValueError("expected a nonnegative row-stochastic transition matrix")
-        mass = matrix * np.array([m.probability for m in self.modes])[:, None]
+        mass = transition_mass(
+            np.array([m.probability for m in self.modes]), transition
+        )
         modes: list[Mode] = []
         for destination, column in zip(self.modes, mass.T, strict=True):
             total = float(column.sum())
@@ -270,26 +238,14 @@ class Bank:
         gate assigns zero weight to rejected hypotheses. If all reject,
         discard the observation and retain this bank unchanged.
         """
-        logs = np.full(len(self.modes), -np.inf)
-        updated: list[Mode] = []
-        for i, mode in enumerate(self.modes):
-            if not mode.probability:
-                updated.append(mode)
-                continue
+
+        def condition(mode: Mode) -> Update[Mode]:
             result = filtering.update(
                 mode.state, measurement, algorithm=algorithm, max_nis=max_nis
             )
-            if result.accepted:
-                logs[i] = log(mode.probability) + result.log_likelihood
-            updated.append(replace(mode, state=result.state))
-        if np.all(np.isneginf(logs)):
-            return self
-        weights = np.exp(logs - logs.max())
-        weights /= weights.sum()
-        return replace(
-            self,
-            modes=tuple(
-                replace(m, probability=float(w))
-                for m, w in zip(updated, weights, strict=True)
-            ),
-        )
+            return result.with_state(
+                replace(mode, state=result.state) if result.accepted else mode
+            )
+
+        modes = reweight(self.modes, condition)
+        return self if modes is None else replace(self, modes=modes)

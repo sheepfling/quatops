@@ -23,3 +23,5 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
 - Added generic square-root prediction, projection and observation updates
   for user-defined state spaces, controls and noise laws. Davis partitions
   now belong to the model, including navigation and IMM applications.
+- Added a generic IMM bank with explicit common-state and sensor maps.
+  The existing navigation bank shares its probability and covariance mixing.

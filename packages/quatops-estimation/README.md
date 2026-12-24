@@ -10,6 +10,7 @@ python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
 Jump to [custom state spaces and Davis partitions](#custom-state-spaces-and-davis-partitions),
+[generic IMM](#mix-models-in-a-common-space),
 [GPS and star trackers](#gps-and-star-tracker-updates),
 [algorithm selection and square roots](#choose-the-filter-and-covariance-form),
 [world and body PVA](#project-a-model-to-position-velocity-and-acceleration),
@@ -81,7 +82,7 @@ corrected_motor = update(predicted_motor, SpeedReading(measured=5.1)).state
   matrix after injection (`reset`). The default mean iterates in that chart.
   [The rotor test](tests/test_inference.py) places attitude between speed
   and drift. `filtering.NavigationSpace()` supports existing `eskf.Nominal`
-  layouts. The IMM bank still mixes through the navigation marginal.
+  layouts. Choose the common state explicitly for a generic IMM.
 - **Noise.** The optional process law receives the prior, control and interval
   once per prediction. Return a discrete covariance in output error order,
   rectangular `NoiseFactor` columns or `ContinuousNoise` with frozen F, G and
@@ -104,6 +105,61 @@ corrected_motor = update(predicted_motor, SpeedReading(measured=5.1)).state
   output mean chart. Without it the rule evaluates one additional affine
   increment per linear column per point. Prefer full CKF when unsure.
   Check the partition against independent moments and representative data.
+
+## Mix models in a common space
+
+Use `quatops_estimation.mixture.Bank` for any common point type. For
+example, the motor above can switch between two disturbance levels.
+`shared_mode` supplies the identity maps when all hypotheses use the same
+coordinates and observations.
+
+```python
+from quatops_estimation import mixture
+
+quiet = mixture.shared_mode(
+    name="quiet", probability=0.8, state=motor, model=Motor(),
+    algorithm="hybrid", noise=disturbances,
+)
+rough = mixture.shared_mode(
+    name="rough", probability=0.2, state=motor, model=Motor(),
+    algorithm="ckf", noise=lambda x, u, dt: np.diag([1.0, 0.04]) * dt,
+)
+motors = mixture.Bank(modes=(quiet, rough))
+motors = motors.predict(
+    transition=[[0.95, 0.05], [0.1, 0.9]], control=0.5, dt=0.1,
+)
+motors = motors.update(SpeedReading(measured=5.1))
+fused = motors.estimate()
+probabilities = {mode.name: mode.probability for mode in motors.modes}
+```
+
+Continue with the returned bank. The fused estimate is a summary. Each
+hypothesis retains its own posterior. Transition rows are sources, columns
+are destinations, and each row sums to one for the chosen time interval.
+
+For different layouts, use `mixture.Mode` and supply three functions.
+
+| Function | Contract |
+|---|---|
+| `export(local)` | Project a local estimate into the common space with its covariance. |
+| `enter(common)` | Construct a destination estimate, including a prior for missing dimensions and any known correlations. |
+| `sensor(data)` | Interpret the same reading as an `Observation` of the local point. |
+
+On a switch the destination receives `enter(source.common())`. Staying in
+the same mode preserves the full local state. The bank mixes in destination
+coordinates before prediction. To fuse outputs it mixes common estimates
+using the space's mean and inverse reset transport, including between-mode
+spread. Keep all points in one unambiguous chart with nonsingular reset
+matrices. Use a consistent common space class, dimension, axes and units.
+The bank checks type and size when combining estimates. Coordinate meanings
+and the validity of each mapping remain the model author's responsibility.
+
+All active modes must score the same measurement in the same coordinates
+and units. A gate gives rejected modes zero probability. If all reject, the
+original bank is returned. A later transition can revive inactive modes.
+See the [scalar heading and quaternion switch](tests/test_mixture.py)
+for a local heading chart and the [navigation IMM](#switch-between-csac-and-cvac-with-an-imm)
+for the specialized 15-coordinate `imm.Bank` convenience API.
 
 ## Attitude and gyro bias
 
