@@ -9,7 +9,8 @@ local distributions from the repository root in a virtual environment.
 python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
-Jump to [algorithm selection and square roots](#choose-the-filter-and-covariance-form),
+Jump to [GPS and star trackers](#gps-and-star-tracker-updates),
+[algorithm selection and square roots](#choose-the-filter-and-covariance-form),
 [world and body PVA](#project-a-model-to-position-velocity-and-acceleration),
 or [implementing a model](#supply-your-own-translation-model).
 
@@ -109,7 +110,7 @@ Supply **body specific force including the support force**, before subtracting
 bias or compensating gravity. Supply body angular rate in rad/s. Each noise
 standard deviation is per sample. For white noise density in units per √Hz,
 use the simulator convention of density divided by √dt. Bias walk strengths
-are in bias units per √s. All observations use positive isotropic per-axis
+are in bias units per √s. These shortcuts use positive isotropic per-axis
 standard deviations. Choose these numbers from the sensor model.
 
 Position and velocity observations refer to the IMU origin in world axes.
@@ -120,8 +121,59 @@ reuse the propagation sample as independent aiding.
 
 The default `sola` covariance step needs NumPy. Use `method="van_loan"`
 with the `van-loan` extra for frozen continuous dynamics. Both use the same
-start-of-interval nominal integration. Gravity estimation, Earth rotation,
-lever arms and delayed measurements are outside this model.
+start-of-interval nominal integration. Gravity estimation, Earth rotation
+and delayed measurements are outside this model.
+
+### GPS and star-tracker updates
+
+Predict to the observation time first. Each call returns a new estimate in
+the same form as its input (full or square root). Continue with `result.state`
+even on rejection, when it is the original estimate. Here two independent
+sensors report at the same instant.
+
+```python
+from quatops_estimation.filtering import update
+from quatops_estimation.measurements import GpsPosition, StarTracker
+
+fix = GpsPosition(
+    position=(0.55, 0.02, 0.1),
+    lever_arm=(0.5, 0.0, 0.0),
+    covariance=np.array([[0.04, 0.01, 0], [0.01, 0.04, 0], [0, 0, 0.25]]),
+)
+stars = StarTracker(
+    attitude=(1.0, 0.0, 0.0, 0.001),
+    covariance=np.diag(np.deg2rad([0.01, 0.01, 0.05])**2),
+)
+gps_result = update(nav, fix, algorithm="ckf", max_nis=11.345)
+result = update(gps_result.state, stars, max_nis=11.345)
+aided = result.state
+print(result.accepted, result.innovation, result.nis)
+```
+
+- Convert GPS coordinates and covariance into the navigation world frame
+  (meters and m²). The optional lever arm runs from the IMU to the antenna
+  in body axes. It defaults to zero. `WorldVelocity` expects the velocity
+  of the IMU origin, so correct any antenna rotational velocity upstream.
+- Apply tracker mounting and reference-frame conversions before fusion.
+  Supply body-to-world Hamilton wxyz. The innovation is a local body
+  rotation vector in radians. Supply a 3×3 body angular covariance in rad².
+  Keep attitude uncertainty local and initialize separately for large errors.
+- The example uses a 99% chi-square gate for three Gaussian components.
+  Choose the threshold for the measurement dimension. Omit it to disable
+  gating. Inspect `innovation_covariance` and Gaussian `log_likelihood`
+  even when rejected. Cross-covariances can update biases and model parameters.
+- For an IMM use `bank = bank.update(fix, algorithm="ckf")` or
+  `bank = bank.update(stars)`. A gate removes rejected modes from this
+  update by assigning zero weight. If every active mode rejects, the bank
+  stays unchanged. Choose the measurement algorithm independently of prediction.
+
+For another sensor, subclass `measurements.MeasurementModel`. Provide an
+m-vector `residual(point)` (measured minus predicted) and a positive definite
+m×m covariance. Use one joint model for correlated measurements. The EKF
+defaults to centered differences. An optional `jacobian(point)` returns the
+derivative of the **prediction** in local error order. CKF and UKF sample
+the residual in common coordinates. Set `linear` true only for an affine
+map in the prior chart, as used for the direct attitude observation.
 
 ### Use an independent acceleration model
 
@@ -479,7 +531,7 @@ navigation errors. Each mode retains its own coefficients and covariance.
   rule to restore its layout. These examples start fresh coefficient priors.
   Keep captured priors fixed. A different translation model can supply its
   own entry function and independent `process_noise` callable.
-- Position and velocity updates use the predicted Gaussian innovation
+- Measurement updates use the predicted Gaussian innovation
   likelihood including its covariance determinant. Supply independent
   measurements once each. A zero-probability mode stays inactive until
   it receives transition mass. Tiny probabilities can round to zero.

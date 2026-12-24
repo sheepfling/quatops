@@ -17,3 +17,6 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
 - Added `eskf.predict_motion` with callable translation models, discrete
   Jacobians and model-specific covariance. Included wind-relative quadratic
   drag and a planar rear-axle kinematic bicycle.
+- Added full-covariance GPS antenna, world velocity and star-tracker
+  observations, custom measurement models, innovation diagnostics and IMM
+  measurement updates with optional per-mode gating.

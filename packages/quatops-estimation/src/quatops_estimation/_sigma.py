@@ -81,24 +81,47 @@ def condition(
     *,
     angle: slice,
 ) -> RootCorrection | None:
-    if (
-        not isfinite(std)
-        or std <= 0
-        or (max_nis is not None and (not isfinite(max_nis) or max_nis < 0))
-    ):
-        raise ValueError("expected positive finite std and nonnegative finite gate")
+    if not isfinite(std) or std <= 0:
+        raise ValueError("expected positive finite std")
+    return condition_noise(
+        x, y, residual, std * np.eye(3), max_nis, angle=angle
+    ).correction
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Conditioning:
+    correction: RootCorrection | None
+    innovation_factor: np.ndarray
+    nis: float
+
+
+def condition_noise(
+    x: np.ndarray,
+    y: np.ndarray,
+    residual: np.ndarray,
+    noise_factor: np.ndarray,
+    max_nis: float | None,
+    *,
+    angle: slice,
+) -> Conditioning:
+    if max_nis is not None and (not isfinite(max_nis) or max_nis < 0):
+        raise ValueError("expected a nonnegative finite gate")
     # Block QR yields innovation, gain times innovation root, and conditional
     # factor together. No covariance subtraction or rank downdate is needed.
-    joint = qr_root(np.block([[y, std * np.eye(3)], [x, np.zeros((len(x), 3))]]))
-    white = np.linalg.solve(joint[:3, :3], residual)
-    if max_nis is not None and white @ white > max_nis:
-        return None
-    delta = joint[3:, :3] @ white
-    posterior = joint[3:, 3:]
-    posterior[angle] = (
-        np.asarray(hamilton.so3_right_jacobian(delta[angle])) @ posterior[angle]
-    )
-    return RootCorrection(delta=delta, columns=posterior)
+    m = len(residual)
+    joint = qr_root(np.block([[y, noise_factor], [x, np.zeros((len(x), m))]]))
+    factor = joint[:m, :m]
+    white = np.linalg.solve(factor, residual)
+    nis = float(white @ white)
+    correction = None
+    if isfinite(nis) and (max_nis is None or nis <= max_nis):
+        delta = joint[m:, :m] @ white
+        posterior = joint[m:, m:]
+        posterior[angle] = (
+            np.asarray(hamilton.so3_right_jacobian(delta[angle])) @ posterior[angle]
+        )
+        correction = RootCorrection(delta=delta, columns=posterior)
+    return Conditioning(correction=correction, innovation_factor=factor, nis=nis)
 
 
 def attitude_mean(

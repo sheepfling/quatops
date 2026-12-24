@@ -16,9 +16,16 @@ from ._filter import components, covariance, vector
 from ._sigma import attitude_mean
 from .aerodynamics import Aerodynamics
 from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
+from .measurements import GpsPosition, MeasurementModel, StarTracker, WorldVelocity
 from .process_noise import ProcessNoise
 
 __all__ = ["Bank", "Mode"]
+
+
+def _isotropic(std: float) -> np.ndarray:
+    if not isfinite(std) or std <= 0:
+        raise ValueError("expected a finite positive measurement std")
+    return std**2 * np.eye(3)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -229,42 +236,51 @@ class Bank:
 
     def observe_velocity(self, measured: ArrayLike, *, std: float) -> Self:
         """Update probabilities and estimates from world velocity in m/s."""
-        return self._observe(vector(measured), std, velocity=True)
+        return self.update(
+            WorldVelocity(
+                velocity=components(vector(measured)), covariance=_isotropic(std)
+            )
+        )
 
     def observe_position(self, measured: ArrayLike, *, std: float) -> Self:
         """Update probabilities and estimates from world position in meters."""
-        return self._observe(vector(measured), std, velocity=False)
+        return self.update(
+            GpsPosition(
+                position=components(vector(measured)), covariance=_isotropic(std)
+            )
+        )
 
-    def _observe(self, measurement: np.ndarray, std: float, *, velocity: bool) -> Self:
-        if not isfinite(std) or std <= 0:
-            raise ValueError("expected a finite positive measurement std")
-        block = slice(3, 6) if velocity else slice(0, 3)
-        observe = eskf.observe_velocity if velocity else eskf.observe_position
+    def observe_attitude(self, measured: hamilton.Quaternion, *, std: float) -> Self:
+        """Fuse body-to-world attitude with isotropic angular std in radians."""
+        return self.update(StarTracker(attitude=measured, covariance=_isotropic(std)))
+
+    def update(
+        self,
+        measurement: MeasurementModel,
+        *,
+        algorithm: Algorithm = "ekf",
+        max_nis: float | None = None,
+    ) -> Self:
+        """Condition active hypotheses on the same independent observation.
+
+        Choose the measurement rule independently of prediction. A per-mode
+        gate assigns zero weight to rejected hypotheses. If all reject,
+        discard the observation and retain this bank unchanged.
+        """
         logs = np.full(len(self.modes), -np.inf)
         updated: list[Mode] = []
-        for i, m in enumerate(self.modes):
-            if not m.probability:
-                updated.append(m)
+        for i, mode in enumerate(self.modes):
+            if not mode.probability:
+                updated.append(mode)
                 continue
-            state = m.state
-            innovation = measurement - (state.velocity if velocity else state.position)
-            chol = np.linalg.cholesky(
-                state.covariance[block, block] + std**2 * np.eye(3)
+            result = filtering.update(
+                mode.state, measurement, algorithm=algorithm, max_nis=max_nis
             )
-            z = np.linalg.solve(chol, innovation)
-            logs[i] = log(m.probability) - np.log(np.diag(chol)).sum() - 0.5 * (z @ z)
-            if m.square_root:
-                correct = (
-                    filtering.observe_velocity
-                    if velocity
-                    else filtering.observe_position
-                )
-                posterior = correct(
-                    filtering.RootState.from_state(state), measurement, std=std
-                ).full()
-            else:
-                posterior = observe(state, measurement, std=std)
-            updated.append(replace(m, state=posterior))
+            if result.accepted:
+                logs[i] = log(mode.probability) + result.log_likelihood
+            updated.append(replace(mode, state=result.state))
+        if np.all(np.isneginf(logs)):
+            return self
         weights = np.exp(logs - logs.max())
         weights /= weights.sum()
         return replace(

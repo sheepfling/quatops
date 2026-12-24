@@ -15,8 +15,10 @@ from ._filter import components, correct, covariance, vector
 from ._sigma import (
     Algorithm,
     Points,
+    RootCorrection,
     attitude_mean,
     condition,
+    condition_noise,
     points,
     qr_root,
     root,
@@ -25,6 +27,7 @@ from ._sigma import (
 )
 from .aerodynamics import Aerodynamics
 from .eskf import MotionModel, Nominal, State
+from .measurements import MeasurementModel
 from .process_noise import ProcessNoise
 
 __all__ = [
@@ -33,6 +36,7 @@ __all__ = [
     "Frame",
     "MotionAlgorithm",
     "RootState",
+    "Update",
     "observe",
     "observe_acceleration",
     "observe_attitude",
@@ -40,6 +44,7 @@ __all__ = [
     "observe_velocity",
     "predict",
     "project",
+    "update",
 ]
 
 type MotionAlgorithm = Algorithm | Literal["hybrid"]
@@ -261,22 +266,10 @@ def observe[T: (State, RootState)](
     else:
         if jacobian is not None:
             raise ValueError("only EKF uses an observation Jacobian")
-        if active_axes is None:
-            cloud = _points(state, algorithm)
-            invariant = None
-        else:
-            block = split(_factor(state), active_axes)
-            cloud = block.cloud
-            invariant = block.invariant
-            if np.any(np.linalg.norm(cloud.offsets[:, 6:9], axis=1) >= pi):
-                raise ValueError("sigma points exceed the local attitude chart")
-        values = np.array([evaluate(point.plus(d)) for d in cloud.offsets])
-        mean = cloud.mean_weights @ values
-        x = cloud.offsets.T * cloud.scales
-        y = cloud.columns(values, mean)
-        if invariant is not None:
-            x = np.hstack([x, invariant])
-            y = np.hstack([y, np.zeros((3, invariant.shape[1]))])
+        moments = _sample(state, algorithm, evaluate, active_axes)
+        mean = moments.mean
+        x = moments.state_columns
+        y = moments.output_columns
     return _condition(state, x, y, vector(measured) - mean, std, max_nis)
 
 
@@ -288,8 +281,11 @@ def _condition[T: (State, RootState)](
     std: float,
     max_nis: float | None,
 ) -> T:
+    return _inject(state, condition(x, y, residual, std, max_nis, angle=slice(6, 9)))
+
+
+def _inject[T: (State, RootState)](state: T, update_root: RootCorrection | None) -> T:
     point = _point(state)
-    update_root = condition(x, y, residual, std, max_nis, angle=slice(6, 9))
     if update_root is None:
         return state
     delta = update_root.delta
@@ -348,7 +344,110 @@ def observe_velocity[T: (State, RootState)](
 class _Moments:
     mean: np.ndarray
     state_columns: np.ndarray
-    pva_columns: np.ndarray
+    output_columns: np.ndarray
+
+
+def _sample(
+    state: State | RootState,
+    algorithm: Algorithm,
+    evaluate: Callable[[Nominal], np.ndarray],
+    active_axes: tuple[int, ...] | None,
+) -> _Moments:
+    point = _point(state)
+    if active_axes is None:
+        cloud = _points(state, algorithm)
+        invariant = None
+    else:
+        block = split(_factor(state), active_axes)
+        cloud = block.cloud
+        invariant = block.invariant
+        if np.any(np.linalg.norm(cloud.offsets[:, 6:9], axis=1) >= pi):
+            raise ValueError("sigma points exceed the local attitude chart")
+    values = np.array([evaluate(point.plus(d)) for d in cloud.offsets])
+    mean = cloud.mean_weights @ values
+    x = cloud.offsets.T * cloud.scales
+    y = cloud.columns(values, mean)
+    if invariant is not None:
+        x = np.hstack([x, invariant])
+        y = np.hstack([y, np.zeros((len(mean), invariant.shape[1]))])
+    return _Moments(mean=mean, state_columns=x, output_columns=y)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Update[T: (State, RootState)]:
+    """Posterior and prior predictive diagnostics, including on rejection."""
+
+    state: T
+    accepted: bool
+    innovation: np.ndarray
+    innovation_covariance: np.ndarray
+    nis: float
+    log_likelihood: float
+
+
+def update[T: (State, RootState)](
+    state: T,
+    measurement: MeasurementModel,
+    *,
+    algorithm: Algorithm = "ekf",
+    max_nis: float | None = None,
+) -> Update[T]:
+    """Fuse one independent observation at the current prediction time.
+
+    Linear observations use their exact error map. Nonlinear sensors use
+    local linearization or the selected sigma rule. A normalized innovation
+    squared above max_nis leaves the original state untouched.
+    """
+    if algorithm not in get_args(Algorithm.__value__):
+        raise ValueError("unknown filter algorithm")
+    point = _point(state)
+    m = len(measurement.covariance)
+
+    def residual(s: Nominal) -> np.ndarray:
+        value = np.asarray(measurement.residual(s))
+        if (
+            value.shape != (m,)
+            or value.dtype.kind not in "iuf"
+            or not np.isfinite(value).all()
+        ):
+            raise ValueError("invalid measurement residual")
+        return value.astype(float, copy=False)
+
+    if algorithm == "ekf" or measurement.linear:
+        innovation = residual(point).copy()
+        h = measurement.jacobian(point)
+        if h is None:
+            h = -_jacobian(point, residual)
+        if (
+            h.shape != (m, point.dimension)
+            or h.dtype.kind not in "iuf"
+            or not np.isfinite(h).all()
+        ):
+            raise ValueError("invalid observation Jacobian")
+        x = _factor(state)
+        y = h @ x
+    else:
+        moments = _sample(state, algorithm, residual, None)
+        innovation = moments.mean
+        x = moments.state_columns
+        # Residual deviations have the opposite sign to predicted observations.
+        y = -moments.output_columns
+    result = condition_noise(
+        x, y, innovation, measurement.noise_factor, max_nis, angle=slice(6, 9)
+    )
+    factor = result.innovation_factor
+    predictive = factor @ factor.T
+    innovation.flags.writeable = predictive.flags.writeable = False
+    return Update(
+        state=_inject(state, result.correction),
+        accepted=result.correction is not None,
+        innovation=innovation,
+        innovation_covariance=predictive,
+        nis=result.nis,
+        log_likelihood=float(
+            -0.5 * (result.nis + m * np.log(2 * pi)) - np.log(np.diag(factor)).sum()
+        ),
+    )
 
 
 def _aero_moments(
@@ -405,7 +504,7 @@ def _aero_moments(
             np.zeros((9, block.invariant.shape[1])),
         ]
     )
-    return _Moments(mean=mean, state_columns=x, pva_columns=y)
+    return _Moments(mean=mean, state_columns=x, output_columns=y)
 
 
 def observe_acceleration[T: (State, RootState)](
@@ -426,7 +525,7 @@ def observe_acceleration[T: (State, RootState)](
     return _condition(
         state,
         moments.state_columns,
-        moments.pva_columns[6:],
+        moments.output_columns[6:],
         vector(measured) - moments.mean[6:],
         std,
         max_nis,
@@ -468,7 +567,7 @@ def project(
             raise TypeError("hybrid projection requires an aerodynamic model")
         moments = _aero_moments(state, model, frame)
         mean = moments.mean
-        p = moments.pva_columns @ moments.pva_columns.T
+        p = moments.output_columns @ moments.output_columns.T
     else:
         cloud = _points(state, algorithm)
         samples = np.array([values(base.plus(d)) for d in cloud.offsets])
