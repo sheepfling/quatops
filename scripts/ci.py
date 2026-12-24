@@ -12,6 +12,12 @@ def main(argv: Sequence[str]) -> int:
     """Dispatch each check to the project that owns its environment."""
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--package", choices=["quatops", "quatops-estimation"])
+    if argv and argv[0] == "fusion":
+        if sys.version_info < (3, 12):
+            parser.error("sensor replay requires Python 3.12+")
+        return subprocess.call(
+            [sys.executable, "-m", "qualification.ci", *argv], cwd=ROOT
+        )
     args, checks = parser.parse_known_args(argv)
     if "--help" in checks or "-h" in checks:
         print(
@@ -19,6 +25,7 @@ def main(argv: Sequence[str]) -> int:
             "  python -m scripts.ci --package quatops-estimation\n"
             "  python -m scripts.ci --package quatops-estimation quick\n"
             "  python -m scripts.ci qualification\n"
+            "  python -m scripts.ci fusion --help\n"
             "Core commands (default, --package quatops)",
             flush=True,
         )

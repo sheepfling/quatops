@@ -27,3 +27,5 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
   The existing navigation bank shares its probability and covariance mixing.
 - Added `filtering.as_estimate` for using full or square-root navigation
   estimates with generic inference and IMM models.
+- Added optional `on_mode` diagnostics to generic and navigation IMM updates.
+  Callers can inspect each active mode's innovation and gate decision.

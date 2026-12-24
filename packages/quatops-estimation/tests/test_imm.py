@@ -12,6 +12,8 @@ from scipy.spatial.transform import Rotation
 from quatops_estimation import eskf, motion
 from quatops_estimation.aerodynamics import Aerodynamics
 from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.inference import Update
+from quatops_estimation.measurements import GpsPosition
 
 
 def _mode(name: str, x: float, probability: float, yaw: float = 0.0) -> Mode:
@@ -151,3 +153,15 @@ def test_independent_process_noise_per_mode() -> None:
     b = _mode("b", 0.0, 0.75)
     result = _step(Bank(modes=(a, b)), np.eye(2))
     assert_allclose(result.estimate().covariance[:3, :3], 0.025 * np.eye(3))
+
+
+def test_diagnostics_include_rejections_and_skip_dormant_modes() -> None:
+    bank = Bank(modes=(_mode("a", 0, 0.75), _mode("b", 5, 0.25), _mode("c", 9, 0)))
+    sensor = GpsPosition(position=(0.0, 0.0, 0.0), covariance=np.eye(3))
+    events: list[Update[Mode]] = []
+    result = bank.update(sensor, max_nis=4, on_mode=events.append)
+    assert [r.state.name for r in events] == ["a", "b"]
+    assert [r.accepted for r in events] == [True, False]
+    assert_allclose([r.nis for r in events], [0.0, 25.0])
+    assert_allclose([r.state.probability for r in events], [0.75, 0.25])
+    assert_allclose([m.probability for m in result.modes], [1, 0, 0])

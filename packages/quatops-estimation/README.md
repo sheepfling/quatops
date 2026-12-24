@@ -209,10 +209,21 @@ motors = mixture.Bank(modes=(quiet, rough))
 motors = motors.predict(
     transition=[[0.95, 0.05], [0.1, 0.9]], control=0.5, dt=0.1,
 )
-motors = motors.update(SpeedReading(measured=5.1))
+events = []
+motors = motors.update(SpeedReading(measured=5.1), on_mode=events.append)
+for event in events:
+    print(event.state.name, event.nis, event.accepted)
 fused = motors.estimate()
 probabilities = {mode.name: mode.probability for mode in motors.modes}
 ```
+
+Both `mixture.Bank.update` and `imm.Bank.update` accept an optional
+`on_mode` callback. It receives the actual `Update` once per active mode,
+in bank order, including rejected observations. The event contains the
+innovation, its covariance, NIS, log likelihood and local state. Read
+the prior weight from `event.state.probability` and the new weight from
+the returned bank. Use a fresh list per observation or consume events
+directly to avoid retaining state history. Callback exceptions propagate.
 
 Continue with the returned bank. The fused estimate is a summary. Each
 hypothesis retains its own posterior. Transition rows are sources, columns

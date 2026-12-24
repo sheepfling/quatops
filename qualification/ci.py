@@ -15,8 +15,13 @@ ESTIMATOR = ROOT / "packages/quatops-estimation"
 
 
 def run(python: Path, *args: str) -> None:
-    print(f"\n> {python} -m {' '.join(args)}", flush=True)
-    subprocess.run([python, "-m", *args], cwd=ROOT, check=True)
+    print(f"\n> {python} -m {' '.join(args)}", file=sys.stderr, flush=True)
+    subprocess.run(
+        [python, "-m", *args],
+        cwd=ROOT,
+        check=True,
+        stdout=sys.stderr if args[0] == "pip" else None,
+    )
 
 
 def _environment(directory: Path) -> Path:
@@ -122,12 +127,18 @@ def _qualification(python: Path) -> None:
 if __name__ == "__main__":
     if sys.argv[1] == "qualification":
         _qualification(_setup())
-    elif sys.argv[1] == "quick":
+    elif sys.argv[1] in ("quick", "fusion"):
         python = ROOT / ".venv-qualification" / VENV_PYTHON
         if not (
             python.parent / ("pyright.exe" if os.name == "nt" else "pyright")
         ).is_file():
             python = _setup()
+        if sys.argv[1] == "fusion":
+            raise SystemExit(
+                subprocess.call(
+                    [python, "-m", "qualification.fusion", *sys.argv[2:]], cwd=ROOT
+                )
+            )
         _estimator_checks(python)
         with TemporaryDirectory() as temp:
             _examples(python, Path(temp))

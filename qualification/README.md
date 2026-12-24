@@ -26,11 +26,46 @@ That builds isolated wheels and runs the estimator README in a clean
 interpreter before installing optional dependencies. Keep runnable Python
 blocks in walkthrough order. Use a text fence for incomplete fragments.
 
+## Debug one trial
+
+From the repository root, the fusion command creates the editable environment
+if needed and reuses it on later runs. Setup messages go to stderr so a
+redirected JSON report stays readable.
+
+```sh
+python3.12 -m scripts.ci fusion --scenario fault --method imm --seed 47 --trial 7 --table
+```
+
+Check the outage from 0.6 to 1.2 seconds, then the GPS spike at 1.5 s.
+For each active mode the line shows the sensor, gate decision, normalized
+innovation squared (NIS), and probability before and after correction.
+Both modes should reject the spike. Check the next GPS fix at 2.0 s to see
+whether aiding resumes. The reported errors use simulated truth after all
+updates at that time. They are unavailable to the estimator.
+
+To compare a change with a reference method, repeat the selectors.
+
+```sh
+python3.12 -m scripts.ci fusion --scenario wide --scenario aligned --method ekf --method hybrid --seed 47 --trials 8 --table
+```
+
+The table prints a replay command for the largest **terminal** position
+error in each batch. A numerical failure includes the command for the
+failing trial. Trial numbers start at zero and select the same random stream
+regardless of batch size or method order. `--trial` runs just that stream
+and records every epoch. Omit `--table` for JSON, including `worst_position`
+and the single-trial `trace`. Compare timings only with tracing disabled.
+
+In Python use `compare(trials=1, first_trial=7, trace=True, seed=47,
+scenarios=[Scenario.FAULT], methods=["imm"])` from `qualification.fusion`.
+For custom applications, [observe the mode updates](../packages/quatops-estimation/README.md#mix-models-in-a-common-space)
+directly. No simulator dependency is needed to collect those events.
+
 ## Paired sensor replay
 
 ```sh
-.venv-qualification/bin/python -m qualification.fusion --trials 5 --table
-.venv-qualification/bin/python -m qualification.fusion --trials 100 --seed 2027 > fusion.json
+python3.12 -m scripts.ci fusion --trials 5 --table
+python3.12 -m scripts.ci fusion --trials 100 --seed 2027 > fusion.json
 ```
 
 The [study](fusion.py) generates one two-second history per independent
@@ -72,9 +107,9 @@ of the clean and fault pair. The smoke test uses one trial. Use more trials
 and independent seeds before comparing methods.
 
 ```sh
-.venv-qualification/bin/python -m qualification.fusion --stress --trials 1 --table
-.venv-qualification/bin/python -m qualification.fusion --stress --trials 32 --seed 2027 > stress-2027.json
-.venv-qualification/bin/python -m qualification.fusion --stress --trials 32 --seed 47 > stress-47.json
+python3.12 -m scripts.ci fusion --stress --trials 1 --table
+python3.12 -m scripts.ci fusion --stress --trials 32 --seed 2027 > stress-2027.json
+python3.12 -m scripts.ci fusion --stress --trials 32 --seed 47 > stress-47.json
 ```
 
 Each trial resets the same independent IMU, initial-state, GPS and tracker

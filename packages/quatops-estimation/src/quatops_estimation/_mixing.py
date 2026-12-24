@@ -69,7 +69,9 @@ def mix[T](states: Sequence[Estimate[T]], weights: np.ndarray) -> Estimate[T]:
 
 
 def reweight[M: Weighted](
-    modes: tuple[M, ...], condition: Callable[[M], Update[M]]
+    modes: tuple[M, ...],
+    condition: Callable[[M], Update[M]],
+    on_mode: Callable[[Update[M]], None] | None,
 ) -> tuple[M, ...] | None:
     logs = np.full(len(modes), -np.inf)
     updated = list(modes)
@@ -81,6 +83,8 @@ def reweight[M: Weighted](
         if dimension is not None and len(result.innovation) != dimension:
             raise ValueError("inconsistent measurement dimensions")
         dimension = len(result.innovation)
+        if on_mode is not None:
+            on_mode(result)
         if result.accepted:
             logs[i] = log(mode.probability) + result.log_likelihood
             updated[i] = result.state

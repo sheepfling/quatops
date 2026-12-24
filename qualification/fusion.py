@@ -1,6 +1,7 @@
 """Paired multi-rate IMU, GPS and star-tracker replay with a separate fault scenario."""
 
 from argparse import ArgumentParser
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from importlib.metadata import version
@@ -25,12 +26,23 @@ from quatops_estimation.inference import (
     Partition,
     ProcessModel,
     Rule,
+    Update,
 )
 from quatops_estimation.measurements import GpsPosition, StarTracker
 
-__all__ = ["Method", "Report", "Result", "Scenario", "compare"]
+__all__ = [
+    "EpochTrace",
+    "Method",
+    "ModeDecision",
+    "Report",
+    "Result",
+    "Scenario",
+    "WorstPosition",
+    "compare",
+]
 
 type Method = Rule | Literal["imm"]
+type _Mode = mixture.Hypothesis[eskf.Nominal, _Input, Observation[eskf.Nominal]]
 type _Bank = mixture.Bank[eskf.Nominal, _Input, Observation[eskf.Nominal]]
 _METHODS: tuple[Method, ...] = ("ekf", "ckf", "ukf", "hybrid", "imm")
 _DT = 0.1
@@ -323,7 +335,59 @@ def _condition(estimate: Estimate[eskf.Nominal]) -> float:
     return condition
 
 
-def _run(replay: _Replay, method: Method) -> _Score:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModeDecision:
+    """One active mode's gate result and probability change for one sensor."""
+
+    sensor: Literal["gps", "stars"]
+    mode: str
+    accepted: bool
+    nis: float
+    prior: float
+    posterior: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EpochTrace:
+    """Fused errors after an IMU interval and its available corrections."""
+
+    seconds: float
+    outage: bool
+    position_error_m: float
+    attitude_error_rad: float
+    covariance_condition: float
+    decisions: list[ModeDecision]
+
+
+def _correct(
+    bank: _Bank,
+    sensor: GpsPosition | StarTracker,
+    case: Scenario,
+    decisions: list[ModeDecision] | None,
+) -> _Bank:
+    if decisions is None:
+        return bank.update(sensor, max_nis=case.gate)
+    updates: list[Update[_Mode]] = []
+    updated = bank.update(sensor, max_nis=case.gate, on_mode=updates.append)
+    weights = {m.name: m.probability for m in updated.modes}
+    for result in updates:
+        mode = result.state
+        decisions.append(
+            ModeDecision(
+                sensor="gps" if isinstance(sensor, GpsPosition) else "stars",
+                mode=mode.name,
+                accepted=result.accepted,
+                nis=result.nis,
+                prior=mode.probability,
+                posterior=weights[mode.name],
+            )
+        )
+    return updated
+
+
+def _run(
+    replay: _Replay, method: Method, trace: list[EpochTrace] | None = None
+) -> _Score:
     case = replay.case
     peak = _condition(replay.initial)
     before = None
@@ -337,6 +401,7 @@ def _run(replay: _Replay, method: Method) -> _Score:
     start = perf_counter_ns()
     for i, epoch in enumerate(replay.epochs, 1):
         bank = bank.predict(transition=transition, control=epoch.control, dt=_DT)
+        decisions: list[ModeDecision] | None = [] if trace is not None else None
         for sensor in (epoch.gps, epoch.stars):
             if sensor is None or case.missing(i):
                 continue
@@ -363,7 +428,7 @@ def _run(replay: _Replay, method: Method) -> _Score:
                         (predicted.inv() * measured).as_rotvec(),
                         prior.covariance[6:9, 6:9] + sensor.covariance,
                     )
-            updated = bank.update(sensor, max_nis=case.gate)
+            updated = _correct(bank, sensor, case, decisions)
             if updated is bank:
                 if spike:
                     rejected += 1
@@ -373,7 +438,24 @@ def _run(replay: _Replay, method: Method) -> _Score:
                 no_tracker = False
             bank = updated
         estimate = bank.estimate()
-        peak = max(peak, _condition(estimate))
+        condition = _condition(estimate)
+        peak = max(peak, condition)
+        if trace is not None and decisions is not None:
+            rotation = Rotation.from_quat(hamilton.to_xyzw(estimate.point.attitude))
+            trace.append(
+                EpochTrace(
+                    seconds=i * _DT,
+                    outage=case.missing(i),
+                    position_error_m=float(
+                        np.linalg.norm(epoch.truth.position - estimate.point.position)
+                    ),
+                    attitude_error_rad=float(
+                        (rotation.inv() * epoch.truth.rotation).magnitude()
+                    ),
+                    covariance_condition=condition,
+                    decisions=decisions,
+                )
+            )
         if case.missing(i) and not case.missing(i + 1):
             dp = epoch.truth.position - estimate.point.position
             before = float(dp @ dp)
@@ -411,6 +493,14 @@ def _run(replay: _Replay, method: Method) -> _Score:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class WorstPosition:
+    """Largest terminal position error in the batch and its zero-based trial index."""
+
+    trial: int
+    error_m: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Result:
     """One method and scenario, with one terminal score per independent trial."""
 
@@ -429,6 +519,8 @@ class Result:
     no_tracker_trials: int
     worst_condition: float
     outage_end_rmse_m: float | None
+    trace: list[EpochTrace] | None = None
+    worst_position: WorstPosition | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -440,31 +532,86 @@ class Report:
     python: str
     versions: dict[str, str]
     results: list[Result]
+    first_trial: int = 0
 
 
-def compare(*, trials: int = 20, seed: int = 2027, stress: bool = False) -> Report:
-    """Reuse each independently generated sensor history across methods and scenarios."""
+def _reproduce(seed: int, index: int, case: Scenario, method: Method) -> str:
+    return f"python3.12 -m scripts.ci fusion --seed {seed} --trial {index} --scenario {case.value} --method {method} --table"
+
+
+def compare(
+    *,
+    trials: int = 20,
+    seed: int = 2027,
+    stress: bool = False,
+    scenarios: Sequence[Scenario] | None = None,
+    methods: Sequence[Method] = _METHODS,
+    first_trial: int = 0,
+    trace: bool = False,
+) -> Report:
+    """Compare selected methods on identical trials, optionally tracing one trial.
+
+    first_trial indexes the seed's independent child streams from zero.
+    Explicit scenarios replace the default clean and fault pair.
+    """
     if type(trials) is not int or trials < 1:
         raise ValueError("trials must be a positive integer")
+    if (
+        type(first_trial) is not int
+        or first_trial < 0
+        or type(seed) is not int
+        or seed < 0
+    ):
+        raise ValueError("seed and first_trial must be nonnegative integers")
+    if trace and trials != 1:
+        raise ValueError("trace requires a single trial")
+    if (
+        not methods
+        or any(m not in _METHODS for m in methods)
+        or len(set(methods)) != len(methods)
+    ):
+        raise ValueError("select distinct supported methods")
     baseline = (Scenario.CLEAN, Scenario.FAULT)
-    cases = [c for c in Scenario if c not in baseline] if stress else list(baseline)
+    if scenarios is not None:
+        if (
+            stress
+            or not scenarios
+            or len(set(scenarios)) != len(scenarios)
+            or any(not isinstance(c, Scenario) for c in scenarios)
+        ):
+            raise ValueError("select distinct scenarios or use stress")
+        cases = list(scenarios)
+    else:
+        cases = [c for c in Scenario if c not in baseline] if stress else list(baseline)
     results = []
     for case in cases:
-        histories = [_generate(s, case) for s in SeedSequence(seed).spawn(trials)]
-        for method in _METHODS:
+        histories = []
+        for index in range(first_trial, first_trial + trials):
+            try:
+                histories.append(
+                    _generate(SeedSequence(seed, spawn_key=(index,)), case)
+                )
+            except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                exc.add_note(_reproduce(seed, index, case, methods[0]))
+                raise
+        for method in methods:
             rows = []
-            for index, history in enumerate(histories):
+            events: list[EpochTrace] | None = [] if trace else None
+            for index, history in enumerate(histories, start=first_trial):
                 try:
-                    rows.append(_run(history, method))
+                    rows.append(_run(history, method, events))
                 except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
-                    exc.add_note(
-                        f"seed={seed} trial={index} case={case.value} method={method}"
-                    )
+                    exc.add_note(_reproduce(seed, index, case, method))
                     raise
             gaps = [r.before_recovery2 for r in rows if r.before_recovery2 is not None]
+            worst = max(range(trials), key=lambda j: rows[j].position2)
             results.append(
                 Result(
                     method=method,
+                    trace=events,
+                    worst_position=WorstPosition(
+                        trial=first_trial + worst, error_m=sqrt(rows[worst].position2)
+                    ),
                     faults=case is Scenario.FAULT,
                     scenario=case,
                     no_tracker_trials=sum(r.no_tracker for r in rows),
@@ -484,6 +631,7 @@ def compare(*, trials: int = 20, seed: int = 2027, stress: bool = False) -> Repo
     return Report(
         seed=seed,
         trials=trials,
+        first_trial=first_trial,
         python=python_version(),
         versions={
             name: version(name)
@@ -501,7 +649,9 @@ def compare(*, trials: int = 20, seed: int = 2027, stress: bool = False) -> Repo
 
 def _table(report: Report) -> None:
     row = report.results[0]
-    print(f"{report.trials} paired trials, seed {report.seed}, Python {report.python}")
+    print(
+        f"Trials {report.first_trial}–{report.first_trial + report.trials - 1}, seed {report.seed}, Python {report.python}"
+    )
     print(
         f"95% reference ranges   NEES {row.nees.lower:.3f}–{row.nees.upper:.3f}   NIS {row.gps_nis.lower:.3f}–{row.gps_nis.upper:.3f}"
     )
@@ -517,22 +667,77 @@ def _table(report: Report) -> None:
         "Spike and Valid count rejected observations. No star counts trials without an accepted tracker update. Times are median milliseconds per replay."
     )
 
+    if report.trials > 1:
+        print("\nReplay largest terminal position errors")
+        for r in report.results:
+            worst = r.worst_position
+            if worst is not None:
+                print(
+                    f"{worst.error_m:8.3f} m  {_reproduce(report.seed, worst.trial, r.scenario, r.method)}"
+                )
+
+    for r in report.results:
+        if r.trace is None:
+            continue
+        print(f"\n{r.scenario.value} / {r.method}   NIS gate {r.scenario.gate}")
+        print(
+            "Time s    Pos m    Rad     Cond      Sensor / mode / decision / NIS / probability"
+        )
+        for epoch in r.trace:
+            desc = "outage" if epoch.outage else "IMU only"
+            if epoch.decisions:
+                desc = " | ".join(
+                    f"{d.sensor} {d.mode} {'accept' if d.accepted else 'REJECT'} {d.nis:.2f} {d.prior:.3f}->{d.posterior:.3f}"
+                    for d in epoch.decisions
+                )
+            print(
+                f"{epoch.seconds:6.1f} {epoch.position_error_m:8.3f} {epoch.attitude_error_rad:7.4f} {epoch.covariance_condition:9.2e}  {desc}"
+            )
+
 
 def _main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--trials", type=int, default=20)
+    count = parser.add_mutually_exclusive_group()
+    count.add_argument(
+        "--trials", type=int, default=20, help="independent trials (default 20)"
+    )
+    count.add_argument(
+        "--trial", type=int, help="replay one zero-based trial with epoch diagnostics"
+    )
+    parser.add_argument(
+        "--method",
+        action="append",
+        choices=_METHODS,
+        help="select a method (repeatable)",
+    )
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument(
+        "--scenario",
+        action="append",
+        type=Scenario,
+        choices=list(Scenario),
+        help="select a scenario (repeatable)",
+    )
     parser.add_argument("--seed", type=int, default=2027)
     parser.add_argument(
         "--table", action="store_true", help="show a compact comparison instead of JSON"
     )
-    parser.add_argument(
+    suite.add_argument(
         "--stress",
         action="store_true",
         help="run the stress cases instead of clean and fault",
     )
     args = parser.parse_args()
     try:
-        report = compare(trials=args.trials, seed=args.seed, stress=args.stress)
+        report = compare(
+            trials=1 if args.trial is not None else args.trials,
+            seed=args.seed,
+            stress=args.stress,
+            scenarios=args.scenario,
+            methods=args.method or _METHODS,
+            first_trial=args.trial or 0,
+            trace=args.trial is not None,
+        )
     except ValueError as exc:
         parser.error(" ".join([str(exc), *getattr(exc, "__notes__", ())]))
     if args.table:

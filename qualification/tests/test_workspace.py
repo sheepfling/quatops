@@ -1,5 +1,6 @@
 """Keep the repository commands aligned with the standalone projects."""
 
+import json
 import subprocess
 import sys
 import tomllib
@@ -22,6 +23,7 @@ from scripts import CORE, ROOT, ci
             ["quick"],
             ROOT,
         ),
+        (["fusion", "--help"], "qualification.ci", ["fusion", "--help"], ROOT),
         (["qualification"], "qualification.ci", ["qualification"], ROOT),
     ],
 )
@@ -54,3 +56,30 @@ def test_catalog_from_repository_root() -> None:
     expected = subprocess.check_output(query, cwd=CORE)
     assert b'"multiply"' in expected
     assert subprocess.check_output(query, cwd=ROOT) == expected
+
+
+def test_trial_cli_json_and_conflicting_options() -> None:
+    command = [
+        sys.executable,
+        "-m",
+        "qualification.fusion",
+        "--scenario",
+        "fault",
+        "--method",
+        "imm",
+        "--seed",
+        "47",
+        "--trial",
+        "7",
+    ]
+    report = json.loads(subprocess.check_output(command, cwd=ROOT))
+    assert report["first_trial"] == 7 and report["trials"] == 1
+    (row,) = report["results"]
+    assert row["scenario"] == "fault" and row["method"] == "imm"
+    assert row["worst_position"]["trial"] == 7
+    assert len(row["trace"]) == 20
+    for flag in (["--trials", "2"], ["--stress"]):
+        result = subprocess.run(
+            [*command, *flag], cwd=ROOT, capture_output=True, check=False
+        )
+        assert result.returncode == 2 and not result.stdout

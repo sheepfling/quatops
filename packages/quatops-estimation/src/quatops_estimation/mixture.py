@@ -214,10 +214,20 @@ class Bank[C, U, Z]:
         )
 
     def update(
-        self, data: Z, *, algorithm: Rule = "ekf", max_nis: float | None = None
+        self,
+        data: Z,
+        *,
+        algorithm: Rule = "ekf",
+        max_nis: float | None = None,
+        on_mode: Callable[[Update[Hypothesis[C, U, Z]]], None] | None = None,
     ) -> Self:
-        """Weight by Gaussian likelihood. Preserve the bank if every mode rejects."""
+        """Weight by Gaussian likelihood. Preserve the bank if every mode rejects.
+
+        Optional on_mode receives each active mode's Update in bank order,
+        including rejections. Its state carries the prior mode probability.
+        Read posterior probabilities from the returned bank.
+        """
         modes = reweight(
-            self.modes, lambda mode: mode.condition(data, algorithm, max_nis)
+            self.modes, lambda mode: mode.condition(data, algorithm, max_nis), on_mode
         )
         return self if modes is None else replace(self, modes=modes)

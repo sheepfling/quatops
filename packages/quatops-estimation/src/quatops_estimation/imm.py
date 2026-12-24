@@ -231,12 +231,15 @@ class Bank:
         *,
         algorithm: Rule = "ekf",
         max_nis: float | None = None,
+        on_mode: Callable[[Update[Mode]], None] | None = None,
     ) -> Self:
         """Condition active hypotheses on the same independent observation.
 
         Choose the measurement rule independently of prediction. A per-mode
         gate assigns zero weight to rejected hypotheses. If all reject,
         discard the observation and retain this bank unchanged.
+        Optional on_mode receives each active mode's Update in bank order
+        before reweighting, including rejections.
         """
 
         def condition(mode: Mode) -> Update[Mode]:
@@ -247,5 +250,5 @@ class Bank:
                 replace(mode, state=result.state) if result.accepted else mode
             )
 
-        modes = reweight(self.modes, condition)
+        modes = reweight(self.modes, condition, on_mode)
         return self if modes is None else replace(self, modes=modes)
