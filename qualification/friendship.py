@@ -25,6 +25,7 @@ from quatops_estimation.forces import BodyThrust, CentralGravity, TranslationalD
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.parameters import PiecewiseOU
 from quatops_estimation.process_noise import WhiteNoise
+from quatops_estimation.switching import TransitionModel
 
 __all__ = [
     "CANOPY_DRAG",
@@ -432,28 +433,44 @@ def _eligible(bank: Bank, available: tuple[Phase, ...] | None) -> tuple[Phase, .
     return available
 
 
-def _transition(bank: Bank, available: tuple[Phase, ...]) -> np.ndarray:
-    # Allocate mass by phase first. More hypotheses must not buy a phase
-    # more prior probability. Inside a phase retain the current hypothesis.
-    phases = [_phase(mode) for mode in bank.modes]
-    counts = {phase: phases.count(phase) for phase in available}
-    matrix = np.zeros((len(phases), len(phases)))
-    for i, source in enumerate(phases):
-        for j, target in enumerate(phases):
-            if target not in available:
-                continue
-            mass = (
-                1 / len(available)
-                if source not in available
-                else 0.02 / len(available) + 0.98 * (source == target)
-            )
-            count = counts[target]
-            matrix[i, j] = mass * (
-                0.02 / count + 0.98 * (i == j)
-                if source == target and count > 1
-                else 1 / count
-            )
-    return matrix
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _FlightSwitching(TransitionModel[Mode]):
+    available: tuple[Phase, ...]
+    phase_refresh: float = 0.02
+    drag_refresh: float = 0.02
+
+    def __post_init__(self) -> None:
+        if not self.available or len(set(self.available)) != len(self.available):
+            raise ValueError("expected distinct available phases")
+        if not 0 <= self.phase_refresh <= 1 or not 0 <= self.drag_refresh <= 1:
+            raise ValueError("refresh probabilities must be in [0, 1]")
+
+    def matrix(
+        self, modes: tuple[Mode, ...], *, dt: float, start: float | None = None
+    ) -> np.ndarray:
+        available = self.available
+        # Allocate mass by phase first. More hypotheses must not buy a phase
+        # more prior probability. Inside a phase retain the current hypothesis.
+        phases = [_phase(mode) for mode in modes]
+        counts = {phase: phases.count(phase) for phase in available}
+        matrix = np.zeros((len(phases), len(phases)))
+        for i, source in enumerate(phases):
+            for j, target in enumerate(phases):
+                if target not in available:
+                    continue
+                mass = (
+                    1 / len(available)
+                    if source not in available
+                    else self.phase_refresh / len(available)
+                    + (1 - self.phase_refresh) * (source == target)
+                )
+                count = counts[target]
+                matrix[i, j] = mass * (
+                    self.drag_refresh / count + (1 - self.drag_refresh) * (i == j)
+                    if source == target and count > 1
+                    else 1 / count
+                )
+        return matrix
 
 
 def _predict(
@@ -468,7 +485,6 @@ def _predict(
     boost: BodyThrust | None,
 ) -> Bank:
     modes = []
-    transition = _transition(bank, available)
     for mode in bank.modes:
         if mode.name == Phase.ASCENT and boost is not None:
             mode = replace(
@@ -483,8 +499,9 @@ def _predict(
                 model=TranslationalDynamics(forces=[_GRAVITY], substeps=ceil(dt / 10)),
             )
         modes.append(mode)
-    return Bank(modes=tuple(modes)).predict(
-        transition=transition,
+    return Bank(
+        modes=tuple(modes), switching=_FlightSwitching(available=available)
+    ).predict(
         dt=dt,
         gyro=gyro,
         gyro_std=gyro_std,

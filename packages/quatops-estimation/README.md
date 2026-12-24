@@ -19,6 +19,7 @@ python -m pip install ./packages/quatops ./packages/quatops-estimation
 | Supply my own state, dynamics, noise or sensor | [`inference`](#custom-state-spaces-and-davis-partitions) |
 | Combine gravity, thrust and air loads | [Force composition](#compose-forces) |
 | Compare filter accuracy and cost | [Paired Monte Carlo trials](#compare-filter-rules) |
+| Prescribe mode transitions | [Named switching policies](#prescribe-mode-transitions) |
 | Switch between models | [Generic IMM](#mix-models-in-a-common-space) or [navigation IMM](#switch-between-csac-and-cvac-with-an-imm) |
 | Select EKF, CKF, UKF or square-root storage | [Filter selection](#choose-the-filter-and-covariance-form) |
 | Get physical position, velocity and acceleration | [PVA projection](#project-a-model-to-position-velocity-and-acceleration) |
@@ -1045,6 +1046,97 @@ meaning. For example, capsule and canopy drag have the same key but need
 distinct priors. Give them different groups. `Bank.estimate()` still returns
 the 15 shared navigation errors. See the [three-hypothesis drag comparison](../../qualification/README.md#interacting-drag-hypotheses)
 for conditional coefficient estimates and posterior weights.
+
+### Prescribe mode transitions
+
+Both banks accept `switching=` at construction. A one-step `transition=`
+matrix takes precedence and leaves the policy intact for the next call.
+Supply one of them. The bank returns a new snapshot after each operation.
+
+For fixed probabilities use the NumPy-only runtime. Both axes follow
+`names`, even if the bank orders the modes differently.
+
+```python
+from quatops_estimation.imm import GyroControl
+from quatops_estimation.switching import FixedTransition, TransitionReport
+
+law = FixedTransition(
+    names=("constant", "restoring"),
+    probabilities=np.array([[0.97, 0.03], [0.10, 0.90]]),
+)
+drag_bank = replace(drag_bank, switching=law)
+sample = GyroControl(
+    gyro=(0.0, 0.0, 0.1), gyro_std=0.01,
+    gyro_walk_std=0.0002, accel_walk_std=0.001,
+)
+reports: list[TransitionReport] = []
+drag_bank = drag_bank.advance(sample, dt=0.1, on_transition=reports.append)
+drag_bank = drag_bank.observe_velocity((0.31, 0.0, -0.2), std=0.05)
+winner = drag_bank.dominant.name
+coefficient = drag_bank.parameter("drag", state_group="capsule")
+```
+
+Use `predict` with individual gyro arguments for navigation, or with
+`control=` for a generic bank. Both accept the same switching policies.
+The optional report records mode names, the transition matrix and joint
+mass. Sum mass along rows for source probabilities and down columns for
+predicted probabilities. Read corrected probabilities from the returned
+modes. Pass `on_mode=` to `update` for per-mode innovations, covariance,
+NIS, log likelihood and rejection status. The conditional parameter
+variance includes spread between hypotheses.
+
+For external configuration and time-based switching, install the
+`switching` extra. The following commands assume a checkout.
+
+```sh
+python -m pip install ./packages/quatops './packages/quatops-estimation[switching]'
+```
+
+Save this example as `switching.json` for the two-mode bank above.
+
+```json
+{
+  "policy": {
+    "kind": "dwell",
+    "rows": [
+      {"name": "constant", "seconds": 120,
+       "destinations": [{"name": "restoring", "probability": 1}]},
+      {"name": "restoring", "seconds": 15,
+       "destinations": [{"name": "constant", "probability": 1}]}
+    ]
+  }
+}
+```
+
+At startup, import `SwitchingConfig` from
+`quatops_estimation.switching_config` and parse the file bytes with
+`config = SwitchingConfig.model_validate_json(data)`. Use
+`drag_bank = replace(drag_bank, switching=config.runtime)` once. Keep
+the Pydantic model at the boundary for `model_dump_json()` and use
+`SwitchingConfig.model_json_schema()` for tooling. Revalidate edited
+documents to rebuild the compiled policy. Mode names must match the bank.
+
+| Kind | Row or stage fields | Timing |
+|---|---|---|
+| `fixed` | Source `name`, `destinations` with name and probability including self | Once per prediction |
+| `rates` | Source `name`, `destinations` with name and `per_second`, excluding self. Empty for absorbing modes | Continuous time |
+| `dwell` | Source `name`, mean `seconds`, conditional exit destinations excluding self | Exponential holding times |
+| `schedule` | Ordered `stages`, each with `start` in seconds and a fixed, rates or dwell `policy` | Supply `start=` on each prediction and split at events |
+
+Rates and dwell times compile to `ContinuousTimeMarkov`. For dwell
+rows, the rate to each destination is its exit probability divided by
+the mean holding time. The diagonal cancels the outgoing rates. SciPy
+computes exp(dt Q), accounting for multiple possible jumps. This makes
+the transition probabilities consistent across sampling intervals.
+Changing the prediction cadence can still change numerical integration,
+IMM mixing and measurement timing. The schedule's final stage continues
+indefinitely.
+
+For state-dependent switching implement `TransitionModel[Mode].matrix`.
+It receives the current ordered modes, `dt` and optional `start`.
+Return a nonnegative square NumPy matrix in bank order with rows summing
+to one. See [state-dependent switching](tests/test_imm.py) and the
+[mission phase policy](../../qualification/friendship.py).
 
 See the [switching study](../../qualification/README.md#aerospace-mode-switching)
 for a reproducible comparison against individual filters. The

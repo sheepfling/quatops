@@ -11,9 +11,10 @@ from scipy.spatial.transform import Rotation
 
 from quatops_estimation import eskf, motion
 from quatops_estimation.aerodynamics import Aerodynamics
-from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.imm import Bank, GyroControl, Mode
 from quatops_estimation.inference import Update
 from quatops_estimation.measurements import GpsPosition
+from quatops_estimation.switching import TransitionModel, TransitionReport
 
 
 def _mode(name: str, x: float, probability: float, yaw: float = 0.0) -> Mode:
@@ -186,7 +187,14 @@ def test_explicit_state_group_retains_joint_moments_only_within_group() -> None:
     )
     b = replace(a, name="fast", state=prior)
     mix = np.full((2, 2), 0.5)
-    result = _step(Bank(modes=(a, b)), mix)
+    prior_bank = Bank(modes=(a, b))
+    summary = prior_bank.parameter("drag", state_group="capsule")
+    assert summary.mean == pytest.approx(0.02)
+    assert summary.variance == pytest.approx(0.0101)
+    assert summary.probability == 1.0
+    with pytest.raises(ValueError):
+        prior_bank.parameter("mass", state_group="capsule")
+    result = _step(prior_bank, mix)
     for mode in result.modes:
         assert_allclose(mode.state.parameters["drag"], 0.02)
         assert_allclose(mode.state.covariance[-1, -1], 0.0101)
@@ -199,3 +207,32 @@ def test_explicit_state_group_retains_joint_moments_only_within_group() -> None:
         Bank(modes=(a, replace(b, state=replace(prior, parameters={"other": 0.01}))))
     with pytest.raises(ValueError, match="group"):
         replace(a, state_group=" ")
+
+
+class _PositionPolicy(TransitionModel[Mode]):
+    def matrix(
+        self, modes: tuple[Mode, ...], *, dt: float, start: float | None = None
+    ) -> np.ndarray:
+        if modes[0].state.position[0] > 1:
+            return np.array([[0.1, 0.9], [0.0, 1.0]])
+        return np.eye(2)
+
+
+def test_bundled_control_state_switching_and_diagnostics() -> None:
+    a = _mode("a", 2.0, 1.0)
+    b = _mode("b", 0.0, 0.0)
+    bank = Bank(modes=(a, b), switching=_PositionPolicy())
+    control = GyroControl(
+        gyro=(0.0, 0.0, 0.0), gyro_std=0.0, gyro_walk_std=0.0, accel_walk_std=0.0
+    )
+    reports: list[TransitionReport] = []
+    result = bank.advance(control, dt=0.5, on_transition=reports.append)
+    assert result.dominant.name == "b"
+    assert reports[0].names == ("a", "b")
+    assert_allclose(reports[0].mass, [[0.1, 0.9], [0.0, 0.0]])
+    assert not reports[0].mass.flags.writeable
+    assert not reports[0].matrix.flags.writeable
+    assert result.switching is bank.switching
+    assert bank.advance(control, dt=0.5, transition=np.eye(2)).dominant.name == "a"
+    with pytest.raises(ValueError, match="configure switching"):
+        replace(bank, switching=None).advance(control, dt=0.5)

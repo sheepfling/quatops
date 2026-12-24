@@ -116,7 +116,7 @@ def test_three_drag_hypotheses_preserve_phase_odds() -> None:
     bank = flight._initial(drag=DragModel.IMM)
     phases = [flight._phase(m) for m in bank.modes]
     for active in ((Phase.COAST, Phase.ENTRY), (Phase.ENTRY, Phase.CHUTE)):
-        matrix = flight._transition(bank, active)
+        matrix = flight._FlightSwitching(available=active).matrix(bank.modes, dt=0.5)
         for source, row in zip(phases, matrix, strict=True):
             assert sum(row) == pytest.approx(1.0)
             for phase in active:

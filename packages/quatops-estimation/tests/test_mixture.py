@@ -19,6 +19,7 @@ from quatops_estimation.inference import (
     ProcessModel,
 )
 from quatops_estimation.mixture import Bank, Hypothesis, Mode, shared_mode
+from quatops_estimation.switching import FixedTransition
 
 
 class _Hold[T](ProcessModel[T, None]):
@@ -298,3 +299,18 @@ def test_shared_projection_and_public_annotations() -> None:
     assert calls == []
     bank.predict(transition=np.ones((3, 3)) / 3, control=None, dt=1.0)
     assert calls == [2.0]
+
+
+def test_named_switching_on_generic_bank() -> None:
+    a = shared_mode(
+        name="hold", probability=1.0, state=_estimate(1.0), model=_Hold[np.ndarray]()
+    )
+    b = replace(a, name="other", probability=0.0)
+    law = FixedTransition(
+        names=("other", "hold"), probabilities=np.array([[1.0, 0.0], [0.75, 0.25]])
+    )
+    bank = Bank(modes=(a, b), switching=law)
+    result = bank.predict(dt=0.5, control=None)
+    assert result.dominant.name == "other"
+    assert result.dominant.probability == pytest.approx(0.75)
+    assert result.switching is law

@@ -13,9 +13,10 @@ dependencies = ["quatops>=0.1.0a0", "numpy>=1.26"]
 
 [project.optional-dependencies]
 ensemble = ["scipy>=1.11.3"]
+switching = ["pydantic>=2.11,<3", "scipy>=1.11.3"]
 van-loan = ["scipy>=1.11.3"]
 performance = ["scipy>=1.11.3", "numba>=0.61"]
-test = ["pytest>=8", "scipy>=1.11.3"]
+test = ["pydantic>=2.11,<3", "pytest>=8", "scipy>=1.11.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

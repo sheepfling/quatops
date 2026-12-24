@@ -1,45 +1,61 @@
 """Shared IMM probability and local covariance operations."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from math import log, sqrt
+from dataclasses import replace
+from math import isfinite, log, sqrt
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from ._sigma import qr_root
 from .inference import Estimate, Update
+from .switching import (
+    FixedTransition,
+    ModeWeight,
+    TransitionModel,
+    TransitionReport,
+    validate_transition,
+)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Weighted:
-    name: str
-    probability: float
-
-    def __post_init__(self) -> None:
-        """Require a name and finite probability."""
-        if not self.name.strip() or not 0 <= self.probability <= 1:
-            raise ValueError("expected a mode name and probability in [0, 1]")
-
-
-def validate(modes: Sequence[Weighted]) -> None:
+def validate(modes: Sequence[ModeWeight]) -> None:
     if len({m.name for m in modes}) != len(modes):
         raise ValueError("mode names must be unique")
     if abs(sum(m.probability for m in modes) - 1) > 1e-12:
         raise ValueError("mode probabilities must sum to one")
 
 
-def transition_mass(probabilities: np.ndarray, transition: ArrayLike) -> np.ndarray:
-    matrix = np.asarray(transition)
-    n = len(probabilities)
-    if (
-        matrix.shape != (n, n)
-        or matrix.dtype.kind not in "iuf"
-        or np.any(matrix < 0)
-        or not np.allclose(matrix.sum(axis=1), 1, atol=1e-12, rtol=0)
-    ):
-        raise ValueError("expected a nonnegative row-stochastic transition matrix")
-    return matrix * probabilities[:, None]
+def transition_mass[M: ModeWeight](
+    modes: tuple[M, ...],
+    transition: ArrayLike | None,
+    switching: TransitionModel[M] | None,
+    *,
+    dt: float,
+    start: float | None,
+    on_transition: Callable[[TransitionReport], None] | None,
+) -> np.ndarray:
+    if not isfinite(dt) or dt <= 0:
+        raise ValueError("expected positive finite dt")
+    if transition is not None:
+        matrix = np.asarray(transition)
+    elif switching is not None:
+        matrix = switching.matrix(modes, dt=dt, start=start)
+    else:
+        raise ValueError("provide transition or configure switching on the bank")
+    if transition is not None or type(switching) is not FixedTransition:
+        validate_transition(matrix, len(modes))
+    mass = matrix * np.array([m.probability for m in modes])[:, None]
+    if on_transition is not None:
+        probabilities = matrix.copy()
+        probabilities.flags.writeable = False
+        joint = mass.copy()
+        joint.flags.writeable = False
+        on_transition(
+            TransitionReport(
+                names=tuple(m.name for m in modes), matrix=probabilities, mass=joint
+            )
+        )
+    return mass
 
 
 def compatible[T](expected: Estimate[T], actual: Estimate[T]) -> None:
@@ -68,7 +84,7 @@ def mix[T](states: Sequence[Estimate[T]], weights: np.ndarray) -> Estimate[T]:
     return Estimate(space=space, point=center, factor=qr_root(np.hstack(columns)))
 
 
-def reweight[M: Weighted](
+def reweight[M: ModeWeight](
     modes: tuple[M, ...],
     condition: Callable[[M], Update[M]],
     on_mode: Callable[[Update[M]], None] | None,

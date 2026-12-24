@@ -9,7 +9,7 @@ from typing import Self, get_args
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._mixing import Weighted, compatible, mix, reweight, transition_mass, validate
+from ._mixing import compatible, mix, reweight, transition_mass, validate
 from ._sigma import Algorithm
 from .inference import (
     Estimate,
@@ -21,6 +21,7 @@ from .inference import (
     predict,
     update,
 )
+from .switching import ModeWeight, TransitionModel, TransitionReport
 
 __all__ = ["Bank", "Hypothesis", "Incoming", "Mode", "shared_mode"]
 
@@ -39,7 +40,7 @@ class Incoming[C]:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Hypothesis[C, U, Z](Weighted, ABC):
+class Hypothesis[C, U, Z](ModeWeight, ABC):
     """Shared interface for modes with different private point types.
 
     C is the common point type, U the control, and Z the sensor data.
@@ -86,7 +87,7 @@ class Mode[T, C, U, Z](Hypothesis[C, U, Z]):
 
     def __post_init__(self) -> None:
         """Validate the prediction rule before the first transition."""
-        Weighted.__post_init__(self)
+        ModeWeight.__post_init__(self)
         if self.algorithm == "hybrid":
             if self.model.partition(self.state.point) is None:
                 raise ValueError("hybrid prediction requires a model partition")
@@ -171,6 +172,12 @@ class Bank[C, U, Z]:
     """Ordered hypotheses exchanging estimates in one common geometry."""
 
     modes: tuple[Hypothesis[C, U, Z], ...]
+    switching: TransitionModel[Hypothesis[C, U, Z]] | None = None
+
+    @property
+    def dominant(self) -> Hypothesis[C, U, Z]:
+        """Return the most probable mode, breaking ties in bank order."""
+        return max(self.modes, key=lambda mode: mode.probability)
 
     def __post_init__(self) -> None:
         """Check names and the probability simplex."""
@@ -184,12 +191,27 @@ class Bank[C, U, Z]:
             [m.common() for m in active], np.array([m.probability for m in active])
         )
 
-    def predict(self, *, transition: ArrayLike, control: U, dt: float) -> Self:
-        """Mix then predict. Rows are sources and columns are destinations."""
-        if not isfinite(dt) or dt <= 0:
-            raise ValueError("expected positive finite dt")
+    def predict(
+        self,
+        *,
+        transition: ArrayLike | None = None,
+        start: float | None = None,
+        on_transition: Callable[[TransitionReport], None] | None = None,
+        control: U,
+        dt: float,
+    ) -> Self:
+        """Mix then predict. Rows are sources and columns are destinations.
+
+        An explicit matrix overrides switching for this interval. Supply start
+        in seconds for schedules and on_transition for a mass snapshot.
+        """
         mass = transition_mass(
-            np.array([m.probability for m in self.modes]), transition
+            self.modes,
+            transition,
+            self.switching,
+            dt=dt,
+            start=start,
+            on_transition=on_transition,
         )
         # Only export sources that actually switch. Each projection can be
         # expensive and is identical for all destinations in this interval.

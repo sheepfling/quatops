@@ -272,9 +272,10 @@ def _trial(
             if members and not total and epoch.phase == Phase.CHUTE:
                 raise ArithmeticError("no canopy probability for drag scoring")
             endpoints[epoch.phase] = Endpoint(
-                drag_coefficient=sum(
-                    (m.probability / total) * m.state.parameters["drag"]
-                    for m in members
+                drag_coefficient=(
+                    bank.parameter("drag", state_group=epoch.phase).mean
+                    if len(members) > 1
+                    else members[0].state.parameters["drag"]
                 )
                 if total
                 else None,

@@ -13,14 +13,15 @@ from quatops.python import hamilton
 
 from . import eskf, filtering
 from ._filter import components, covariance, vector
-from ._mixing import Weighted, mix, reweight, transition_mass, validate
+from ._mixing import mix, reweight, transition_mass, validate
 from ._sigma import root
 from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
 from .inference import Estimate, Rule, Update
 from .measurements import GpsPosition, MeasurementModel, StarTracker, WorldVelocity
 from .process_noise import ProcessNoise
+from .switching import ModeWeight, TransitionModel, TransitionReport
 
-__all__ = ["Bank", "Mode"]
+__all__ = ["Bank", "GyroControl", "Mode", "ParameterEstimate"]
 
 
 def _isotropic(std: float) -> np.ndarray:
@@ -29,8 +30,36 @@ def _isotropic(std: float) -> np.ndarray:
     return std**2 * np.eye(3)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GyroControl:
+    """Held body rate in rad/s, sample std and bias walk strengths for one prediction."""
+
+    gyro: hamilton.Vector
+    gyro_std: float
+    gyro_walk_std: float
+    accel_walk_std: float
+
+    def __post_init__(self) -> None:
+        """Snapshot the rate and require finite nonnegative noise strengths."""
+        object.__setattr__(self, "gyro", components(vector(self.gyro)))
+        if any(
+            not isfinite(v) or v < 0
+            for v in (self.gyro_std, self.gyro_walk_std, self.accel_walk_std)
+        ):
+            raise ValueError("expected finite nonnegative noise strengths")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ParameterEstimate:
+    """Scalar moments conditional on a shared state group and its probability."""
+
+    mean: float
+    variance: float
+    probability: float
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Mode(Weighted):
+class Mode(ModeWeight):
     """One hypothesis and its transition entry rule.
 
     On a switch, enter receives the incoming 15-state navigation marginal
@@ -51,7 +80,7 @@ class Mode(Weighted):
 
     def __post_init__(self) -> None:
         """Require an identified hypothesis with a valid probability."""
-        Weighted.__post_init__(self)
+        ModeWeight.__post_init__(self)
         if self.state_group is not None and not self.state_group.strip():
             raise ValueError("expected a nonempty state group")
         if self.algorithm == "hybrid":
@@ -104,6 +133,12 @@ class Bank:
     """Ordered IMM hypotheses. All operations return new snapshots."""
 
     modes: tuple[Mode, ...]
+    switching: TransitionModel[Mode] | None = None
+
+    @property
+    def dominant(self) -> Mode:
+        """Return the most probable mode, breaking ties in bank order."""
+        return max(self.modes, key=lambda mode: mode.probability)
 
     def __post_init__(self) -> None:
         """Require unique names and normalized probabilities."""
@@ -124,6 +159,32 @@ class Bank:
             [m.state.without_parameters(drop_acceleration=True) for m in active],
             np.array([m.probability for m in active]),
         )
+
+    def parameter(self, name: str, *, state_group: str) -> ParameterEstimate:
+        """Mix a named scalar within a group, including between-mode spread.
+
+        Raises:
+            ValueError: The group is inactive or has no such parameter.
+        """
+        active = [
+            m for m in self.modes if m.state_group == state_group and m.probability > 0
+        ]
+        if not active or name not in active[0].state.parameters:
+            raise ValueError("expected an active state group containing the parameter")
+        state = active[0].state
+        axis = (
+            state.dimension
+            - len(state.parameters)
+            + tuple(state.parameters).index(name)
+        )
+        total = sum(m.probability for m in active)
+        mean = sum((m.probability / total) * m.state.parameters[name] for m in active)
+        variance = sum(
+            (m.probability / total)
+            * (m.state.covariance[axis, axis] + (m.state.parameters[name] - mean) ** 2)
+            for m in active
+        )
+        return ParameterEstimate(mean=mean, variance=float(variance), probability=total)
 
     def project(self, *, frame: Frame) -> PVA:
         """Project each active model before combining PVA moments in common axes."""
@@ -160,10 +221,33 @@ class Bank:
             covariance=covariance(p, 9),
         )
 
+    def advance(
+        self,
+        control: GyroControl,
+        *,
+        dt: float,
+        start: float | None = None,
+        transition: ArrayLike | None = None,
+        on_transition: Callable[[TransitionReport], None] | None = None,
+    ) -> Self:
+        """Predict with a bundled gyro control and the configured switching law."""
+        return self.predict(
+            gyro=control.gyro,
+            gyro_std=control.gyro_std,
+            gyro_walk_std=control.gyro_walk_std,
+            accel_walk_std=control.accel_walk_std,
+            dt=dt,
+            start=start,
+            transition=transition,
+            on_transition=on_transition,
+        )
+
     def predict(
         self,
         *,
-        transition: ArrayLike,
+        transition: ArrayLike | None = None,
+        start: float | None = None,
+        on_transition: Callable[[TransitionReport], None] | None = None,
         gyro: ArrayLike,
         dt: float,
         gyro_std: float,
@@ -172,11 +256,17 @@ class Bank:
     ) -> Self:
         """Mix and predict once. Each transition row gives P(destination | source).
 
-        The matrix applies to this interval. Supply identity to propagate
+        An explicit matrix overrides switching for this interval. Supply start
+        in seconds for schedules and on_transition for a mass snapshot. Use identity
         without switching. Gyro and bias noise units follow eskf.predict_motion.
         """
         mass = transition_mass(
-            np.array([m.probability for m in self.modes]), transition
+            self.modes,
+            transition,
+            self.switching,
+            dt=dt,
+            start=start,
+            on_transition=on_transition,
         )
         modes: list[Mode] = []
         for destination, column in zip(self.modes, mass.T, strict=True):
