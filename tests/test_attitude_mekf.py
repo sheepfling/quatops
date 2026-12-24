@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -16,6 +18,13 @@ from experiments.attitude_mekf import (
     predict,
 )
 from quatops.python.hamilton import Quaternion
+
+_NUMBA = pytest.param(
+    "numba",
+    marks=pytest.mark.skipif(
+        find_spec("numba") is None, reason="optional compiled predictor"
+    ),
+)
 
 
 def _rotation(q: Quaternion) -> Rotation:
@@ -137,7 +146,7 @@ def test_reject_invalid_inputs() -> None:
         observe_attitude(_initial(), (1, 0, 0, 0), std=0)
 
 
-@pytest.mark.parametrize("method", ["van_loan", "closed_form"])
+@pytest.mark.parametrize("method", ["van_loan", "closed_form", _NUMBA])
 def test_zero_rate_integrates_bias_noise(method: Propagation) -> None:
     t = 0.7
     density = 0.003
@@ -157,7 +166,7 @@ def test_zero_rate_integrates_bias_noise(method: Propagation) -> None:
     assert_allclose(p, p.T, atol=1e-18)
 
 
-@pytest.mark.parametrize("method", ["van_loan", "closed_form"])
+@pytest.mark.parametrize("method", ["van_loan", "closed_form", _NUMBA])
 def test_exact_prediction_against_independent_covariance_ode(
     method: Propagation,
 ) -> None:
@@ -200,7 +209,10 @@ def test_exact_prediction_against_independent_covariance_ode(
     [0.0, 1e-12, 1e-6, 1e-4, 0.249999, 0.25, 0.250001, 1.8, np.pi, 2 * np.pi, 9.0],
 )
 @pytest.mark.parametrize("walk", [0.0, 0.2])
-def test_closed_form_matches_van_loan_over_turns(angle: float, walk: float) -> None:
+@pytest.mark.parametrize("method", ["closed_form", _NUMBA])
+def test_closed_form_matches_van_loan_over_turns(
+    angle: float, walk: float, method: Propagation
+) -> None:
     # Check a correlated prior and isolate process noise with a zero prior.
     a = np.random.default_rng(4).normal(size=(6, 6))
     dt = 0.375
@@ -211,7 +223,7 @@ def test_closed_form_matches_van_loan_over_turns(angle: float, walk: float) -> N
             state, gyro, dt=dt, gyro_std=0.0, bias_walk_std=walk, method="van_loan"
         )
         actual = predict(
-            state, gyro, dt=dt, gyro_std=0.0, bias_walk_std=walk, method="closed_form"
+            state, gyro, dt=dt, gyro_std=0.0, bias_walk_std=walk, method=method
         )
         assert actual.attitude == reference.attitude
         scale = np.linalg.norm(reference.covariance)

@@ -252,13 +252,21 @@ def compare_covariance(*, method: Propagation = "sola") -> list[CovarianceCompar
     return comparisons
 
 
-def _prediction_us(method: Propagation, dt: float) -> float:
-    """Median warm cost of a full prediction, excluding simulation and corrections."""
+@dataclass(frozen=True)
+class _Timing:
+    first_prediction_s: float
+    prediction_us: float
+
+
+def _prediction_timing(method: Propagation, dt: float) -> _Timing:
+    """Measure first and warmed predictions before simulation uses this method."""
     state = _initial((1, 0, 0, 0))
     timer = Timer(lambda: _fixed_step(state, dt, method))
+    first = timer.timeit(number=1)
     timer.timeit(number=10)
     count = 300
-    return median(timer.repeat(repeat=7, number=count)) * 1e6 / count
+    warm = median(timer.repeat(repeat=7, number=count)) * 1e6 / count
+    return _Timing(first_prediction_s=first, prediction_us=warm)
 
 
 def _main() -> None:
@@ -268,6 +276,11 @@ def _main() -> None:
     parser.add_argument("--seed", type=int, default=47)
     methods = get_args(Propagation)
     parser.add_argument("--method", choices=(*methods, "both", "all"), default="sola")
+    parser.add_argument(
+        "--include-numba",
+        action="store_true",
+        help="add the optional compiled closed form to --method all",
+    )
     parser.add_argument(
         "--dt", type=float, default=_DT, help="nominal interval in seconds"
     )
@@ -282,8 +295,11 @@ def _main() -> None:
         "--timing", action="store_true", help="include median warm prediction time"
     )
     args = parser.parse_args()
+    if args.include_numba and args.method != "all":
+        parser.error("--include-numba requires --method all")
+    selected: tuple[Propagation, ...]
     if args.method == "all":
-        selected = methods
+        selected = tuple(m for m in methods if m != "numba" or args.include_numba)
     elif args.method == "both":
         selected = ("sola", "van_loan")
     else:
@@ -291,6 +307,7 @@ def _main() -> None:
     reports = {}
     for method in selected:
         try:
+            timing = _prediction_timing(method, args.dt) if args.timing else None
             report = run(
                 seed=args.seed,
                 trials=args.trials,
@@ -300,11 +317,11 @@ def _main() -> None:
                 rate_scale=args.rate_scale,
                 jitter=args.jitter,
             )
-        except ValueError as exc:
+        except (ValueError, ModuleNotFoundError, RuntimeError) as exc:
             parser.error(str(exc))
         reports[method] = asdict(report)
-        if args.timing:
-            reports[method]["prediction_us"] = _prediction_us(method, args.dt)
+        if timing is not None:
+            reports[method].update(asdict(timing))
     print(
         dumps(
             reports if len(selected) > 1 else reports[args.method],

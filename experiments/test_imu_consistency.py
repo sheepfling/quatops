@@ -1,5 +1,11 @@
 """Opt-in integration and reference tests for the IMU consistency study."""
 
+import json
+import os
+import subprocess
+import sys
+from importlib.util import find_spec
+
 import numpy as np
 import pytest
 from imu_error_model import AxisConfig, ImuConfig, ImuModel
@@ -132,3 +138,69 @@ def test_invalid_sampling_scenarios() -> None:
         study.run(dt=0)
     with pytest.raises(ValueError, match="below pi"):
         study.run(dt=1, rate_scale=10)
+
+
+@pytest.mark.skipif(find_spec("numba") is None, reason="optional compiled predictor")
+def test_compiled_replay_matches_closed_form() -> None:
+    reference = study.run(
+        seed=19, trials=6, steps=15, jitter=0.3, rate_scale=10, method="closed_form"
+    )
+    compiled = study.run(
+        seed=19, trials=6, steps=15, jitter=0.3, rate_scale=10, method="numba"
+    )
+    assert_allclose(
+        [
+            compiled.nees.mean,
+            compiled.accel_nis.mean,
+            compiled.attitude_rmse_rad,
+            compiled.bias_rmse_rad_s,
+        ],
+        [
+            reference.nees.mean,
+            reference.accel_nis.mean,
+            reference.attitude_rmse_rad,
+            reference.bias_rmse_rad_s,
+        ],
+        rtol=1e-11,
+    )
+    assert max(c.relative_error for c in compiled.covariance_comparison) < 1e-12
+
+
+def test_default_comparison_keeps_numba_optional(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys, "argv", ["study", "--method", "all", "--trials", "1", "--steps", "1"]
+    )
+    monkeypatch.setitem(sys.modules, "numba", None)
+    study._main()
+    assert set(json.loads(capsys.readouterr().out)) == {
+        "sola",
+        "closed_form",
+        "van_loan",
+    }
+
+
+@pytest.mark.skipif(find_spec("numba") is None, reason="optional compiled predictor")
+def test_compiled_timing_requires_jit() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "experiments.imu_consistency",
+            "--method",
+            "numba",
+            "--timing",
+            "--trials",
+            "1",
+            "--steps",
+            "1",
+        ],
+        env={**os.environ, "NUMBA_DISABLE_JIT": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "requires JIT compilation" in result.stderr
+    assert not result.stdout

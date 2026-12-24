@@ -168,8 +168,9 @@ cannot establish consistency under motion or real sensor errors.
 | `sola` (default) | Short-step bias coupling and independent discrete noise | NumPy |
 | `closed_form` | Integrated transition and noise for the frozen six-state model | NumPy |
 | `van_loan` | Block exponential of the same frozen model | NumPy and SciPy |
+| `numba` | JIT-compiled closed-form covariance propagation | NumPy, SciPy and Numba |
 
-All three methods use the same
+All methods use the same
 bias-corrected gyro sample, quaternion increment, measurement updates and
 error reset. Only the predicted covariance differs.
 
@@ -236,7 +237,7 @@ nonzero even when the instrument is stationary.
 
 Use the optional environment above. Each invocation below replays the same
 initial conditions, IMU noise, auxiliary field noise and clock stream for
-all three methods. The JSON object has one entry per method. Use
+the three standard methods. The JSON object has one entry per method. Use
 `--method closed_form` for a single report. The original `--method both`
 continues to select Solà and Van Loan.
 
@@ -259,6 +260,10 @@ continues to select Solà and Van Loan.
 - `min_terminal_eigenvalue` is the smallest final covariance eigenvalue
   across trials. The state checks symmetry and positive semidefiniteness
   throughout prediction and correction.
+- With `--timing`, `first_prediction_s` measures one call before the selected
+  method's trials. For cold measurements run a single method in a fresh
+  interpreter. Other methods in the same process may already have loaded
+  shared dependencies. This excludes interpreter and study module startup.
 - `prediction_us` is the median of seven warmed batches of 300 single
   predictions at the nominal dt and the fixed reference rate. It includes
   state validation and excludes sensor generation, corrections and startup.
@@ -267,3 +272,42 @@ continues to select Solà and Van Loan.
   interval changes the result. The [independent tests](../tests/test_attitude_mekf.py)
   also integrate the covariance differential equation numerically at a
   nonzero rate and verify the analytic zero-rate bias-noise blocks.
+
+### Optional Numba closed form
+
+Use this mode to benchmark repeated predictions. The NumPy and compiled
+paths share one covariance function. QuatOps still supplies the rotation,
+right Jacobian and skew matrix. The compiled portion assembles the transition,
+propagates the covariance and adds the integrated noise. State validation
+and quaternion updates run on every call. SciPy supplies the linear algebra
+support for Numba's matrix products.
+
+Install the existing performance extra in the study environment. The
+default demo and `--method all` continue to work without Numba.
+
+```sh
+.venv-imu/bin/python -m pip install -e '.[performance]'
+.venv-imu/bin/python -m experiments.imu_consistency --method all --include-numba --timing
+.venv-imu/bin/python -m experiments.imu_consistency --method numba --timing
+```
+
+The first explicit `predict(..., method="numba")` loads the compiler and
+compiles or loads a disk-cached native specialization. A zero bias walk
+skips the noise integral and can require a separate specialization. Warm
+the actual signatures before a latency-sensitive loop. A disabled JIT is
+an error for this mode. No automatic fallback changes the timed method.
+
+To separate compilation from cache loading, run the same command twice
+with a new cache directory. The first run populates it. Compare
+`first_prediction_s` across processes and `prediction_us` within each.
+
+```sh
+cache_dir=$(mktemp -d)
+for pass in 1 2; do
+    NUMBA_CACHE_DIR="$cache_dir" .venv-imu/bin/python -m experiments.imu_consistency \
+        --method numba --timing --trials 1 --steps 1
+done
+```
+
+Use the one-step runs for timing only. Use the larger paired scenarios
+above with `--include-numba` to assess estimator accuracy.

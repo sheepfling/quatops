@@ -6,9 +6,11 @@ Covariance coordinates are [δθ_body (rad), δb_gyro (rad/s)].
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from math import degrees, hypot, isfinite, sin
-from typing import Literal
+from typing import Literal, Optional
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -18,7 +20,7 @@ from quatops.python import hamilton
 __all__ = ["Propagation", "State", "observe_attitude", "observe_vector", "predict"]
 
 
-Propagation = Literal["sola", "van_loan", "closed_form"]
+Propagation = Literal["sola", "van_loan", "closed_form", "numba"]
 
 _I3 = np.eye(3)
 _I3.flags.writeable = False
@@ -81,7 +83,8 @@ def predict(
     ((rad/s)/sqrt(s)). Both are isotropic and independent.
     Only covariance propagation changes with method. The default uses Solà's
     short-step model. For the frozen linearized model, use closed_form with
-    NumPy or van_loan with SciPy.
+    NumPy or van_loan with SciPy. The numba option compiles the closed-form
+    covariance calculation on first use. It requires Numba and SciPy.
     """
     if not isfinite(dt) or dt <= 0:
         raise ValueError("dt must be finite and positive")
@@ -90,22 +93,36 @@ def predict(
     rate = _vector(gyro) - state.bias
     rotation = rate * dt
     step = hamilton.from_rotvec(rotation)
-    if method in ("sola", "closed_form"):
+    if method in ("sola", "closed_form", "numba"):
         # Solà (260c,e), (261c,e), (263), (265), (269). The closed form
         # replaces the short-step bias coupling with its exact integral.
-        f = np.eye(6)
-        f[:3, :3] = np.asarray(hamilton.to_rotation_matrix(step)).T
-        f[:3, 3:] = -dt * (
+        transition = np.asarray(hamilton.to_rotation_matrix(step)).T
+        coupling = (
             _I3
             if method == "sola"
             else np.asarray(hamilton.so3_right_jacobian(rotation))
         )
-        p = f @ state.covariance @ f.T
-        p[:3, :3] += (gyro_std * dt) ** 2 * _I3
         bias_variance = bias_walk_std**2 * dt
-        p[3:, 3:] += bias_variance * _I3
-        if method == "closed_form" and bias_variance:
-            _add_integrated_bias_noise(p, rotation, dt=dt, bias_variance=bias_variance)
+        theta = 0.0
+        axis_skew = None
+        if method != "sola" and bias_variance:
+            theta = hypot(*rotation)
+            axis_skew = np.asarray(
+                hamilton.skew_matrix(rotation / theta if theta else rotation)
+            )
+        propagate = (
+            _compiled_covariance() if method == "numba" else _propagate_covariance
+        )
+        p = propagate(
+            state.covariance,
+            transition,
+            coupling,
+            float(dt),
+            float((gyro_std * dt) ** 2),
+            float(bias_variance),
+            theta,
+            axis_skew,
+        )
     elif method == "van_loan":
         p = _van_loan(
             state.covariance,
@@ -121,12 +138,48 @@ def predict(
     )
 
 
-def _add_integrated_bias_noise(
-    p: np.ndarray, rotation: np.ndarray, *, dt: float, bias_variance: float
-) -> None:
-    """Add the angle and cross blocks induced by isotropic gyro bias walk."""
-    theta = hypot(*rotation)
-    k = np.asarray(hamilton.skew_matrix(rotation / theta if theta else rotation))
+@cache
+def _compiled_covariance() -> Callable[
+    [
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        float,
+        float,
+        float,
+        float,
+        Optional[np.ndarray],
+    ],
+    np.ndarray,
+]:
+    """Load optional JIT dependencies only on an explicit numba prediction."""
+    from numba import njit  # noqa: PLC0415 - optional experiment backend
+
+    compiled = njit(cache=True)(_propagate_covariance)
+    if compiled is _propagate_covariance:
+        raise RuntimeError("Numba prediction requires JIT compilation")
+    return compiled
+
+
+def _propagate_covariance(
+    prior: np.ndarray,
+    transition: np.ndarray,
+    coupling: np.ndarray,
+    dt: float,
+    angle_variance: float,
+    bias_variance: float,
+    theta: float,
+    k: Optional[np.ndarray],
+) -> np.ndarray:
+    """Apply the transition and noise, integrating bias walk when K is supplied."""
+    f = np.eye(6)
+    f[:3, :3] = transition
+    f[:3, 3:] = -dt * coupling
+    p = f @ prior @ f.T
+    p[:3, :3] += angle_variance * _I3
+    p[3:, 3:] += bias_variance * _I3
+    if k is None:
+        return p
     k2 = k @ k
     # u = (1 - sinc(theta)) / theta². Division amplifies cancellation near
     # zero. The first omitted series term is theta^12 / 15! below 0.25 rad.
@@ -149,6 +202,7 @@ def _add_integrated_bias_noise(
     p[:3, 3:] += cross
     p[3:, :3] += cross.T
     p[:3, :3] += bias_variance * dt**2 * (_I3 / 3 + (1 / 3 - 2 * u) * k2)
+    return p
 
 
 def _van_loan(
