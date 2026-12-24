@@ -17,6 +17,7 @@ python -m pip install ./packages/quatops ./packages/quatops-estimation
 | Integrate an accelerometer and gyro with known gravity | [`eskf`](#inertial-navigation) |
 | Fuse GPS or an independent attitude fix | [`filtering.update`](#gps-and-star-tracker-updates) |
 | Supply my own state, dynamics, noise or sensor | [`inference`](#custom-state-spaces-and-davis-partitions) |
+| Combine gravity, thrust and air loads | [Force composition](#compose-forces) |
 | Compare filter accuracy and cost | [Paired Monte Carlo trials](#compare-filter-rules) |
 | Switch between models | [Generic IMM](#mix-models-in-a-common-space) or [navigation IMM](#switch-between-csac-and-cvac-with-an-imm) |
 | Select EKF, CKF, UKF or square-root storage | [Filter selection](#choose-the-filter-and-covariance-form) |
@@ -385,6 +386,89 @@ original bank is returned. A later transition can revive inactive modes.
 See the [scalar heading and quaternion switch](tests/test_mixture.py)
 for a local heading chart and the [navigation IMM](#switch-between-csac-and-cvac-with-an-imm)
 for the specialized 15-coordinate `imm.Bank` convenience API.
+
+## Compose forces
+
+Choose the motion law for the mean first. In a planet-centered inertial
+frame use central gravity for two-body coast. Add J₂ for an axisymmetric
+perturbation about z. For measured IMU specific force in a local constant
+gravity frame, use [inertial navigation](#inertial-navigation) below.
+
+```python
+from math import sqrt
+
+import numpy as np
+from quatops_estimation import eskf, filtering
+from quatops_estimation.forces import CentralGravity, TranslationalDynamics
+
+mu = 3.986004418e14  # m³/s²
+radius = 6_378_137.0  # m
+r = 7_000_000.0
+satellite = eskf.State(
+    position=(r, 0.0, 0.0), velocity=(0.0, sqrt(mu / r), 0.0),
+    attitude=(1.0, 0.0, 0.0, 0.0),
+    accel_bias=(0.0, 0.0, 0.0), gyro_bias=(0.0, 0.0, 0.0),
+    covariance=np.diag([100.0] * 3 + [0.01] * 3 + [1e-8] * 9),
+)
+gravity = CentralGravity(mu=mu, radius=radius)
+orbit = TranslationalDynamics(forces=[gravity], substeps=4)
+coasted = filtering.predict(
+    satellite, model=orbit, dt=60.0, gyro=(0, 0, 0),
+    gyro_std=0.0, gyro_walk_std=0.0, accel_walk_std=0.0,
+)
+```
+
+The default `j2=0` gives the central field. A supplied radius guards against
+interior evaluations, including intermediate stages and sigma points.
+For powered flight the following example adds a short body-axis burn and
+a single exponential atmosphere to a near-surface state. Use consistent
+SI units throughout. These inputs are illustrative.
+
+```python
+from dataclasses import replace
+from quatops_estimation.aerodynamics import Aerodynamics, ExponentialAtmosphere
+from quatops_estimation.forces import BodyThrust
+
+vehicle = replace(satellite, position=(radius + 8000., 0., 0.), velocity=(40., 500., 0.))
+air = Aerodynamics.csac(coefficient=0.002, density=1.2)
+atmosphere = ExponentialAtmosphere(
+    air=air, radius=radius, scale_height=8000., angular_velocity=(0., 0., 7.292115e-5),
+)
+burn = BodyThrust(thrust=(1500., 0., 0.), mass=100., mass_flow=0.3)
+powered = TranslationalDynamics(
+    forces=[replace(gravity, j2=1.082629821313e-3), atmosphere, burn],
+)
+advanced = filtering.predict(
+    vehicle, model=powered, dt=0.1, gyro=(0, 0, 0), algorithm="hybrid",
+    gyro_std=0.0, gyro_walk_std=0.0, accel_walk_std=0.0,
+)
+```
+
+- `BodyThrust` uses body newtons, interval-start kg and kg/s consumed.
+  Update the prescribed mass before each subsequent interval and before
+  projecting endpoint acceleration. Thrust uses the starting Hamilton
+  body-to-world attitude. Split at cutoff and shorten intervals for changing
+  orientation. RK4 substeps resolve forces and mass within an interval.
+  Gyro integration and additive process noise run once per prediction.
+- Supply an existing `Aerodynamics` directly for prescribed density and
+  wind. Its configured external acceleration remains active. Avoid counting
+  gravity twice. For local flat-world experiments use `UniformGravity`.
+  The exponential model uses the air density at its reference sphere,
+  adds atmospheric rotation to wind and propagates both position gradients.
+  The prescribed aero coefficients include inverse mass. Update them separately
+  if they vary. Named coefficients remain constant through a prediction.
+- Choose [process noise](#choose-a-translation-process-noise-model) separately.
+  A residual acceleration state adds to the force sum once. Existing
+  free-chain noise is an additive discrete approximation under nonlinear
+  forces. The RK4 state transition propagates prior covariance through the
+  coupled dynamics. Uncertainty in prescribed inputs is excluded.
+- For a custom term implement `forces.Force.evaluate(state, elapsed)`.
+  Return `ForceEvaluation` with world acceleration and its 3 × state.dimension
+  Jacobian in [local error order](#inertial-navigation). Exclude the shared
+  residual. Override `dependencies` only when you can bound every state axis
+  that can influence the term throughout a step. Hybrid samples all axes by
+  default. See the [spring example and derivative checks](tests/test_forces.py)
+  and [three-orbit outage study](../../qualification/README.md#orbital-coast).
 
 ## Inertial navigation
 

@@ -5,6 +5,9 @@
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.
 
+- Added composable forces, including central gravity, optional J₂, uniform
+  gravity, prescribed body thrust and CSAC/CVAC in a rotating exponential
+  atmosphere. RK4 propagates the joint position and velocity derivatives.
 - Added the optional `ensemble` extra for paired Monte Carlo comparisons,
   terminal consistency statistics, divergence intervals and filter timings.
 - Added custom history replay with posterior NEES, pre-gate NIS, settling time,

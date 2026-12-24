@@ -1,8 +1,8 @@
 """World-frame aerodynamic translation under interval-held conditions."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from math import hypot, isfinite
+from math import exp, hypot, isfinite
 from typing import Literal, Self, get_args
 
 import numpy as np
@@ -12,23 +12,15 @@ from quatops.python import hamilton
 
 from ._chain import free_flow
 from ._filter import components, covariance, vector
+from ._integration import rk4
 from .chains import Transition
 from .eskf import MotionModel, Nominal, State, Translation, TranslationStep
+from .forces import Force, ForceEvaluation
 from .inference import Partition
 
-__all__ = ["Aerodynamics", "Load", "Representation"]
+__all__ = ["Aerodynamics", "ExponentialAtmosphere", "Load", "Representation"]
 
 type Representation = Literal["scalar", "cartesian", "vtc"]
-
-
-def _rk4(
-    y: np.ndarray, dt: float, rhs: Callable[[np.ndarray], np.ndarray]
-) -> np.ndarray:
-    k1 = rhs(y)
-    k2 = rhs(y + 0.5 * dt * k1)
-    k3 = rhs(y + 0.5 * dt * k2)
-    k4 = rhs(y + dt * k3)
-    return y + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -47,7 +39,7 @@ class Load:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Aerodynamics(MotionModel):
+class Aerodynamics(MotionModel, Force):
     """Prescribed air density (kg/m³), world wind (m/s) and coefficients (m²/kg).
 
     Include the area, inverse mass and dynamic pressure factor 1/2 in
@@ -218,7 +210,7 @@ class Aerodynamics(MotionModel):
         )
         initial = np.array([[s.position, s.velocity] for s in states])
 
-        def rhs(y: np.ndarray) -> np.ndarray:
+        def rhs(elapsed: float, y: np.ndarray) -> np.ndarray:
             velocity = y[:, 1]
             u = velocity - self.wind
             speed = np.linalg.norm(u, axis=1, keepdims=True)
@@ -229,7 +221,7 @@ class Aerodynamics(MotionModel):
                 [velocity, forcing + self.density * speed**2 * load], axis=1
             )
 
-        end = _rk4(initial, dt, rhs)
+        end = rk4(initial, dt, rhs)
         return [
             Translation(
                 position=components(out[0]),
@@ -290,6 +282,25 @@ class Aerodynamics(MotionModel):
             np.array(list(state.parameters.values()))
             if state.parameters
             else np.atleast_1d(self.coefficient)
+        )
+
+    def dependencies(self, state: Nominal) -> tuple[int, ...]:
+        """Air loads depend on velocity and estimated coefficients."""
+        return (
+            *range(3, 6),
+            *range(state.dimension - len(state.parameters), state.dimension),
+        )
+
+    def evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
+        """Supply air load and configured external acceleration for composition."""
+        load = self._load(np.asarray(state.velocity), self._coefficients(state))
+        jacobian = np.zeros((3, state.dimension))
+        jacobian[:, 3:6] = load.velocity_jacobian
+        if state.parameters:
+            jacobian[:, -len(state.parameters) :] = load.coefficient_jacobian
+        return ForceEvaluation(
+            acceleration=load.acceleration + self.external_acceleration,
+            jacobian=jacobian,
         )
 
     def prediction_partition(self, state: Nominal) -> Partition:
@@ -355,7 +366,7 @@ class Aerodynamics(MotionModel):
             forcing[:, 0] += state.residual_acceleration
             forcing[:, 4:7] = np.eye(3)
 
-        def rhs(stage: np.ndarray) -> np.ndarray:
+        def rhs(elapsed: float, stage: np.ndarray) -> np.ndarray:
             load = self._load(stage[3:, 0], alpha)
             rates = np.empty_like(stage)
             rates[:3] = stage[3:]
@@ -366,7 +377,7 @@ class Aerodynamics(MotionModel):
             rates[3:] += forcing
             return rates
 
-        y = _rk4(y, dt, rhs)
+        y = rk4(y, dt, rhs)
         jacobian = np.eye(6 + count, state.dimension)
         jacobian[:6, 3:6] = y[:, 1:4]
         if augmented:
@@ -380,4 +391,58 @@ class Aerodynamics(MotionModel):
             velocity=components(y[3:, 0]),
             jacobian=jacobian,
             parameters=state.parameters,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExponentialAtmosphere(Force):
+    """Single-scale-height air load in planet-centered inertial coordinates.
+
+    The supplied Aerodynamics density is the density at radius (m). Above
+    that sphere density decays by a factor of e per scale_height (m).
+    Air velocity is angular_velocity (inertial rad/s) crossed with position,
+    plus the supplied wind. External acceleration remains independent of air.
+    """
+
+    air: Aerodynamics
+    radius: float
+    scale_height: float
+    angular_velocity: hamilton.Vector = (0.0, 0.0, 0.0)
+
+    def __post_init__(self) -> None:
+        """Validate the atmospheric length scales and rotation rate."""
+        if not all(isfinite(s) and s > 0 for s in (self.radius, self.scale_height)):
+            raise ValueError("radius and scale height must be positive and finite")
+        object.__setattr__(
+            self, "angular_velocity", components(vector(self.angular_velocity))
+        )
+
+    def dependencies(self, state: Nominal) -> tuple[int, ...]:
+        """Add position dependence through density and air velocity."""
+        return (0, 1, 2, *self.air.dependencies(state))
+
+    def evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
+        """Include density and air-rotation gradients in the acceleration derivative."""
+        r = hypot(*state.position)
+        if not isfinite(r) or r < self.radius:
+            raise ValueError("atmosphere requires an exterior position")
+        position = np.asarray(state.position)
+        density = self.air.density * exp(-(r - self.radius) / self.scale_height)
+        spin = np.asarray(hamilton.skew_matrix(self.angular_velocity))
+        local = replace(
+            self.air,
+            density=density,
+            wind=components(self.air.wind + spin @ position),
+            external_acceleration=(0.0, 0.0, 0.0),
+        )
+        term = local.evaluate(state, elapsed)
+        # Only air acceleration scales with density. The gradient of log
+        # density stays finite even when the exponential underflows to zero.
+        gradient = -(position / r) / self.scale_height
+        term.jacobian[:, :3] = (
+            np.outer(term.acceleration, gradient) - term.jacobian[:, 3:6] @ spin
+        )
+        return ForceEvaluation(
+            acceleration=term.acceleration + self.air.external_acceleration,
+            jacobian=term.jacobian,
         )

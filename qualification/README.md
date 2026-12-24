@@ -721,6 +721,43 @@ observed error. A model can fit the aided segment and extrapolate poorly.
 These synthetic cases exercise fixed assumptions during each trial. They
 do not qualify automatic model switching or establish field performance.
 
+## Orbital coast
+
+After [quick setup](#everyday-development), replay three synthetic laps.
+
+```sh
+.venv-qualification/bin/python -m qualification.orbital_coast --seed 41 --trials 64
+```
+
+The [study](orbital_coast.py) adapts the 7,000 km semimajor axis,
+eccentricity 0.04, 90 samples per period and missing sample indices
+80–99 and 175–187 from the [Notes coast example](https://github.com/sheepfling/Notes/blob/f8a00ddf9645a16b984b7f6b51c12429803a3671/examples/state-estimation/orbital_coast.py).
+It uses SI units, a period derived from μ, an independent Gaussian PV
+prior (1 km and 10 m/s per axis) and 1 km per-axis position readouts.
+Each trial shares its prior and fixes across all three lanes. The
+[force equations](../packages/quatops-estimation/src/quatops_estimation/forces.py)
+follow the inertial sign and unnormalized J₂ conventions of
+[Filter-Hub gravity fields](https://github.com/sheepfling/Filter-Hub/blob/ed80c8ba33ceca5d279b57993047d1503109b9b9/src/gaussian_filter_study/gravity_fields.py).
+The [independent tests](../packages/quatops-estimation/tests/test_forces.py)
+check potential gradients, energy, angular momentum and eccentric-orbit
+covariance against a separate numerical integration.
+
+The coast reference solves Kepler's equation at each sample. Gravity uses
+four RK4 substeps per fix interval without J₂ or process noise. The two
+kinematic controls use `FreeChain`. In QuatOps the **driver** names
+are CWCA for persistent velocity and CWCJ for persistent acceleration.
+Given orbital acceleration scale a = μ/r² at the semimajor axis and mean
+motion n, the respective spectral densities are a²Δt and (an)²Δt.
+The acceleration state starts at zero with per-axis standard deviation a.
+These are heuristic scales, independent of the held-out measurements.
+
+With 64 trials and seed 41, gap-only prior 3D position RMSE was 2,856 km
+for persistent velocity, 1,427 km for persistent acceleration and 478 m
+for central gravity. The aided column includes the first prediction after
+each outage, before correcting it. This is a matched two-body experiment
+with simulated fixes. It cannot qualify an ephemeris or establish performance
+on historical flight data.
+
 ## Aerospace prediction benchmark
 
 After the [quick setup](#everyday-development), compare four prediction rules
