@@ -229,14 +229,26 @@ def _van_loan(
 
 
 def _correct(
-    state: State, residual: np.ndarray, jacobian: np.ndarray, std: float
+    state: State,
+    residual: np.ndarray,
+    jacobian: np.ndarray,
+    std: float,
+    max_nis: float | None,
 ) -> State:
     if not isfinite(std) or std <= 0:
         raise ValueError("observation standard deviation must be finite and positive")
     p = state.covariance
     noise = std**2 * np.eye(3)
     cross = p @ jacobian.T
-    gain = np.linalg.solve(jacobian @ cross + noise, cross.T).T
+    innovation = jacobian @ cross + noise
+    if max_nis is not None:
+        if not isfinite(max_nis) or max_nis < 0:
+            raise ValueError("max_nis must be finite and nonnegative")
+        whitened = np.linalg.solve(np.linalg.cholesky(innovation), residual)
+        nis = float(whitened @ whitened)
+        if not isfinite(nis) or nis > max_nis:
+            return state
+    gain = np.linalg.solve(innovation, cross.T).T
     delta = gain @ residual
     # Joseph form (Solà §6.1), then transport all blocks to the new tangent.
     a = np.eye(6) - gain @ jacobian
@@ -252,13 +264,22 @@ def _correct(
 
 
 def observe_vector(
-    state: State, *, world: ArrayLike, body: ArrayLike, std: float
+    state: State,
+    *,
+    world: ArrayLike,
+    body: ArrayLike,
+    std: float,
+    max_nis: float | None = None,
 ) -> State:
     """Fuse a body measurement of a known nonzero world vector.
 
     Use the same physical units for both vectors and the per-axis measurement
     standard deviation. Magnitudes are retained. One direction leaves rotation
     about that direction unobservable.
+
+    Set max_nis to a finite nonnegative threshold on the three-component
+    normalized innovation squared. Above it, return the original state
+    unchanged. Equality is accepted. The default disables rejection.
     """
     reference = _vector(world)
     if not reference.any():
@@ -267,12 +288,21 @@ def observe_vector(
     # Exp(-δθ) v ≈ v + [v]× δθ for a body-frame observation.
     h = np.zeros((3, 6))
     h[:, :3] = hamilton.skew_matrix(expected)
-    return _correct(state, _vector(body) - expected, h, std)
+    return _correct(state, _vector(body) - expected, h, std, max_nis)
 
 
 def observe_attitude(
-    state: State, measured: hamilton.Quaternion, *, std: float
+    state: State,
+    measured: hamilton.Quaternion,
+    *,
+    std: float,
+    max_nis: float | None = None,
 ) -> State:
-    """Fuse an independent body-to-world attitude with local per-axis std in radians."""
+    """Fuse an independent body-to-world attitude with local per-axis std in radians.
+
+    Set max_nis to a finite nonnegative threshold on the local rotation
+    residual's normalized innovation squared. Return the original state
+    above the threshold. The default disables rejection.
+    """
     residual = hamilton.boxminus(measured, state.attitude, frame="body")
-    return _correct(state, np.asarray(residual), np.eye(3, 6), std)
+    return _correct(state, np.asarray(residual), np.eye(3, 6), std, max_nis)

@@ -35,3 +35,28 @@ unobserved. Use a second nonparallel vector or `observe_attitude` for heading.
 
 For the equations, simulation setup and consistency checks see
 `qualification/README.md` in the checkout. The simulator is a test dependency.
+
+## Reject a suspect measurement
+
+Both observation functions accept an optional `max_nis`. Compare the returned
+state by identity to tell whether the filter rejected the sample.
+
+```python
+updated = mekf.observe_vector(
+    state, world=(1, 0, 0), body=(0, 1, 0), std=0.01, max_nis=12.0
+)
+if updated is state:
+    print("Field measurement rejected")
+state = updated
+```
+
+The filter compares the pre-fit normalized innovation squared (NIS) with the
+threshold before applying any correction. A rejected measurement leaves the
+attitude, bias and covariance untouched. Equality passes. Omit the threshold
+to accept every valid observation and skip the score calculation.
+
+The example threshold is illustrative. Choose it for the sensor model and
+false rejection rate. With independent Gaussian component noise and an
+accurate local linearization, the nominal reference is chi-square with three
+degrees of freedom. Vector observations retain magnitude, so a radial error
+also contributes. Unit-normalized sensor data may need a different noise model.

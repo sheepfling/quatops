@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from argparse import ArgumentParser
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from json import dumps
 from math import radians, sqrt
@@ -13,20 +14,30 @@ import numpy as np
 from imu_error_model import AxisConfig, ImuConfig, ImuModel
 from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
+from scipy.stats import chi2
 
 from qualification import _imu_study as study
 from qualification._imu_study import Consistency
 from quatops.python import hamilton
 from quatops_estimation.mekf import Propagation, State, observe_vector, predict
 
-__all__ = ["Motion", "Qualification", "Scenario", "VerticalUncertainty", "qualify"]
+__all__ = [
+    "ConsistencyCheck",
+    "Metric",
+    "Motion",
+    "Qualification",
+    "Scenario",
+    "VerticalUncertainty",
+    "assess",
+    "qualify",
+]
 
 type Motion = Literal["stationary", "constant", "tumbling", "aggressive"]
 
 
 @dataclass(frozen=True)
 class Scenario:
-    """Regular clocks in Hz and duration in seconds. Optional middle-third field gap."""
+    """Regular clocks in Hz and duration in seconds. Optional middle-third aiding gaps."""
 
     seconds: int = 6
     gyro_hz: int = 50
@@ -35,6 +46,7 @@ class Scenario:
     motion: Motion = "constant"
     noise_scale: float = 1.0
     field_gap: bool = False
+    accel_gap: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -100,7 +112,7 @@ class Qualification:
     nees: Consistency
     accel_nis: Consistency
     field_nis: Consistency
-    accel_lag_one: float
+    accel_lag_one: float | None
     field_lag_one: float | None
     attitude_rmse_rad: float
     bias_rmse_rad_s: float
@@ -109,6 +121,54 @@ class Qualification:
     first_third: VerticalUncertainty
     second_third: VerticalUncertainty
     end: VerticalUncertainty
+
+
+type Metric = Literal["nees", "accel_nis", "field_nis"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConsistencyCheck:
+    """Two-sided chi-square test across independent terminal samples."""
+
+    case: str
+    metric: Metric
+    p_value: float
+    threshold: float
+
+    @property
+    def passed(self) -> bool:
+        """Whether the mean is inside the simultaneous acceptance bounds."""
+        return self.p_value >= self.threshold
+
+
+def assess(reports: Mapping[str, Qualification]) -> list[ConsistencyCheck]:
+    """Test mean NEES and both mean NIS values with 5% family-wise error.
+
+    Use one terminal score per independent trial. Bonferroni correction
+    allows the cases to use paired random streams.
+    """
+    if not reports:
+        raise ValueError("expected at least one qualification report")
+    checks = []
+    for name, report in reports.items():
+        metrics: dict[Metric, Consistency] = {
+            "nees": report.nees,
+            "accel_nis": report.accel_nis,
+            "field_nis": report.field_nis,
+        }
+        for metric, score in metrics.items():
+            total = report.trials * score.mean
+            df = report.trials * score.expected
+            p_value = 2 * min(chi2.cdf(total, df), chi2.sf(total, df))
+            checks.append(
+                ConsistencyCheck(
+                    case=name,
+                    metric=metric,
+                    p_value=float(p_value),
+                    threshold=0.05 / (len(reports) * len(metrics)),
+                )
+            )
+    return checks
 
 
 class _Innovations:
@@ -200,19 +260,24 @@ def _trial(case: Scenario, seed: SeedSequence, method: Propagation) -> _Sample:
     checkpoints: dict[int, VerticalUncertainty] = {}
     third = steps // 3
     for i in range(steps):
+        in_gap = third <= i < 2 * third
         if i % accel_stride == 0:
             # The IMU model labels each increment in the interval's start axes.
             stop = (i + accel_stride) / case.gyro_hz
             a = accel.measure(stop, study.UP * stop, case.orientation(stop).as_matrix())
-            state = acc.update(
-                state, study.UP, a.acceleration, accel_density / sqrt(a.dt)
-            )
+            # Advance the simulator even when the observation is withheld.
+            if case.accel_gap and in_gap:
+                acc.previous = None
+            else:
+                state = acc.update(
+                    state, study.UP, a.acceleration, accel_density / sqrt(a.dt)
+                )
         if i % field_stride == 0:
             # Draw even during a gap to keep the recovery stream paired.
             reading = truth.inv().apply(study.FIELD) + field_rng.normal(
                 0, study.FIELD_STD, 3
             )
-            if case.field_gap and steps <= 3 * i < 2 * steps:
+            if case.field_gap and in_gap:
                 field.previous = None
             else:
                 state = field.update(state, study.FIELD, reading, study.FIELD_STD)
@@ -261,6 +326,7 @@ def qualify(
     results = [
         _trial(case, child, method) for child in SeedSequence(seed).spawn(trials)
     ]
+    accel_lags = [r.accel_lag for r in results if r.accel_lag is not None]
     field_lags = [r.field_lag for r in results if r.field_lag is not None]
     times = [r.convergence_s for r in results if r.convergence_s is not None]
     return Qualification(
@@ -273,9 +339,7 @@ def qualify(
         nees=study.summary([r.terminal.nees for r in results], 6),
         accel_nis=study.summary([r.terminal.accel_nis for r in results], 3),
         field_nis=study.summary([r.field_nis for r in results], 3),
-        accel_lag_one=float(
-            np.mean([r.accel_lag for r in results if r.accel_lag is not None])
-        ),
+        accel_lag_one=float(np.mean(accel_lags)) if accel_lags else None,
         field_lag_one=float(np.mean(field_lags)) if field_lags else None,
         attitude_rmse_rad=sqrt(np.mean([r.terminal.angle_squared for r in results])),
         bias_rmse_rad_s=sqrt(np.mean([r.terminal.bias_squared for r in results])),
@@ -298,6 +362,8 @@ def _suite(base: Scenario) -> dict[str, Scenario]:
         "low_rate": replace(base, gyro_hz=10),
         "high_rate": replace(base, gyro_hz=100),
         "field_gap": replace(base, field_gap=True),
+        "accel_gap": replace(base, accel_gap=True),
+        "aiding_gap": replace(base, accel_gap=True, field_gap=True),
         "stationary_gap": replace(base, motion="stationary", field_gap=True),
     }
 
@@ -307,21 +373,46 @@ def _main() -> None:
     parser.add_argument("--seconds", type=int, default=6)
     parser.add_argument("--seed", type=int, default=47)
     parser.add_argument("--trials", type=int, default=10)
-    parser.add_argument("--method", choices=get_args(Propagation.__value__), default="sola")
+    parser.add_argument(
+        "--method", choices=get_args(Propagation.__value__), default="sola"
+    )
     parser.add_argument("--case", choices=[*_suite(Scenario()), "all"], default="all")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Include simultaneous consistency tests and exit 1 on rejection.",
+    )
     args = parser.parse_args()
     try:
         cases = _suite(Scenario(seconds=args.seconds))
         reports = {
-            name: asdict(
-                qualify(case, method=args.method, trials=args.trials, seed=args.seed)
-            )
+            name: qualify(case, method=args.method, trials=args.trials, seed=args.seed)
             for name, case in cases.items()
             if args.case in (name, "all")
         }
     except ValueError as exc:
         parser.error(str(exc))
-    print(dumps(reports, allow_nan=False, indent=2))
+    data = {name: asdict(report) for name, report in reports.items()}
+    if not args.check:
+        print(dumps(data, allow_nan=False, indent=2))
+        return
+    checks = assess(reports)
+    passed = all(check.passed for check in checks)
+    print(
+        dumps(
+            {
+                "passed": passed,
+                "checks": [
+                    asdict(check) | {"passed": check.passed} for check in checks
+                ],
+                "reports": data,
+            },
+            allow_nan=False,
+            indent=2,
+        )
+    )
+    if not passed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -229,3 +229,94 @@ def test_closed_form_matches_van_loan_over_turns(
         scale = np.linalg.norm(reference.covariance)
         assert np.linalg.norm(actual.covariance - reference.covariance) <= 1e-12 * scale
         assert np.linalg.eigvalsh(actual.covariance)[0] >= -1e-14 * scale
+
+
+def test_vector_gate_includes_radial_noise_and_accepts_boundary() -> None:
+    state = _initial()
+    axis = (0, 0, 1)
+    # A radial error has no attitude sensitivity. Its variance is R alone.
+    body = (0, 0, 3)
+    assert observe_vector(state, world=axis, body=body, std=1, max_nis=3.99) is state
+    accepted = observe_vector(state, world=axis, body=body, std=1, max_nis=4)
+    ungated = observe_vector(state, world=axis, body=body, std=1)
+    assert accepted is not state
+    assert_allclose(accepted.covariance, ungated.covariance)
+    assert observe_vector(state, world=axis, body=axis, std=1, max_nis=0) is not state
+
+
+def test_vector_gate_respects_correlated_prior_and_recovers() -> None:
+    p = np.eye(6)
+    p[0, 1] = p[1, 0] = 0.75
+    state = State((1, 0, 0, 0), (0, 0, 0), p)
+    axis = (0, 0, 1)
+    # In the xy plane S has diagonal 2 and off-diagonal -0.75.
+    # Parallel and antiparallel residual components give NIS 1.6 and 8/11.
+    bad = observe_vector(state, world=axis, body=(1, 1, 1), std=1, max_nis=1)
+    assert bad is state
+    good = observe_vector(bad, world=axis, body=(1, -1, 1), std=1, max_nis=1)
+    expected = observe_vector(state, world=axis, body=(1, -1, 1), std=1)
+    assert_allclose(good.attitude, expected.attitude)
+    assert_allclose(good.covariance, expected.covariance)
+
+
+def test_attitude_gate_uses_local_axes_and_quaternion_sign_equivalence() -> None:
+    state = State((1, 1, 0, 0), (0, 0, 0), np.diag([1.0, 4.0, 0.1, 1.0, 1.0, 1.0]))
+    # Body y rotates onto world z. A one-radian local y error has NIS 1/5.
+    measured = _rotation(state.attitude) * Rotation.from_rotvec([0.0, 1.0, 0.0])
+    x, y, z, w = measured.as_quat()
+    for q in ((w, x, y, z), (-w, -x, -y, -z)):
+        assert observe_attitude(state, q, std=1, max_nis=0.19) is state
+        accepted = observe_attitude(state, q, std=1, max_nis=0.21)
+        assert_allclose(accepted.attitude, observe_attitude(state, q, std=1).attitude)
+
+
+@pytest.mark.parametrize("limit", [-1.0, np.nan, np.inf])
+def test_gate_requires_finite_nonnegative_threshold(limit: float) -> None:
+    state = _initial()
+    with pytest.raises(ValueError, match="max_nis"):
+        observe_attitude(state, state.attitude, std=1, max_nis=limit)
+    with pytest.raises(ValueError, match="max_nis"):
+        observe_vector(state, world=(1, 0, 0), body=(1, 0, 0), std=1, max_nis=limit)
+
+
+def test_static_collinear_aiding_leaves_axial_angle_and_bias_unobserved() -> None:
+    axis = np.array([1.0, 2.0, -2.0]) / 3
+    aided = free = _initial()
+    for _ in range(10):
+        free = predict(free, (0, 0, 0), dt=0.1, gyro_std=0, bias_walk_std=0)
+        aided = predict(aided, (0, 0, 0), dt=0.1, gyro_std=0, bias_walk_std=0)
+        for vector in (axis, -2 * axis):
+            aided = observe_vector(aided, world=vector, body=vector, std=0.1)
+    # The unobservable subspace retains even the angle/bias cross covariance.
+    basis = np.kron(np.eye(2), axis)
+    assert_allclose(basis @ aided.covariance, basis @ free.covariance, atol=1e-14)
+    other = (0, 0, 1)
+    both = observe_vector(aided, world=other, body=other, std=0.1)
+    for direction in basis:
+        assert (
+            direction @ both.covariance @ direction
+            < direction @ aided.covariance @ direction
+        )
+
+
+def test_rejected_field_spike_matches_a_missing_sample() -> None:
+    state = _initial()
+    up = (0, 0, 1)
+    field = (1, 0, 0)
+    for _ in range(10):
+        state = predict(state, (0, 0, 0), dt=0.1, gyro_std=0.01, bias_walk_std=0.001)
+        state = observe_vector(state, world=up, body=up, std=0.01)
+        state = observe_vector(state, world=field, body=field, std=0.01)
+
+    prior = predict(state, (0, 0, 0), dt=0.1, gyro_std=0.01, bias_walk_std=0.001)
+    spike = (0, 1, 0)
+    gated = observe_vector(prior, world=field, body=spike, std=0.01, max_nis=12)
+    ungated = observe_vector(prior, world=field, body=spike, std=0.01)
+    assert gated is prior
+    assert _rotation(ungated.attitude).magnitude() > 0.1
+    assert abs(ungated.bias[2]) > 0.01
+    recovered = observe_vector(gated, world=field, body=field, std=0.01, max_nis=12)
+    assert recovered is not gated
+    assert_allclose(recovered.attitude, prior.attitude)
+    assert_allclose(recovered.bias, prior.bias)
+    assert recovered.covariance[2, 2] < prior.covariance[2, 2]

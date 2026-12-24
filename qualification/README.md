@@ -339,6 +339,14 @@ cases in pairs. A single hour-long trial checks numerical endurance only.
 | `low_rate`, `high_rate` | Change the gyro from 50 Hz to 10 or 100 Hz. The accelerometer stays at 10 Hz and the simulated field at 5 Hz. |
 | `quiet`, `noisy` | Multiply both IMU white-noise densities, turn-on gyro bias standard deviation and bias walk strength by 0.25 or 4. The filter receives matching noise parameters. These are synthetic levels without manufacturer calibration. |
 | `field_gap`, `stationary_gap` | Drop the middle third of field updates, respectively during a constant turn and at rest. Continue generating each missing observation so the recovery noise stream stays paired. |
+| `accel_gap` | Withhold the accelerometer during the middle third. Continue gyro and field updates. |
+| `aiding_gap` | Withhold both aiding sensors during the middle third. Continue gyro prediction. |
+
+Generate all sensor samples during gaps to keep timing and noise paired.
+The lag diagnostic restarts when each sensor resumes. A collinear second
+reference cannot restore heading at rest. The [observability tests](../packages/quatops-estimation/tests/test_mekf.py)
+compare angle and bias along the reference axis with unaided propagation,
+then check the effect of a nonparallel reference.
 
 For custom aligned clocks, each aiding frequency must divide the gyro rate.
 Choose a duration divisible by three for the checkpoint comparisons.
@@ -358,6 +366,34 @@ measurements at the interval start. This assumes fixed position, constant
 world specific force and no transport latency. It does not simulate delayed
 fusion. The same seed reproduces identical aiding inputs across gyro rates.
 Gyro noise is sampled on each rate's own grid.
+
+### Check consistency across scenarios
+
+Run this from the repository root after `python3.12 -m scripts.ci qualification`.
+
+```sh
+.venv-qualification/bin/python -m qualification.mekf_qualification --check --trials 50 --seed 2027
+```
+
+With `--check`, JSON includes `reports`, individual `checks` and a suite
+`passed` flag. Exit status 1 indicates statistical rejection. Omitting
+`--check` preserves the case-keyed report. Routine CI checks the seeded
+50-trial low-rate case and exercises both failure tails with synthetic scores.
+
+For each metric, multiply its ensemble mean by the number of independent
+trials. Compare this sum with a chi-square distribution with six degrees of
+freedom per trial for NEES and three for each NIS. Use twice the smaller
+tail probability. Reject if it falls below 0.05 divided by the number of
+tests selected (36 for all 12 scenarios). This Bonferroni correction allows
+paired scenarios. Select the test family before running. A standalone case
+has a different threshold. The individual 95% intervals remain unadjusted.
+
+These are approximate consistency checks under the simulated noise and local
+linearization assumptions. Passing does not establish observability or sensor
+calibration. The study leaves measurement rejection disabled to avoid selecting
+innovations by their scores. Separate tests inject a field spike and verify
+that [optional NIS rejection](../packages/quatops-estimation/README.md#reject-a-suspect-measurement)
+preserves the prior and accepts the next clean reading.
 
 ### Interpret the report
 
@@ -384,3 +420,21 @@ Gyro noise is sampled on each rate's own grid.
 The filter consumes public QuatOps operations. The simulator and diagnostics
 depend on the filter, with no reverse imports into QuatOps. Keep the study
 files and generated reports outside the wheel and source distribution.
+
+### Seeded outage comparison
+
+With Python 3.12.16, NumPy 2.5.5, SciPy 1.18.1 and imu-error-model 0.1.3,
+the default Solà run above (seed 2027, 50 trials per case) passed all 36
+simultaneous checks. Two individual NEES means fell below the unadjusted
+95% range of 5.078–6.997. The table also shows a separate repeat using
+`--case accel_gap` or `--case aiding_gap` with `--seed 2028 --trials 100`.
+
+| Outage | NEES, seed 2027 | NEES, seed 2028 | Field NIS, seed 2028 |
+| --- | ---: | ---: | ---: |
+| Accelerometer | 4.976 | 6.290 | 2.519 |
+| Both aiding sensors | 5.026 | 6.549 | 2.534 |
+
+The repeat put both NEES means inside 5.340–6.698. Both field NIS means
+fell slightly below 2.539–3.499. These paired cases share the same field
+noise stream. Keep the individual intervals visible when evaluating a new
+sensor model or changing the aiding schedule.
