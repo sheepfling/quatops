@@ -510,3 +510,66 @@ seed. Routine CI runs a 50-trial regression per method with seed 2027.
 These results concern a short synthetic maneuver with synchronized aiding.
 They do not establish long-duration drift, full observability or hardware
 performance.
+
+### Acceleration knowledge and loss of navigation aiding
+
+The default predictor computes acceleration from each new IMU sample. Its
+constant-acceleration approximation lasts one sample. The original
+`constant` study also uses constant truth acceleration over the whole run.
+Use `--motion ramp` to separate those assumptions. The ramp changes world
+acceleration linearly from (0.8, −0.3, 0.2) m/s² to its negative over two
+seconds and back over the next two seconds. Body angular rate remains fixed.
+
+A model can supply an [independent acceleration prior](../packages/quatops-estimation/README.md#use-an-independent-acceleration-model)
+each step. In this simulation `--prior-std 0.1` adds fresh, isotropic Gaussian
+error of 0.1 m/s² per axis to the starting world acceleration and supplies
+the exact commanded jerk. This represents an idealized second information
+source. The IMU, initial state and external aiding draws stay paired across
+runs. During the outage the simulation still draws position and velocity
+measurements but withholds both from the filter.
+
+```sh
+.venv-qualification/bin/python -m qualification.eskf_qualification --motion ramp --seconds 60 --outage-seconds 30 --seed 2029 --trials 50
+.venv-qualification/bin/python -m qualification.eskf_qualification --motion ramp --seconds 60 --outage-seconds 30 --seed 2029 --trials 50 --prior-std 0.1
+```
+
+The outage is centered to the nearest IMU tick, rounding down at a tie.
+The start checkpoint includes any scheduled aiding at that time. The end
+checkpoint precedes reacquisition. Position RMS uncertainty is the square
+root of the ensemble mean trace of the position covariance.
+
+| Solà prediction | Position RMSE at 15 s | At 45 s | Predicted RMS at 45 s | At 60 s |
+| --- | ---: | ---: | ---: | ---: |
+| IMU only during outage | 0.108 m | 38.94 m | 35.31 m | 0.122 m |
+| IMU plus independent prior | 0.106 m | 3.13 m | 3.21 m | 0.122 m |
+
+For a ten-minute endurance check, use `--seconds 600 --outage-seconds 300
+--seed 2030 --trials 3` with both commands. At 450 seconds the position
+RMSE was 18.18 km with IMU alone and 136.87 m with the prior. Both recovered
+to about 0.14 m after 150 seconds of renewed aiding. Three trials exercise
+numerical recovery only. Large unaided errors can exceed the local
+linearization's useful range. These numbers do not predict field accuracy.
+
+### How the prior enters the filter
+
+Write `u` for the IMU-derived world acceleration and `m` for the model's
+interval mean, start acceleration plus half the jerk times the interval.
+For independent per-axis variances `R` (accelerometer) and `M` (model),
+the innovation `m − u` has noise variance `M + R`. Its Jacobian is the
+velocity dynamics row with respect to the local angle and accelerometer
+bias. The optional gate tests the full innovation covariance, including
+state uncertainty. On rejection, discard both the model and its jerk.
+
+After correcting the state, recompute `u`. Use the mean
+`w u + (1 − w) m` with `w = M / (M + R)`. The noise in this weighted
+average is uncorrelated with the difference used in the correction. Scale
+the velocity dynamics row by `w` and use effective acceleration variance
+`R M / (R + M)`. For known linear change, subtract `jerk × dt³ / 12`
+from the constant-mean position increment. The two covariance integrators
+retain their respective short-step and frozen-model approximations.
+
+The [filter tests](../packages/quatops-estimation/tests/test_eskf.py) compare
+the conditioned velocity and bias against a joint Gaussian solution and
+check recovery with large position cross-covariances. At rest, translation
+aiding and known zero acceleration still leave heading and vertical gyro
+bias unobservable. An independent attitude update reduces both uncertainties.

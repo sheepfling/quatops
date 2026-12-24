@@ -10,3 +10,5 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
 - Added `quatops_estimation.eskf` with 15 error coordinates, known world
   gravity, position, velocity and attitude aiding, and Solà and Van Loan
   covariance propagation.
+- Added an optional independent world acceleration prior with known jerk,
+  uncertainty weighting and NIS fallback to IMU-only prediction.

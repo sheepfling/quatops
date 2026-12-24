@@ -111,3 +111,50 @@ The default `sola` covariance step needs NumPy. Use `method="van_loan"`
 with the `van-loan` extra for frozen continuous dynamics. Both use the same
 start-of-interval nominal integration. Gravity estimation, Earth rotation,
 lever arms and delayed measurements are outside this model.
+
+### Use an independent acceleration model
+
+By default each call computes world acceleration from the current body
+specific force, attitude, accelerometer bias and gravity. The predicted
+translation holds that acceleration for one interval. The 15-state filter
+does not carry acceleration as a state. Selecting Van Loan changes covariance
+integration only.
+
+If a separate source can predict net world acceleration, pass an
+`AccelerationPrior` for that interval. For example, a calibrated test rig
+might command a linear ramp. Here acceleration starts at 0.8 m/s² along
+world x and increases at 0.4 m/s³. The IMU reading represents the interval
+mean expressed in the starting body axes.
+
+```python
+command = eskf.AccelerationPrior(
+    acceleration=(0.8, 0.0, 0.0),
+    jerk=(0.4, 0.0, 0.0),
+    std=0.1,
+    max_nis=12.0,
+)
+nav = eskf.predict(
+    nav, dt=0.01, gravity=(0.0, 0.0, -9.81),
+    accel=(0.802, 0.0, 9.81), gyro=(0.0, 0.0, 0.0),
+    accel_std=0.15, gyro_std=0.01,
+    accel_walk_std=0.001, gyro_walk_std=0.0002,
+    prior=command,
+)
+```
+
+- Supply net kinematic acceleration, including any gravity effects already
+  present in the trajectory. A stationary platform has zero net acceleration.
+- `std` describes independent per-axis model error in m/s². Smaller values
+  give the model more weight. Zero means exact. At least one of the model
+  and accelerometer standard deviations must be positive.
+- Jerk defaults to zero and is treated as known. Update the start acceleration
+  on each call. Split the interval at changes of jerk.
+- `max_nis` is optional. If the acceleration discrepancy exceeds the gate,
+  prediction uses only the IMU for that step, dropping the jerk as well.
+  A discrepancy alone cannot identify which source failed.
+
+Use this model only for errors independent of the state, IMU and previous
+intervals. Commands with persistent tracking error, drag computed from the
+filter's velocity and thrust rotated with its attitude violate that assumption.
+They need their own dynamics and covariance treatment. Reusing a correlated
+estimate as fresh information can make the filter overconfident.

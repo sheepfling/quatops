@@ -85,4 +85,8 @@ def correct(
     posterior = a @ p @ a.T + gain @ noise @ gain.T
     reset = np.eye(len(p))
     reset[angle, angle] = hamilton.so3_right_jacobian(delta[angle])
-    return Correction(delta=delta, covariance=reset @ posterior @ reset.T)
+    # A large covariance reduction after an outage can amplify roundoff
+    # relative to the posterior. Restore the symmetry of the congruence
+    # here, leaving the public input and positive-semidefinite checks intact.
+    transported = reset @ posterior @ reset.T
+    return Correction(delta=delta, covariance=0.5 * transported + 0.5 * transported.T)
