@@ -54,6 +54,63 @@ NEES and terminal NIS separately with the 95% chi-square reference range for
 the upper bound. This fixed-seed regression covers constant body rate and
 independent tracker noise. Use the IMU studies below for bias and drift.
 
+## Orientation acquisition and recovery
+
+Run [orientation stress](orientation_stress.py) after the quick setup. Each
+JSON line describes one condition. Repeat any selector to include more cases.
+
+```sh
+.venv-qualification/bin/python -m qualification.orientation_stress --case start --angle 180 --trials 2
+.venv-qualification/bin/python -m qualification.orientation_stress --trials 8 > orientation.jsonl
+.venv-qualification/bin/python -m qualification.orientation_stress --algorithm ekf --trials 64 > acquisition.jsonl
+```
+
+The six-state MEKF tracks Hamilton body-to-world attitude and constant gyro
+bias. Each trial index reuses its random SciPy starting rotation, isotropic
+error axis, bias and sensor noise across all conditions. Four seconds of
+held coning rates include two axial reversals. A 20 Hz gyro has 0.01 rad/s
+sample noise and 0.02 rad/s initial bias uncertainty per axis. A 10 Hz
+absolute tracker has 0.005 rad noise per axis and one 0.8 rad spike at
+0.4 s. Initial angle uncertainty stays at 0.02 rad per axis even for a
+half-turn error. The outage cases lose tracker fixes from 0.6 through 2.0 s.
+Only `clipped` limits gyro components to ±1.5 rad/s during that gap.
+
+Compare the standard 16.27 NIS gate with a study-only realignment.
+After three consecutive rejected fixes, a fourth fix can initialize
+attitude once. Each adjacent pair must agree to 0.04 rad after gyro
+propagation. A gap or disagreement breaks the chain. The new fix supplies
+the attitude and its covariance once. The bias marginal survives and the
+old cross-covariance is discarded. A persistent, internally consistent
+tracker fault could fool this check. The installed filter never resets itself.
+
+Settling requires a continuous second of sampled geodesic error below 1°,
+timed from the first available fix at startup or resumption. The median
+excludes failures. Lockout counts trials without an accepted ordinary
+update from that point onward. Terminal scores use joint six-state NEES,
+pre-gate tracker NIS and RMS error norms. Treat these as diagnostics during
+deliberate mismatch and gating. No translation or gravity observation
+contributes to recovery.
+
+### Seed 2027 results
+
+Full-covariance EKF, 64 paired trials per row. The grouped angles each
+gave the same counts and rounded realigned error.
+
+| Condition | Gated settled | Realigned settled | Resets | Realigned terminal RMSE |
+|---|---:|---:|---:|---:|
+| 0° | 64 | 64 | 0 | 0.194° |
+| 5° | 63 | 64 | 6 | 0.194° |
+| 15°, 45°, 90°, 135°, 179.9°, 180° | 0 | 64 | 64 | 0.195° |
+| Tracker outage | 64 | 64 | 1 | 0.210° |
+| Outage with clipped gyro | 0 | 64 | 64 | 0.226° |
+
+The ordinary outage shows that the heuristic can reset unnecessarily.
+In the eight-trial comparison, EKF, CKF and UKF in full and square-root
+form all settled in every condition with realignment enabled. These runs
+share the first eight histories of the longer study. The MEKF has no
+separate Davis hybrid rule. This experiment assumes an absolute tracker
+and does not establish unaided global acquisition.
+
 ## Debug one trial
 
 From the repository root, the fusion command creates the editable environment
