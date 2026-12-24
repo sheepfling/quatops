@@ -1,5 +1,72 @@
 # Attitude and inertial filter qualification
 
+## Everyday development
+
+From the repository root, run the editable checks with Python 3.12+.
+
+```sh
+python3.12 -m scripts.ci --package quatops-estimation quick
+```
+
+This creates `.venv-qualification` on first use, checks estimator lint,
+strict typing, unit tests and README examples, then runs the simulation
+checks. Repeat without reinstalling. After changing dependencies use
+`python3.12 -m scripts.ci qualification` to refresh the environment.
+On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
+
+| Change | Focused test after setup |
+|---|---|
+| State geometry, dynamics, noise or Davis partitions | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_inference.py` |
+| Sensor residuals, covariance or gating | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_measurements.py` |
+| Generic model switching | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_mixture.py` |
+| End-to-end replay | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_fusion.py` |
+
+Before submission also run `python3.12 -m scripts.ci --package quatops-estimation`.
+That builds isolated wheels and runs the estimator README in a clean
+interpreter before installing optional dependencies. Keep runnable Python
+blocks in walkthrough order. Use a text fence for incomplete fragments.
+
+## Paired sensor replay
+
+```sh
+.venv-qualification/bin/python -m qualification.fusion --trials 5 --table
+.venv-qualification/bin/python -m qualification.fusion --trials 100 --seed 2027 > fusion.json
+```
+
+The [study](fusion.py) generates one two-second history per independent
+trial and reuses it across all methods and both scenarios. JSON includes
+the seed, sample count, software versions and per-method results. Timings
+include prediction, updates, diagnostics and final mixing. They exclude
+data generation. Compare timing only under similar machine loads.
+
+- Truth has constant world acceleration and body rate. SciPy supplies the
+  orientation. `imu-error-model` supplies turn-on biases, drift and noisy
+  10 Hz IMU increments. GPS runs at 2 Hz and a star tracker at 5 Hz.
+  At simultaneous epochs GPS is processed first.
+- All five runs use the generic bank. Single modes use EKF, CKF, UKF or
+  Davis hybrid prediction with shared linear observation updates. Hybrid
+  samples local angle and gyro bias. At fixed rotation and rate, position,
+  velocity and accelerometer bias enter affinely. The IMM combines two
+  EKFs with nominal and fourfold process covariance. Its transition rows
+  are (0.98, 0.02) and (0.18, 0.82), initially weighted 0.9 and 0.1.
+- The clean replay has no gating. The fault replay removes external
+  observations from 0.6 through 1.2 seconds inclusive and adds 10 m to
+  GPS x at 1.5 seconds. The gate is 16.27 for each three-axis innovation.
+  Each fault trial presents one spike and eight valid observations. A
+  rejection means all active modes discarded the observation.
+- Compare final 15-coordinate NEES to 15 and each final pre-update NIS to 3.
+  The IMM uses a moment-matched prior for scoring. The reported 95%
+  reference intervals use one terminal sample per trial. Treat them as
+  diagnostics, especially after gating or mixture reduction. Replicate
+  excursions with independent seeds. CI checks deterministic replay,
+  covariance factorization, the conditional map and spike rejection.
+- Compare position RMSE with the predicted RMS position uncertainty
+  (square root of mean covariance trace). Attitude RMSE is the norm of
+  the body-local rotation error in radians. Synthetic data tests the
+  stated model assumptions. It does not establish field performance.
+
+## Other studies
+
 For the 15-state navigation filter, jump to [inertial navigation](#inertial-navigation).
 For model selection, see [paired motion comparison](#paired-motion-comparison)
 and [aerospace mode switching](#aerospace-mode-switching).
@@ -98,7 +165,7 @@ The [consistency study](imu_consistency.py) uses
 [imu-error-model 0.1.3](https://pypi.org/project/imu-error-model/0.1.3/).
 The following check creates a reusable `.venv-qualification` with editable
 installs of both packages, the optional predictors and the external sensor
-model. Only this study needs the simulator. On Windows substitute
+model. The simulator is only required for qualification. On Windows substitute
 `.venv-qualification\Scripts\python.exe` for the interpreter path.
 
 ```sh

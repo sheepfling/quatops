@@ -9,12 +9,84 @@ local distributions from the repository root in a virtual environment.
 python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
-Jump to [custom state spaces and Davis partitions](#custom-state-spaces-and-davis-partitions),
-[generic IMM](#mix-models-in-a-common-space),
-[GPS and star trackers](#gps-and-star-tracker-updates),
-[algorithm selection and square roots](#choose-the-filter-and-covariance-form),
-[world and body PVA](#project-a-model-to-position-velocity-and-acceleration),
-or [implementing a model](#supply-your-own-translation-model).
+## Choose an entry point
+
+| I need to | Start with |
+|---|---|
+| Estimate attitude and gyro bias | [`mekf`](#attitude-and-gyro-bias) |
+| Integrate an accelerometer and gyro with known gravity | [`eskf`](#inertial-navigation) |
+| Fuse GPS or an independent attitude fix | [`filtering.update`](#gps-and-star-tracker-updates) |
+| Supply my own state, dynamics, noise or sensor | [`inference`](#custom-state-spaces-and-davis-partitions) |
+| Switch between models | [Generic IMM](#mix-models-in-a-common-space) or [navigation IMM](#switch-between-csac-and-cvac-with-an-imm) |
+| Select EKF, CKF, UKF or square-root storage | [Filter selection](#choose-the-filter-and-covariance-form) |
+| Get physical position, velocity and acceleration | [PVA projection](#project-a-model-to-position-velocity-and-acceleration) |
+
+Every prediction and correction returns a new estimate or the unchanged
+prior. Assign the result. For a diagnostic update continue with
+`result.state`. Keep a model bank intact between calls. Examples within
+each walkthrough run in order.
+
+## Attitude and gyro bias
+
+```python
+import numpy as np
+from quatops_estimation import mekf
+
+state = mekf.State(
+    attitude=(1.0, 0.0, 0.0, 0.0),
+    bias=(0.0, 0.0, 0.0),
+    covariance=np.diag([0.2**2] * 3 + [0.05**2] * 3),
+)
+state = mekf.predict(state, (0.01, 0.0, 0.0), dt=0.01,
+                     gyro_std=0.002, bias_walk_std=0.0001)
+state = mekf.observe_vector(state, world=(0, 0, 1), body=(0, 0, 1), std=0.01)
+```
+
+Covariance coordinates are local angle error (rad) then bias error (rad/s).
+Supply body rates in rad/s, elapsed seconds, per-sample gyro noise in rad/s
+and bias walk in (rad/s)/√s. A single vector leaves rotation about it
+unobserved. Use a second nonparallel vector or `observe_attitude` for heading.
+
+| Prediction method | Installation |
+|---|---|
+| `sola` (default short step), `closed_form` | Base |
+| `van_loan` | `./packages/quatops-estimation[van-loan]` |
+| `numba` (compiled closed form) | `./packages/quatops-estimation[performance]` |
+
+The separate `algorithm=` argument selects `"ekf"` (default), `"ckf"` or
+`"ukf"` on prediction, vector and direct attitude updates. For a factored
+attitude filter, start with `mekf.RootState.from_state(state)` and keep
+passing the returned estimate to those same functions. A direct attitude
+observation uses the local rotation residual. The prediction method above
+sets the discretization of additive process noise for sigma-point methods.
+
+For the equations, simulation setup and consistency checks see
+`qualification/README.md` in the checkout. The simulator is a test dependency.
+
+## Reject a suspect measurement
+
+Individual filter observations accept an optional `max_nis`. Compare the returned
+state by identity to tell whether the filter rejected the sample.
+
+```python
+updated = mekf.observe_vector(
+    state, world=(1, 0, 0), body=(0, 1, 0), std=0.01, max_nis=12.0
+)
+if updated is state:
+    print("Field measurement rejected")
+state = updated
+```
+
+The filter compares the pre-fit normalized innovation squared (NIS) with the
+threshold before applying any correction. A rejected measurement leaves the
+attitude, bias and covariance untouched. Equality passes. Omit the threshold
+to accept every valid observation and skip the score calculation.
+
+The example threshold is illustrative. Choose it for the sensor model and
+false rejection rate. With independent Gaussian component noise and an
+accurate local linearization, the nominal reference is chi-square with three
+degrees of freedom. Vector observations retain magnitude, so a radial error
+also contributes. Unit-normalized sensor data may need a different noise model.
 
 ## Custom state spaces and Davis partitions
 
@@ -82,7 +154,9 @@ corrected_motor = update(predicted_motor, SpeedReading(measured=5.1)).state
   matrix after injection (`reset`). The default mean iterates in that chart.
   [The rotor test](tests/test_inference.py) places attitude between speed
   and drift. `filtering.NavigationSpace()` supports existing `eskf.Nominal`
-  layouts. Choose the common state explicitly for a generic IMM.
+  layouts. Use `filtering.as_estimate(nav)` to bring an existing full or
+  square-root navigation state into generic inference. Choose the common
+  state explicitly for a generic IMM.
 - **Noise.** The optional process law receives the prior, control and interval
   once per prediction. Return a discrete covariance in output error order,
   rectangular `NoiseFactor` columns or `ContinuousNoise` with frozen F, G and
@@ -161,68 +235,6 @@ See the [scalar heading and quaternion switch](tests/test_mixture.py)
 for a local heading chart and the [navigation IMM](#switch-between-csac-and-cvac-with-an-imm)
 for the specialized 15-coordinate `imm.Bank` convenience API.
 
-## Attitude and gyro bias
-
-```python
-import numpy as np
-from quatops_estimation import mekf
-
-state = mekf.State(
-    attitude=(1.0, 0.0, 0.0, 0.0),
-    bias=(0.0, 0.0, 0.0),
-    covariance=np.diag([0.2**2] * 3 + [0.05**2] * 3),
-)
-state = mekf.predict(state, (0.01, 0.0, 0.0), dt=0.01,
-                     gyro_std=0.002, bias_walk_std=0.0001)
-state = mekf.observe_vector(state, world=(0, 0, 1), body=(0, 0, 1), std=0.01)
-```
-
-Covariance coordinates are local angle error (rad) then bias error (rad/s).
-Supply body rates in rad/s, elapsed seconds, per-sample gyro noise in rad/s
-and bias walk in (rad/s)/√s. A single vector leaves rotation about it
-unobserved. Use a second nonparallel vector or `observe_attitude` for heading.
-
-| Prediction method | Installation |
-|---|---|
-| `sola` (default short step), `closed_form` | Base |
-| `van_loan` | `./packages/quatops-estimation[van-loan]` |
-| `numba` (compiled closed form) | `./packages/quatops-estimation[performance]` |
-
-The separate `algorithm=` argument selects `"ekf"` (default), `"ckf"` or
-`"ukf"` on prediction, vector and direct attitude updates. For a factored
-attitude filter, start with `mekf.RootState.from_state(state)` and keep
-passing the returned estimate to those same functions. A direct attitude
-observation uses the local rotation residual. The prediction method above
-sets the discretization of additive process noise for sigma-point methods.
-
-For the equations, simulation setup and consistency checks see
-`qualification/README.md` in the checkout. The simulator is a test dependency.
-
-## Reject a suspect measurement
-
-Individual filter observations accept an optional `max_nis`. Compare the returned
-state by identity to tell whether the filter rejected the sample.
-
-```python
-updated = mekf.observe_vector(
-    state, world=(1, 0, 0), body=(0, 1, 0), std=0.01, max_nis=12.0
-)
-if updated is state:
-    print("Field measurement rejected")
-state = updated
-```
-
-The filter compares the pre-fit normalized innovation squared (NIS) with the
-threshold before applying any correction. A rejected measurement leaves the
-attitude, bias and covariance untouched. Equality passes. Omit the threshold
-to accept every valid observation and skip the score calculation.
-
-The example threshold is illustrative. Choose it for the sensor model and
-false rejection rate. With independent Gaussian component noise and an
-accurate local linearization, the nominal reference is chi-square with three
-degrees of freedom. Vector observations retain magnitude, so a radial error
-also contributes. Unit-normalized sensor data may need a different noise model.
-
 ## Inertial navigation
 
 Use the 15-error-state filter with a known constant gravity vector in a
@@ -272,6 +284,8 @@ start-of-interval nominal integration. Gravity estimation, Earth rotation
 and delayed measurements are outside this model.
 
 ### GPS and star-tracker updates
+
+Start with `nav` from [inertial navigation](#inertial-navigation).
 
 Predict to the observation time first. Each call returns a new estimate in
 the same form as its input (full or square root). Continue with `result.state`

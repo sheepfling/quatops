@@ -16,6 +16,12 @@ from scripts import CORE, ROOT, ci
         ([], "scripts.ci", [], CORE),
         (["--package", "quatops", "test"], "scripts.ci", ["test"], CORE),
         (["--package", "quatops-estimation"], "qualification.ci", ["wheels"], ROOT),
+        (
+            ["--package", "quatops-estimation", "quick"],
+            "qualification.ci",
+            ["quick"],
+            ROOT,
+        ),
         (["qualification"], "qualification.ci", ["qualification"], ROOT),
     ],
 )

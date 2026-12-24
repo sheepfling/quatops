@@ -6,8 +6,8 @@ batches, with separate attitude and inertial navigation filters.
 | Project | Python | Start here |
 |---|---|---|
 | [quatops](packages/quatops/README.md) | 3.9+ | [Choose an operation](packages/quatops/docs/operations.md) for rotations, composition, interpolation and Jacobians |
-| [quatops-estimation](packages/quatops-estimation/README.md) | 3.12+ | Attitude MEKF and [15-state inertial ESKF](packages/quatops-estimation/README.md#inertial-navigation) using Hamilton wxyz |
-| [Qualification](qualification/README.md) | 3.12+ | Compare covariance propagation and test consistency with synthetic IMU data |
+| [quatops-estimation](packages/quatops-estimation/README.md) | 3.12+ | [Choose a filter](packages/quatops-estimation/README.md#choose-an-entry-point) for attitude, inertial navigation, custom states or an IMM |
+| [Qualification](qualification/README.md) | 3.12+ | [Replay IMU, GPS and star-tracker data](qualification/README.md#paired-sensor-replay) and check consistency |
 
 ## Quick start
 
@@ -50,15 +50,19 @@ and [verification guide](packages/quatops/docs/contributing/VERIFICATION.md).
 
 ## Local CI
 
-```sh
-python3 -m scripts.ci
-python3.12 -m scripts.ci --package quatops-estimation
-python3.12 -m scripts.ci qualification
-```
+Run from the repository root. Choose the command for the change.
 
-The first command checks QuatOps and creates `packages/quatops/.venv`.
-The second builds and tests the two wheels in isolation. Only the third
-installs `imu-error-model`, in `.venv-qualification`.
+| Task | Command |
+|---|---|
+| Check core QuatOps | `python3 -m scripts.ci` |
+| Develop the estimator and replay smoke tests | `python3.12 -m scripts.ci --package quatops-estimation quick` |
+| Check both wheels in isolation before submission | `python3.12 -m scripts.ci --package quatops-estimation` |
+| Refresh the editable environment and check studies | `python3.12 -m scripts.ci qualification` |
+
+Core uses `packages/quatops/.venv`. The quick check creates and reuses
+`.venv-qualification`, including the test-only IMU simulator. Refresh it
+after dependency changes. See [qualification](qualification/README.md)
+for individual test commands and reproducible Monte Carlo comparisons.
 
 ## Updating an existing checkout
 

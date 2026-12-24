@@ -45,6 +45,7 @@ __all__ = [
     "NavigationSpace",
     "RootState",
     "Update",
+    "as_estimate",
     "observe",
     "observe_acceleration",
     "observe_attitude",
@@ -363,7 +364,7 @@ def _sample(
 ) -> Moments[np.ndarray]:
     partition = Partition(nonlinear=active_axes) if active_axes is not None else None
     return transform(
-        _estimate(state),
+        as_estimate(state),
         evaluate,
         EuclideanSpace(),
         "hybrid" if partition else algorithm,
@@ -403,7 +404,8 @@ class NavigationSpace(StateSpace[Nominal]):
         return _mean(samples, weights, nominal())
 
 
-def _estimate(state: State | RootState) -> Estimate[Nominal]:
+def as_estimate(state: State | RootState) -> Estimate[Nominal]:
+    """Use a navigation estimate with generic inference or a shared IMM."""
     return Estimate(space=NavigationSpace(), point=_point(state), factor=_factor(state))
 
 
@@ -421,7 +423,7 @@ def update[T: (State, RootState)](
     max_nis: float | None = None,
 ) -> Update[T]:
     """Fuse an independent sensor at prediction time, retaining the input storage form."""
-    prior = _estimate(state)
+    prior = as_estimate(state)
     result = inference.update(prior, measurement, algorithm=algorithm, max_nis=max_nis)
 
     posterior = _restore(state, result.state) if result.accepted else state
@@ -460,7 +462,7 @@ def _projection_moments(
         )
 
     return transform(
-        _estimate(state),
+        as_estimate(state),
         lambda s: _pva(s, model, frame),
         EuclideanSpace(),
         "hybrid",

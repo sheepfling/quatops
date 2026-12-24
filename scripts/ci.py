@@ -17,6 +17,7 @@ def main(argv: Sequence[str]) -> int:
         print(
             "Repository commands (Python 3.12+)\n"
             "  python -m scripts.ci --package quatops-estimation\n"
+            "  python -m scripts.ci --package quatops-estimation quick\n"
             "  python -m scripts.ci qualification\n"
             "Core commands (default, --package quatops)",
             flush=True,
@@ -27,9 +28,9 @@ def main(argv: Sequence[str]) -> int:
             parser.error("run qualification separately")
         action = "qualification"
     elif args.package == "quatops-estimation":
-        if checks and checks != ["all"]:
-            parser.error("the estimator check runs the full wheel suite")
-        action = "wheels"
+        if checks and checks not in (["all"], ["quick"]):
+            parser.error("estimator checks are quick or all (isolated wheels)")
+        action = "quick" if checks == ["quick"] else "wheels"
     else:
         return run_core("scripts.ci", checks)
     if sys.version_info < (3, 12):

@@ -25,3 +25,5 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
   now belong to the model, including navigation and IMM applications.
 - Added a generic IMM bank with explicit common-state and sensor maps.
   The existing navigation bank shares its probability and covariance mixing.
+- Added `filtering.as_estimate` for using full or square-root navigation
+  estimates with generic inference and IMM models.
