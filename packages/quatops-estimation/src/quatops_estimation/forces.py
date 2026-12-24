@@ -16,7 +16,7 @@ from ._integration import rk4
 from ._transform import checked_matrix
 from .eskf import MotionModel, Nominal, State, TranslationStep
 from .inference import Partition
-from .parameters import ParameterStep, PiecewiseOU
+from .parameters import ParameterModel, ParameterStep
 
 __all__ = [
     "BodyThrust",
@@ -235,8 +235,8 @@ class TranslationalDynamics(MotionModel):
     forces: Sequence[Force]
     substeps: int = 1
     gyro: hamilton.Vector | None = None
-    parameter_models: Mapping[str, PiecewiseOU] = field(
-        default_factory=dict[str, PiecewiseOU], hash=False
+    parameter_models: Mapping[str, ParameterModel] = field(
+        default_factory=dict[str, ParameterModel], hash=False
     )
 
     def __post_init__(self) -> None:

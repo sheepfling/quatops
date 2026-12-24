@@ -54,6 +54,7 @@ def _examples(python: Path, directory: Path) -> None:
 
 
 def _estimator_checks(python: Path) -> None:
+    subprocess.run([python, "-I", ROOT / "qualification/navigation.py"], check=True)
     run(python, "ruff", "check", str(ESTIMATOR / "src"), str(ESTIMATOR / "tests"))
     run(python, "pyright", "--project", str(ESTIMATOR), "--pythonpath", str(python))
     run(python, "pytest", "-q", str(ESTIMATOR / "tests"))

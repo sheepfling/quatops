@@ -5,6 +5,15 @@
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.
 
+- Added optional Pydantic v2 navigation and switching documents, a runnable
+  navigation example, gyro controls and conditional parameter diagnostics.
+- Added named discrete matrices, continuous-time generators, dwell times,
+  scheduled and state-dependent switching to both IMM banks. Compatible
+  navigation hypotheses can retain their joint covariance via `state_group`.
+- Fixed reuse of stale switching matrices after replacing a validated
+  policy through a shallow or deep configuration copy.
+- Added scalar parameter dynamics, including piecewise OU restoration,
+  and a callable contract for custom scalar laws.
 - Added joint body thrust and mass estimation, rotating loads with shared
   gyro noise, and configurable layered atmospheric density. Navigation
   predictions with body loads now account for rotation within the interval.

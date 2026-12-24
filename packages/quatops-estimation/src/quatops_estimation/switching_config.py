@@ -1,11 +1,12 @@
 """Pydantic v2 boundary for named IMM switching policies."""
 
-from functools import cached_property
+from functools import lru_cache
 from typing import Annotated, Literal, Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
+from ._config import Config
 from .switching import (
     ContinuousTimeMarkov,
     FixedTransition,
@@ -31,17 +32,7 @@ __all__ = [
 ]
 
 
-class _Config(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        frozen=True,
-        validate_default=True,
-        allow_inf_nan=False,
-        strict=True,
-    )
-
-
-class Destination(_Config):
+class Destination(Config, frozen=True):
     """One named probability in a discrete or conditional jump distribution."""
 
     name: Annotated[str, Field(description="Destination mode name.", pattern=r"\S")]
@@ -51,7 +42,7 @@ class Destination(_Config):
     ]
 
 
-class Row(_Config):
+class Row(Config, frozen=True):
     """Distribution over named destinations from one source mode."""
 
     name: Annotated[str, Field(description="Source mode name.", pattern=r"\S")]
@@ -61,7 +52,7 @@ class Row(_Config):
     ]
 
 
-class Dwell(Row):
+class Dwell(Row, frozen=True):
     """Exponential holding time and destination distribution on leaving."""
 
     seconds: Annotated[
@@ -72,7 +63,7 @@ class Dwell(Row):
     ]
 
 
-class Rate(_Config):
+class Rate(Config, frozen=True):
     """One off-diagonal continuous-time jump rate."""
 
     name: Annotated[
@@ -83,7 +74,7 @@ class Rate(_Config):
     ]
 
 
-class RateRow(_Config):
+class RateRow(Config, frozen=True):
     """Outgoing intensities from one mode, empty for an absorbing mode."""
 
     name: Annotated[str, Field(description="Source mode name.", pattern=r"\S")]
@@ -93,7 +84,7 @@ class RateRow(_Config):
     ]
 
 
-class Fixed(_Config):
+class Fixed(Config, frozen=True):
     """Discrete probabilities applied once per prediction."""
 
     kind: Annotated[
@@ -108,7 +99,7 @@ class Fixed(_Config):
     ]
 
 
-class DwellTime(_Config):
+class DwellTime(Config, frozen=True):
     """Specify switching in terms of expected time spent in each mode."""
 
     kind: Annotated[
@@ -123,7 +114,7 @@ class DwellTime(_Config):
     ]
 
 
-class Rates(_Config):
+class Rates(Config, frozen=True):
     """Continuous-time generator specified by its off-diagonal rates."""
 
     kind: Annotated[
@@ -138,7 +129,7 @@ class Rates(_Config):
 type Policy = Annotated[Fixed | Rates | DwellTime, Field(discriminator="kind")]
 
 
-class ScheduledStage(_Config):
+class ScheduledStage(Config, frozen=True):
     """Policy activated at an absolute time."""
 
     start: Annotated[
@@ -148,7 +139,7 @@ class ScheduledStage(_Config):
     policy: Annotated[Policy, Field(description="Switching law until the next event.")]
 
 
-class Schedule(_Config):
+class Schedule(Config, frozen=True):
     """Time-ordered sequence of switching laws for the same bank."""
 
     kind: Annotated[
@@ -187,7 +178,24 @@ def _compile(policy: Policy) -> FixedTransition | ContinuousTimeMarkov:
     return ContinuousTimeMarkov(names=names, generator=data)
 
 
-class SwitchingConfig(_Config):
+# Key the bounded cache by the immutable input graph. Pydantic copies
+# instance attributes even when model_copy replaces the policy.
+@lru_cache(maxsize=16)
+def _runtime(policy: Policy | Schedule) -> TransitionModel[ModeWeight]:
+    if isinstance(policy, Schedule):
+        stages: list[Stage[ModeWeight]] = []
+        names: set[str] | None = None
+        for entry in policy.stages:
+            model = _compile(entry.policy)
+            if names is not None and names != set(model.names):
+                raise ValueError("all stages must use the same mode names")
+            names = set(model.names)
+            stages.append(Stage(start=entry.start, model=model))
+        return ScheduledTransition(stages=tuple(stages))
+    return _compile(policy)
+
+
+class SwitchingConfig(Config, frozen=True):
     """Validate one named switching graph and compile it once at ingestion."""
 
     policy: Annotated[
@@ -205,17 +213,7 @@ class SwitchingConfig(_Config):
         _ = self.runtime
         return self
 
-    @cached_property
+    @property
     def runtime(self) -> TransitionModel[ModeWeight]:
         """Return the compiled policy, independent of the serialized document."""
-        if isinstance(self.policy, Schedule):
-            stages: list[Stage[ModeWeight]] = []
-            names: set[str] | None = None
-            for entry in self.policy.stages:
-                model = _compile(entry.policy)
-                if names is not None and names != set(model.names):
-                    raise ValueError("all stages must use the same mode names")
-                names = set(model.names)
-                stages.append(Stage(start=entry.start, model=model))
-            return ScheduledTransition(stages=tuple(stages))
-        return _compile(self.policy)
+        return _runtime(self.policy)

@@ -1,9 +1,10 @@
 """Scalar dynamics for named navigation parameters."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import exp, expm1, isfinite, log
 
-__all__ = ["ParameterStep", "PiecewiseOU"]
+__all__ = ["ParameterModel", "ParameterStep", "PiecewiseOU"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -13,6 +14,19 @@ class ParameterStep:
     value: float
     derivative: float
     variance: float
+
+    def __post_init__(self) -> None:
+        """Reject invalid scalar flows before they reach the navigation covariance."""
+        if (
+            not isfinite(self.value)
+            or not isfinite(self.derivative)
+            or not isfinite(self.variance)
+            or self.variance < 0
+        ):
+            raise ValueError("expected finite parameter step and nonnegative variance")
+
+
+type ParameterModel = Callable[[float, float], ParameterStep]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -19,6 +19,7 @@ python -m pip install ./packages/quatops ./packages/quatops-estimation
 | Supply my own state, dynamics, noise or sensor | [`inference`](#custom-state-spaces-and-davis-partitions) |
 | Combine gravity, thrust and air loads | [Force composition](#compose-forces) |
 | Compare filter accuracy and cost | [Paired Monte Carlo trials](#compare-filter-rules) |
+| Configure a complete navigation bank from JSON | [Load a navigation configuration](#load-a-navigation-configuration) |
 | Prescribe mode transitions | [Named switching policies](#prescribe-mode-transitions) |
 | Switch between models | [Generic IMM](#mix-models-in-a-common-space) or [navigation IMM](#switch-between-csac-and-cvac-with-an-imm) |
 | Select EKF, CKF, UKF or square-root storage | [Filter selection](#choose-the-filter-and-covariance-form) |
@@ -1143,6 +1144,61 @@ for a reproducible comparison against individual filters. The
 [aerospace benchmark](../../qualification/README.md#aerospace-prediction-benchmark)
 compares EKF, CKF, UKF and Davis hybrid through changing density, a coast
 outage, lateral loading and recovery.
+
+### Load a navigation configuration
+
+For a first end-to-end example, run the [two-mode consumer](../../qualification/navigation.py).
+The [JSON input](../../qualification/navigation.json) selects a coasting
+EKF and a quadratic-drag square-root CKF with dwell-time switching.
+
+```sh
+python -m pip install ./packages/quatops './packages/quatops-estimation[switching]'
+python -m qualification.navigation
+```
+
+1. Load bytes with `NavigationConfig.model_validate_json(data)` from
+   `quatops_estimation.navigation_config`. Inspect `model_json_schema()`
+   for field units and choices. Serialize with `model_dump_json()`.
+2. Supply a 15-error `eskf.State` to `setup = config.initialize(prior)`.
+   Keep `bank = setup.bank` for the first step. The prior belongs to the
+   caller so the same settings can start from different observations.
+3. For each interval call `control = setup.control(gyro, dt=dt)`, then
+   `bank = bank.advance(control, dt=dt)`. The held rate uses rad/s.
+   Recompute the control when the interval changes. For scheduled switching,
+   pass the interval start time to `advance`.
+4. Fuse available measurements with `bank = bank.update(setup.gps(position))`,
+   `setup.velocity(velocity)` or `setup.star(attitude)`. GPS and velocity
+   use world axes. The star tracker supplies Hamilton wxyz body-to-world.
+   An unconfigured sensor raises `ValueError`.
+
+The file format supports `coast`, `drag` and `gravity` with isotropic
+white translation noise. CWCJ requires an independent acceleration prior
+standard deviation. Among these modes only gravity provides a hybrid
+partition. Use the direct Python interfaces for other force combinations,
+sensor correlations, learned parameters or custom policies. Parsed
+Pydantic objects stay at the configuration boundary. When editing untrusted
+input revalidate the document. Pydantic's `model_copy(update=...)` trusts
+its input. The runtime switching cache uses the immutable policy value,
+so replacing a policy with another validated one selects the corresponding law.
+
+### Extension examples
+
+Each example uses public types and runs in the estimator test suite.
+
+| Extension | Example and check |
+|---|---|
+| Aerodynamic force and scalar law | [Linear resistance with a decaying coefficient](tests/test_custom_drag.py) compares velocity and the joint derivative against analytic values. |
+| Measurement | [Height sensor](tests/test_measurements.py) checks correction and gating. |
+| Switching | [Position-dependent policy](tests/test_imm.py) checks probability transfer and overrides. |
+| Different local state dimensions | [Heading and orientation](tests/test_mixture.py) checks common-space projection and covariance. |
+| Davis partition | [Conditional prediction](tests/test_hybrid.py) compares marginal cubature with an independent reference. |
+
+A `parameters.ParameterModel` callable takes the initial scalar and elapsed
+seconds, including zero at the start of RK integration. Return a
+`ParameterStep` with the predicted value, derivative with respect to the
+initial scalar and additive variance. See [scalar dynamics](#choose-a-scalar-parameter-model)
+for noise timing. Run the [local checks](#verify-a-custom-model) for new
+process and observation models before evaluating a full trajectory.
 
 ### Choose the filter and covariance form
 

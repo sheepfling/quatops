@@ -112,3 +112,24 @@ def test_decimal_event_boundary() -> None:
     assert_allclose(schedule.matrix(_MODES, start=0.1, dt=0.2), np.eye(2))
     with pytest.raises(ValueError, match="split"):
         schedule.matrix(_MODES, start=0.1, dt=0.20001)
+
+
+@pytest.mark.parametrize("deep", [False, True])
+def test_policy_replacement_recompiles(deep: bool) -> None:
+    old = SwitchingConfig.model_validate_json(_DWELL)
+    original = old.runtime
+    new = SwitchingConfig.model_validate_json(
+        _DWELL.replace('"seconds":4', '"seconds":2')
+    )
+    updated = old.model_copy(update={"policy": new.policy}, deep=deep)
+    assert updated == new
+    assert updated.runtime is not original
+    assert_allclose(
+        updated.runtime.matrix(_MODES, dt=1), new.runtime.matrix(_MODES, dt=1)
+    )
+    assert old.runtime is original
+    assert isinstance(original, ContinuousTimeMarkov) and isinstance(
+        updated.runtime, ContinuousTimeMarkov
+    )
+    assert original.generator[1, 0] == 0.25
+    assert updated.runtime.generator[1, 0] == 0.5
