@@ -20,3 +20,6 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
 - Added full-covariance GPS antenna, world velocity and star-tracker
   observations, custom measurement models, innovation diagnostics and IMM
   measurement updates with optional per-mode gating.
+- Added generic square-root prediction, projection and observation updates
+  for user-defined state spaces, controls and noise laws. Davis partitions
+  now belong to the model, including navigation and IMM applications.

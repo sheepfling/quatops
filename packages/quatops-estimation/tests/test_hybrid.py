@@ -12,6 +12,7 @@ from quatops_estimation import eskf, filtering, motion
 from quatops_estimation.aerodynamics import Aerodynamics
 from quatops_estimation.filtering import RootState
 from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.inference import Partition
 
 
 def _state() -> eskf.State:
@@ -280,8 +281,8 @@ def test_body_projection_integrates_attitude_and_speed_conditionally() -> None:
     )
 
 
-def test_hybrid_requires_aerodynamic_dynamics() -> None:
-    with pytest.raises(TypeError, match="aerodynamic"):
+def test_hybrid_requires_declared_partition() -> None:
+    with pytest.raises(TypeError, match="partition"):
         Mode(
             name="coast",
             model=motion.FreeChain(),
@@ -289,3 +290,30 @@ def test_hybrid_requires_aerodynamic_dynamics() -> None:
             probability=1.0,
             algorithm="hybrid",
         )
+
+
+class _Coasting(motion.FreeChain):
+    def prediction_partition(self, state: eskf.Nominal) -> Partition:
+        return Partition(nonlinear=(4,), linear=(0, 1, 2, 3, *range(5, 15)))
+
+    def projection_partition(self, state: eskf.Nominal, *, body: bool) -> Partition:
+        return Partition(nonlinear=(6, 7, 8), linear=tuple(range(6)))
+
+
+def test_non_aerodynamic_hybrid_mode() -> None:
+    state = _state()
+    model = _Coasting()
+    mode = Mode(
+        name="coast", model=model, state=state, probability=1.0, algorithm="hybrid"
+    )
+    bank = Bank(modes=(mode,)).predict(
+        transition=np.ones((1, 1)),
+        dt=0.5,
+        gyro=(0, 0, 0),
+        gyro_std=0,
+        gyro_walk_std=0,
+        accel_walk_std=0,
+    )
+    result = bank.project(frame="world")
+    assert_allclose(result.position, [2, 0.5, 0], atol=1e-14)
+    assert_allclose(result.covariance[:3, :3], np.eye(3) * 0.0125, atol=1e-14)

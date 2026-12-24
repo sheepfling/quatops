@@ -14,8 +14,8 @@ from quatops.python import hamilton
 from . import eskf, filtering
 from ._filter import components, covariance, vector
 from ._sigma import attitude_mean
-from .aerodynamics import Aerodynamics
 from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
+from .inference import Rule
 from .measurements import GpsPosition, MeasurementModel, StarTracker, WorldVelocity
 from .process_noise import ProcessNoise
 
@@ -51,8 +51,11 @@ class Mode:
         if not self.name.strip() or not 0 <= self.probability <= 1:
             raise ValueError("expected a mode name and probability in [0, 1]")
         if self.algorithm == "hybrid":
-            if not isinstance(self.model, Aerodynamics):
-                raise TypeError("hybrid prediction requires an aerodynamic model")
+            if (
+                not isinstance(self.model, eskf.MotionModel)
+                or self.model.prediction_partition(self.state) is None
+            ):
+                raise TypeError("hybrid prediction requires a model partition")
         elif self.algorithm not in get_args(Algorithm.__value__):
             raise ValueError("unknown prediction algorithm")
         if (self.algorithm != "ekf" or self.square_root) and not isinstance(
@@ -258,7 +261,7 @@ class Bank:
         self,
         measurement: MeasurementModel,
         *,
-        algorithm: Algorithm = "ekf",
+        algorithm: Rule = "ekf",
         max_nis: float | None = None,
     ) -> Self:
         """Condition active hypotheses on the same independent observation.

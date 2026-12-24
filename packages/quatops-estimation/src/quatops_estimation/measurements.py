@@ -1,6 +1,5 @@
 """Independent observations for local body-error navigation filters."""
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -10,12 +9,13 @@ from quatops.python import hamilton
 
 from ._filter import components, covariance, vector
 from .eskf import Nominal
+from .inference import NoiseFactor, Observation
 
 __all__ = ["GpsPosition", "MeasurementModel", "StarTracker", "WorldVelocity"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class MeasurementModel(ABC):
+class MeasurementModel(Observation[Nominal]):
     """One observation with additive noise independent of the prior.
 
     Supply a positive definite m×m covariance in residual coordinates.
@@ -43,18 +43,9 @@ class MeasurementModel(ABC):
         object.__setattr__(self, "covariance", r)
         object.__setattr__(self, "noise_factor", factor)
 
-    @property
-    def linear(self) -> bool:
-        """Use the exact local Jacobian for every algorithm when affine."""
-        return False
-
-    @abstractmethod
-    def residual(self, point: Nominal) -> np.ndarray:
-        """Return measured minus predicted as an m-vector in common coordinates."""
-
-    def jacobian(self, point: Nominal) -> np.ndarray | None:
-        """Return the predicted measurement derivative H or use local differences."""
-        return None
+    def noise(self, point: Nominal) -> NoiseFactor:
+        """Reuse the independent sensor factor across hypotheses."""
+        return NoiseFactor(columns=self.noise_factor)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)

@@ -17,6 +17,7 @@ from numpy.typing import ArrayLike
 from quatops.python import hamilton
 
 from ._filter import Correction, components, correct, covariance, van_loan, vector
+from .inference import Partition
 from .process_noise import ProcessNoise
 
 __all__ = [
@@ -295,6 +296,23 @@ class MotionModel(ABC):
     @abstractmethod
     def __call__(self, state: Nominal, dt: float) -> Translation:
         """Advance by dt seconds. Return TranslationStep for an analytic Jacobian."""
+
+    def prediction_partition(self, state: Nominal) -> Partition | None:
+        """Select hybrid sampled axes and remaining constant linear transition axes."""
+        return None
+
+    def projection_partition(self, state: Nominal, *, body: bool) -> Partition | None:
+        """Declare nonlinear and conditionally affine PVA dependencies."""
+        return None
+
+    def acceleration_response(
+        self, state: Nominal, directions: np.ndarray
+    ) -> np.ndarray:
+        """Evaluate exact increments along conditionally affine directions."""
+        base = np.asarray(self.acceleration(state))
+        return np.column_stack(
+            [self.acceleration(state.plus(d)) - base for d in directions.T]
+        )
 
     def propagate_many(self, states: Sequence[Nominal], dt: float) -> list[Translation]:
         """Evaluate ordered sigma points. Optimizations may omit Jacobians and noise."""

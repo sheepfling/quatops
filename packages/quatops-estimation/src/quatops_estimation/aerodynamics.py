@@ -14,6 +14,7 @@ from ._chain import free_flow
 from ._filter import components, covariance, vector
 from .chains import Transition
 from .eskf import MotionModel, Nominal, State, Translation, TranslationStep
+from .inference import Partition
 
 __all__ = ["Aerodynamics", "Load", "Representation"]
 
@@ -290,6 +291,32 @@ class Aerodynamics(MotionModel):
             if state.parameters
             else np.atleast_1d(self.coefficient)
         )
+
+    def prediction_partition(self, state: Nominal) -> Partition:
+        """RK4 intermediate velocities depend on all augmented coordinates."""
+        return Partition(
+            nonlinear=(*range(3, 6), *range(15, state.dimension)),
+            linear=(*range(3), *range(6, 15)),
+        )
+
+    def projection_partition(self, state: Nominal, *, body: bool) -> Partition:
+        """At fixed flow and rotation, coefficients and residuals enter linearly."""
+        return Partition(
+            nonlinear=tuple(range(3, 9 if body else 6)),
+            linear=(*range(3), *range(15, state.dimension)),
+        )
+
+    def acceleration_response(
+        self, state: Nominal, directions: np.ndarray
+    ) -> np.ndarray:
+        """Map affine coefficient and residual columns at fixed flow."""
+        response = np.zeros((3, directions.shape[1]))
+        if state.residual_acceleration is not None:
+            response += directions[15:18]
+        count = len(state.parameters)
+        if count:
+            response += self.net_load(state).coefficient_jacobian @ directions[-count:]
+        return response
 
     def net_load(self, state: Nominal) -> Load:
         """Net acceleration and air-load partials with the current state coefficients."""

@@ -102,7 +102,7 @@ def condition_noise(
     noise_factor: np.ndarray,
     max_nis: float | None,
     *,
-    angle: slice,
+    angle: slice | None = None,
 ) -> Conditioning:
     if max_nis is not None and (not isfinite(max_nis) or max_nis < 0):
         raise ValueError("expected a nonnegative finite gate")
@@ -117,9 +117,10 @@ def condition_noise(
     if isfinite(nis) and (max_nis is None or nis <= max_nis):
         delta = joint[m:, :m] @ white
         posterior = joint[m:, m:]
-        posterior[angle] = (
-            np.asarray(hamilton.so3_right_jacobian(delta[angle])) @ posterior[angle]
-        )
+        if angle is not None:
+            posterior[angle] = (
+                np.asarray(hamilton.so3_right_jacobian(delta[angle])) @ posterior[angle]
+            )
         correction = RootCorrection(delta=delta, columns=posterior)
     return Conditioning(correction=correction, innovation_factor=factor, nis=nis)
 
@@ -152,19 +153,21 @@ def split(
     n = len(factor)
     active = nonlinear + linear
     if (
-        not nonlinear
+        not active
         or any(type(i) is not int or not 0 <= i < n for i in active)
         or len(set(active)) != len(active)
     ):
-        raise ValueError(
-            "expected distinct in-range axes and at least one nonlinear axis"
-        )
+        raise ValueError("expected distinct in-range axes and at least one active axis")
     if active != tuple(range(len(active))):
         order = [*active, *(i for i in range(n) if i not in active)]
         factor = qr_root(factor[order])[np.argsort(order)]
     q = len(nonlinear)
     return Split(
-        cloud=points(factor[:, :q], unscented=False),
+        cloud=points(factor[:, :q], unscented=False)
+        if q
+        else Points(
+            offsets=np.zeros((1, n)), mean_weights=np.ones(1), scales=np.ones(1)
+        ),
         linear=factor[:, q : len(active)],
         invariant=factor[:, len(active) :],
     )
