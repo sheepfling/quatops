@@ -5,6 +5,9 @@
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.
 
+- Added joint body thrust and mass estimation, rotating loads with shared
+  gyro noise, and configurable layered atmospheric density. Navigation
+  predictions with body loads now account for rotation within the interval.
 - Added composable forces, including central gravity, optional J₂, uniform
   gravity, prescribed body thrust and CSAC/CVAC in a rotating exponential
   atmosphere. RK4 propagates the joint position and velocity derivatives.

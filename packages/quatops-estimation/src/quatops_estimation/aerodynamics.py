@@ -1,8 +1,10 @@
 """World-frame aerodynamic translation under interval-held conditions."""
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from math import exp, hypot, isfinite
+from itertools import pairwise
+from math import exp, hypot, isfinite, log
 from typing import Literal, Self, get_args
 
 import numpy as np
@@ -18,7 +20,14 @@ from .eskf import MotionModel, Nominal, State, Translation, TranslationStep
 from .forces import Force, ForceEvaluation
 from .inference import Partition
 
-__all__ = ["Aerodynamics", "ExponentialAtmosphere", "Load", "Representation"]
+__all__ = [
+    "Aerodynamics",
+    "DensityLevel",
+    "ExponentialAtmosphere",
+    "LayeredAtmosphere",
+    "Load",
+    "Representation",
+]
 
 type Representation = Literal["scalar", "cartesian", "vtc"]
 
@@ -288,16 +297,37 @@ class Aerodynamics(MotionModel, Force):
         """Air loads depend on velocity and estimated coefficients."""
         return (
             *range(3, 6),
-            *range(state.dimension - len(state.parameters), state.dimension),
+            *(
+                i
+                for i, name in enumerate(
+                    state.parameters, state.dimension - len(state.parameters)
+                )
+                if name in self._names()
+            ),
         )
 
     def evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
-        """Supply air load and configured external acceleration for composition."""
-        load = self._load(np.asarray(state.velocity), self._coefficients(state))
+        """Use selected air coefficients, allowing unrelated force parameters."""
+        names = self._names()
+        axes = {
+            k: i
+            for i, k in enumerate(
+                state.parameters, state.dimension - len(state.parameters)
+            )
+        }
+        estimated = any(k in axes for k in names)
+        if estimated and not all(k in axes for k in names):
+            raise ValueError("incomplete aerodynamic parameters")
+        alpha = (
+            np.array([state.parameters[k] for k in names])
+            if estimated
+            else np.atleast_1d(self.coefficient)
+        )
+        load = self._load(np.asarray(state.velocity), alpha)
         jacobian = np.zeros((3, state.dimension))
         jacobian[:, 3:6] = load.velocity_jacobian
-        if state.parameters:
-            jacobian[:, -len(state.parameters) :] = load.coefficient_jacobian
+        if estimated:
+            jacobian[:, [axes[k] for k in names]] = load.coefficient_jacobian
         return ForceEvaluation(
             acceleration=load.acceleration + self.external_acceleration,
             jacobian=jacobian,
@@ -426,23 +456,177 @@ class ExponentialAtmosphere(Force):
         r = hypot(*state.position)
         if not isfinite(r) or r < self.radius:
             raise ValueError("atmosphere requires an exterior position")
-        position = np.asarray(state.position)
         density = self.air.density * exp(-(r - self.radius) / self.scale_height)
-        spin = np.asarray(hamilton.skew_matrix(self.angular_velocity))
-        local = replace(
+        return _air_term(
             self.air,
-            density=density,
-            wind=components(self.air.wind + spin @ position),
-            external_acceleration=(0.0, 0.0, 0.0),
+            state,
+            elapsed,
+            self.angular_velocity,
+            density,
+            -1 / self.scale_height,
         )
-        term = local.evaluate(state, elapsed)
-        # Only air acceleration scales with density. The gradient of log
-        # density stays finite even when the exponential underflows to zero.
-        gradient = -(position / r) / self.scale_height
-        term.jacobian[:, :3] = (
-            np.outer(term.acceleration, gradient) - term.jacobian[:, 3:6] @ spin
+
+
+def _air_term(
+    air: Aerodynamics,
+    state: Nominal,
+    elapsed: float,
+    angular_velocity: hamilton.Vector,
+    density: float,
+    slope: float,
+) -> ForceEvaluation:
+    position = np.asarray(state.position)
+    spin = np.asarray(hamilton.skew_matrix(angular_velocity))
+    local = replace(
+        air,
+        density=density,
+        wind=components(air.wind + spin @ position),
+        external_acceleration=(0.0, 0.0, 0.0),
+    )
+    term = local.evaluate(state, elapsed)
+    gradient = slope * (position / hypot(*state.position))
+    term.jacobian[:, :3] = (
+        np.outer(term.acceleration, gradient) - term.jacobian[:, 3:6] @ spin
+    )
+    return ForceEvaluation(
+        acceleration=term.acceleration + air.external_acceleration,
+        jacobian=term.jacobian,
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DensityLevel:
+    """Geometric altitude in meters and positive density in kg/m³."""
+
+    altitude: float
+    density: float
+
+    def __post_init__(self) -> None:
+        """Require finite values suitable for logarithmic interpolation."""
+        if (
+            not isfinite(self.altitude)
+            or not isfinite(self.density)
+            or self.density <= 0
+        ):
+            raise ValueError("expected finite altitude and positive finite density")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LayeredAtmosphere(Force):
+    """Rotating spherical atmosphere with log-linear density versus altitude.
+
+    The table replaces air.density. Air wind is additive to rigid rotation
+    in rad/s. At knots use the upper layer's derivative except at the top.
+    """
+
+    air: Aerodynamics
+    radius: float
+    levels: Sequence[DensityLevel]
+    angular_velocity: hamilton.Vector = (0.0, 0.0, 0.0)
+
+    def __post_init__(self) -> None:
+        """Snapshot ordered levels and check their radial domain."""
+        levels = tuple(self.levels)
+        if (
+            not isfinite(self.radius)
+            or self.radius <= 0
+            or len(levels) < 2
+            or self.radius + levels[0].altitude <= 0
+            or any(a.altitude >= b.altitude for a, b in pairwise(levels))
+        ):
+            raise ValueError("expected a positive radius and increasing density levels")
+        object.__setattr__(self, "levels", levels)
+        object.__setattr__(
+            self, "angular_velocity", components(vector(self.angular_velocity))
         )
-        return ForceEvaluation(
-            acceleration=term.acceleration + self.air.external_acceleration,
-            jacobian=term.jacobian,
+
+    @classmethod
+    def standard(
+        cls,
+        *,
+        air: Aerodynamics,
+        radius: float,
+        angular_velocity: hamilton.Vector = (0.0, 0.0, 0.0),
+    ) -> Self:
+        """Use selected U.S. Standard Atmosphere 1976 densities from 0 to 500 km."""
+        # Geometric km and kg/m³ from https://www.pdas.com/bigtables.html Table 1.
+        samples = {
+            0: 1.225,
+            5: 0.73643,
+            10: 0.41351,
+            15: 0.19476,
+            20: 0.08891,
+            25: 0.040084,
+            30: 0.018410,
+            35: 0.0084634,
+            40: 0.0039957,
+            45: 0.0019663,
+            50: 0.0010269,
+            55: 0.00056810,
+            60: 0.00030968,
+            65: 0.00016321,
+            70: 0.000082829,
+            75: 3.9921e-5,
+            80: 1.8458e-5,
+            85: 8.2195e-6,
+            90: 3.4400e-6,
+            95: 1.3873e-6,
+            100: 5.6044e-7,
+            110: 9.6734e-8,
+            120: 2.2199e-8,
+            130: 8.1494e-9,
+            150: 2.0752e-9,
+            175: 6.3382e-10,
+            200: 2.5407e-10,
+            250: 6.0706e-11,
+            300: 1.9159e-11,
+            400: 2.8028e-12,
+            500: 5.2148e-13,
+        }
+        return cls(
+            air=air,
+            radius=radius,
+            angular_velocity=angular_velocity,
+            levels=tuple(
+                DensityLevel(altitude=k * 1000, density=v) for k, v in samples.items()
+            ),
+        )
+
+    def dependencies(self, state: Nominal) -> tuple[int, ...]:
+        """Include position through density and rotating wind."""
+        return (0, 1, 2, *self.air.dependencies(state))
+
+    def _layer(self, altitude: float) -> int:
+        if not self.levels[0].altitude <= altitude <= self.levels[-1].altitude:
+            raise ValueError("altitude outside density profile")
+        return min(
+            bisect_right(self.levels, altitude, key=lambda s: s.altitude) - 1,
+            len(self.levels) - 2,
+        )
+
+    def _slope(self, i: int) -> float:
+        a, b = self.levels[i], self.levels[i + 1]
+        return (log(b.density) - log(a.density)) / (b.altitude - a.altitude)
+
+    def density(self, altitude: float) -> float:
+        """Return density at geometric altitude in meters, rejecting extrapolation."""
+        i = self._layer(altitude)
+        return self._interpolate(altitude, i, self._slope(i))
+
+    def _interpolate(self, altitude: float, i: int, slope: float) -> float:
+        a = self.levels[i]
+        return exp(log(a.density) + slope * (altitude - a.altitude))
+
+    def evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
+        """Evaluate the load with density and rotation sensitivities."""
+        h = hypot(*state.position) - self.radius
+        i = self._layer(h)
+        slope = self._slope(i)
+        return _air_term(
+            self.air,
+            state,
+            elapsed,
+            self.angular_velocity,
+            self._interpolate(h, i, slope),
+            slope,
         )

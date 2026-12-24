@@ -8,7 +8,7 @@
 - [Inertial ESKF](packages/quatops-estimation/README.md#inertial-navigation) estimates position, velocity, Hamilton attitude and both IMU biases with known gravity.
 - [Verify custom models](packages/quatops-estimation/README.md#verify-a-custom-model) with `quatops_estimation.verification` and [replay independent truth](packages/quatops-estimation/README.md#replay-a-custom-model-against-truth) for NEES, NIS and observability.
 - [Compare filter rules](packages/quatops-estimation/README.md#compare-filter-rules) with `quatops_estimation.ensemble.compare` for paired Monte Carlo trials and filter timings.
-- [Force composition](packages/quatops-estimation/README.md#compose-forces) combines two-body gravity, J₂, prescribed thrust and air loads in an inertial frame.
+- [Force composition](packages/quatops-estimation/README.md#compose-forces) combines two-body gravity, J₂, prescribed or estimated body thrust and layered air loads in an inertial frame.
 - [Vehicle motion](packages/quatops-estimation/README.md#vehicle-motion-models) covers custom translation, quadratic drag and wheel-driven bicycle motion.
 - [Attitude MEKF](packages/quatops-estimation/README.md) estimates Hamilton attitude and gyro bias.
 - [Qualification](qualification/README.md) covers simulation and consistency tests.

@@ -262,10 +262,12 @@ class TranslationStep(Translation):
     acceleration (omit to hold constant), then all named parameters.
     Jacobian columns follow State order. Independent discrete noise
     follows the output order on both axes.
-    Arrays are snapshotted at construction.
+    gyro_jacobian differentiates these outputs against the held rate sample
+    for joint translation and attitude noise. Arrays are snapshotted at construction.
     """
 
     jacobian: np.ndarray
+    gyro_jacobian: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         """Validate the linearization in addition to the model outputs."""
@@ -286,6 +288,17 @@ class TranslationStep(Translation):
         j = j.astype(float, copy=True)
         j.flags.writeable = False
         object.__setattr__(self, "jacobian", j)
+        if self.gyro_jacobian is not None:
+            g = np.asarray(self.gyro_jacobian)
+            if (
+                g.shape != (rows, 3)
+                or g.dtype.kind not in "iuf"
+                or not np.isfinite(g).all()
+            ):
+                raise ValueError("invalid translation gyro Jacobian")
+            g = g.astype(float, copy=True)
+            g.flags.writeable = False
+            object.__setattr__(self, "gyro_jacobian", g)
 
 
 class MotionModel(ABC):
@@ -296,6 +309,10 @@ class MotionModel(ABC):
     @abstractmethod
     def __call__(self, state: Nominal, dt: float) -> Translation:
         """Advance by dt seconds. Return TranslationStep for an analytic Jacobian."""
+
+    def with_gyro(self, gyro: hamilton.Vector) -> Self:
+        """Bind a held raw rate sample for models with rotating translation loads."""
+        return self
 
     def prediction_partition(self, state: Nominal) -> Partition | None:
         """Select hybrid sampled axes and remaining constant linear transition axes."""
@@ -540,7 +557,7 @@ def predict(
 def predict_motion(
     state: State,
     *,
-    model: TranslationModel,
+    model: TranslationModel | MotionModel,
     gyro: ArrayLike,
     dt: float,
     gyro_std: float,
@@ -556,6 +573,8 @@ def predict_motion(
     Optional process_noise adds independent discrete noise after the model.
     The gyro uses a held sample and both bias walks enter at interval end.
     """
+    if isinstance(model, MotionModel):
+        model = model.with_gyro(components(vector(gyro)))
     dynamics = motion_dynamics(
         state,
         translation=model(state, dt),
@@ -647,7 +666,16 @@ def motion_dynamics(
         phi[_ANGLE, _ANGLE] = np.asarray(hamilton.to_rotation_matrix(step)).T
         phi[_ANGLE, _GYRO] = -rate_map
     p = np.zeros((size, size))
-    p[_ANGLE, _ANGLE] += gyro_std**2 * (rate_map @ rate_map.T)
+    if (
+        isinstance(translation, TranslationStep)
+        and translation.gyro_jacobian is not None
+    ):
+        joint = np.zeros((size, 3))
+        joint[rows] = translation.gyro_jacobian
+        joint[_ANGLE] = rate_map
+        p += gyro_std**2 * (joint @ joint.T)
+    else:
+        p[_ANGLE, _ANGLE] += gyro_std**2 * (rate_map @ rate_map.T)
     p[_ACCEL, _ACCEL] += dt * accel_walk_std**2 * np.eye(3)
     p[_GYRO, _GYRO] += dt * gyro_walk_std**2 * np.eye(3)
     if translation.noise is not None:

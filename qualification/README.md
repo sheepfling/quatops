@@ -721,6 +721,57 @@ observed error. A model can fit the aided segment and extrapolate poorly.
 These synthetic cases exercise fixed assumptions during each trial. They
 do not qualify automatic model switching or establish field performance.
 
+## Synthetic Friendship 7 replay
+
+After [quick setup](#everyday-development), run the [mission](friendship.py).
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship --seed 41
+```
+
+One continuous IMM carries the estimate from the surface to sea-level
+crossing. The JSON gives posterior vector RMSE, endpoint probabilities,
+outages and the retrofire mode's thrust and mass estimates at cutoff.
+[NASA's Friendship 7 account](https://www.nasa.gov/mission/mercury-atlas-6-friendship-7/)
+provides the historical sequence and three-orbit framing. The trajectory,
+timings, forces, observations and transition schedule are synthetic.
+Use this as a regression fixture. Historical telemetry, Earth oblateness,
+weather, staging transients and parachute inflation are outside its scope.
+
+| Phase | Truth | Available hypotheses |
+|---|---|---|
+| Ascent | 400 s smooth climb to 200 km, increasing angular rate | Prescribed thrust with drag, or coast |
+| Coast | Three circular two-body laps, 270 epochs with 33 missing fixes | Scheduled coast only |
+| Retrofire | 36 s tangential braking with mass loss | Estimated thrust and mass, or coast |
+| Entry | Unpowered inertial integration with drag | Coast or capsule after a five-second cutoff window |
+| Chute | Higher drag from the first epoch below 3 km to sea level | Capsule or canopy below 5 km estimated altitude |
+
+The ascent commands come from the prescribed trajectory. During descent
+the simulation changes sampling cadence with altitude. Eligibility uses
+the estimated altitude. A scheduled candidate pair allows a 1% switch
+per sample in each direction. A mode leaving the active set distributes
+its mass evenly among the available modes. Cutoff keeps retrofire and
+coast in competition for five seconds. A lone eligible hypothesis has
+probability one by construction. This is a scheduled filter with
+measurement-based discrimination within windows, so endpoint weights
+alone do not establish autonomous phase recognition.
+
+The synthetic gyro is exact. Each available fix supplies independent
+world position and velocity errors of 3 m and 0.15 m/s per component.
+The filter integrates RK4 sensitivities. Reference return motion uses
+SciPy DOP853 with the same tabulated density profile and a sea-level
+root solve. A constant-density extension to −1 km accommodates intermediate
+stages and near-surface estimation errors. Both paths assume rigid
+atmospheric rotation. This shared environment limits the ability to
+detect atmospheric modeling error.
+
+Retrofire starts with body y thrust −4,950 N and mass 1,510 kg in the filter,
+versus −5,000 N and 1,500 kg in truth. Both consume 1 kg/s. Seed 41 yields
+about −4,974 N and 1,461 kg at cutoff against −5,000 N and 1,464 kg.
+Only the ratio is directly measured through acceleration. The reported
+marginal standard deviations are conditional on the chosen prior and
+model. One replay cannot establish statistical calibration.
+
 ## Orbital coast
 
 After [quick setup](#everyday-development), replay three synthetic laps.

@@ -1,9 +1,10 @@
 """Composable world-frame accelerations for inertial Cartesian navigation."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from math import hypot, isfinite
+from typing import Self
 
 import numpy as np
 
@@ -12,7 +13,7 @@ from quatops.python import hamilton
 from ._filter import components, vector
 from ._integration import rk4
 from ._transform import checked_matrix
-from .eskf import MotionModel, Nominal, TranslationStep
+from .eskf import MotionModel, Nominal, State, TranslationStep
 from .inference import Partition
 
 __all__ = [
@@ -41,6 +42,10 @@ class Force(ABC):
     @abstractmethod
     def evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
         """Evaluate at a stage state and seconds since the interval began."""
+
+    def parameter_rates(self, state: Nominal) -> dict[str, float]:
+        """Supply constant, state-independent rates of owned additive parameters."""
+        return {}
 
     def dependencies(self, state: Nominal) -> tuple[int, ...]:
         """Return all potentially influential axes, conservatively all by default."""
@@ -129,10 +134,10 @@ class CentralGravity(Force):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BodyThrust(Force):
-    """Body thrust in N with supplied interval-start mass and constant mass loss.
+    """Body thrust in N and initial mass in kg, with fixed kg/s consumed.
 
-    Mass is prescribed in kg and flow in kg/s. Supply the new mass on each
-    interval. Attitude is held at the start orientation during translation.
+    Call initialize for persistent estimated thrust and mass. Otherwise
+    supply the interval-start mass for every prediction.
     """
 
     thrust: hamilton.Vector
@@ -150,44 +155,96 @@ class BodyThrust(Force):
         ):
             raise ValueError("expected positive mass and nonnegative finite mass flow")
 
+    def initialize(self, state: State, *, prior: np.ndarray) -> State:
+        """Append body thrust x/y/z and mass with a joint 4×4 prior in N and kg."""
+        return state.with_parameters(
+            dict(zip(_BURN, (*self.thrust, self.mass), strict=True)), prior=prior
+        )
+
+    def parameter_rates(self, state: Nominal) -> dict[str, float]:
+        """Deplete estimated mass while retaining all three body thrust components."""
+        return {"mass_kg": -self.mass_flow} if self._estimated(state) else {}
+
+    def _estimated(self, state: Nominal) -> bool:
+        count = sum(name in state.parameters for name in _BURN)
+        if count not in (0, 4):
+            raise ValueError("incomplete thrust and mass parameters")
+        return count == 4
+
     def dependencies(self, state: Nominal) -> tuple[int, ...]:
-        """Thrust direction depends on body attitude."""
-        return (6, 7, 8)
+        """Include all estimated propulsion coordinates and body angles."""
+        start = state.dimension - len(state.parameters)
+        return (
+            6,
+            7,
+            8,
+            *(i for i, name in enumerate(state.parameters, start) if name in _BURN),
+        )
 
     def evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
-        """Rotate specific thrust and differentiate with respect to local body angle."""
-        mass = self.mass - elapsed * self.mass_flow
+        """Use stage mass when estimated and elapsed-time depletion otherwise."""
+        estimated = self._estimated(state)
+        mass = (
+            state.parameters["mass_kg"]
+            if estimated
+            else self.mass - elapsed * self.mass_flow
+        )
         if not isfinite(elapsed) or elapsed < 0 or mass <= 0:
             raise ValueError(
                 "expected nonnegative elapsed time and positive remaining mass"
             )
+        force = (
+            np.array([state.parameters[k] for k in _BURN[:3]])
+            if estimated
+            else np.asarray(self.thrust)
+        )
         rotation = np.asarray(hamilton.to_rotation_matrix(state.attitude))
-        specific = np.asarray(self.thrust) / mass
+        specific = force / mass
+        acceleration = rotation @ specific
         jacobian = np.zeros((3, state.dimension))
         jacobian[:, 6:9] = -rotation @ hamilton.skew_matrix(specific)
-        return ForceEvaluation(acceleration=rotation @ specific, jacobian=jacobian)
+        if estimated:
+            axes = {
+                name: i
+                for i, name in enumerate(
+                    state.parameters, state.dimension - len(state.parameters)
+                )
+            }
+            jacobian[:, [axes[k] for k in _BURN[:3]]] = rotation / mass
+            jacobian[:, axes["mass_kg"]] = -acceleration / mass
+        return ForceEvaluation(acceleration=acceleration, jacobian=jacobian)
+
+
+_BURN = ("thrust_x", "thrust_y", "thrust_z", "mass_kg")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TranslationalDynamics(MotionModel):
     """Integrate summed accelerations and their coupled sensitivities by RK4.
 
-    One interval holds attitude, biases, residual acceleration and named
-    parameters fixed across all substeps. Split at control changes and use short intervals to
-    resolve attitude changes. The navigation predictor advances rotation.
+    Navigation predictors bind the raw gyro sample automatically. For direct
+    calls use with_gyro or leave gyro unset to hold attitude fixed. Split at
+    control changes. Biases and residual acceleration are held across substeps.
     """
 
     forces: Sequence[Force]
     substeps: int = 1
+    gyro: hamilton.Vector | None = None
 
     def __post_init__(self) -> None:
         """Fix the membership and order of the force combination."""
         if type(self.substeps) is not int or self.substeps < 1:
             raise ValueError("expected positive integer substeps")
+        if self.gyro is not None:
+            object.__setattr__(self, "gyro", components(vector(self.gyro)))
         terms = tuple(self.forces)
         if not terms:
             raise ValueError("expected at least one Force")
         object.__setattr__(self, "forces", terms)
+
+    def with_gyro(self, gyro: hamilton.Vector) -> Self:
+        """Use a raw body rate in rad/s for attitude at each integration stage."""
+        return replace(self, gyro=gyro)
 
     def _evaluate(self, state: Nominal, elapsed: float) -> ForceEvaluation:
         acceleration = np.zeros(3)
@@ -210,6 +267,8 @@ class TranslationalDynamics(MotionModel):
         active = {axis for term in self.forces for axis in term.dependencies(state)}
         if any(type(i) is not int or not 0 <= i < state.dimension for i in active):
             raise ValueError("invalid force dependency")
+        if self.gyro is not None and active.intersection(range(6, 9)):
+            active.update(range(12, 15))
         if active.intersection(range(3)):
             active.update(range(3, 6))
         if active.intersection(range(6)) and state.residual_acceleration is not None:
@@ -234,19 +293,53 @@ class TranslationalDynamics(MotionModel):
         if not isfinite(dt) or dt <= 0:
             raise ValueError("expected positive finite dt")
         n = state.dimension
-        # The first column carries PV, the remaining columns its Jacobian.
+        parameter_rates: dict[str, float] = {}
+        for force in self.forces:
+            changes = force.parameter_rates(state)
+            if (
+                parameter_rates.keys() & changes.keys()
+                or not changes.keys() <= state.parameters.keys()
+            ):
+                raise ValueError(
+                    "parameter rates require distinct existing state coordinates"
+                )
+            parameter_rates.update(changes)
+
+        def parameters(t: float) -> Mapping[str, float]:
+            if not parameter_rates:
+                return state.parameters
+            return {
+                k: v + t * parameter_rates.get(k, 0.0)
+                for k, v in state.parameters.items()
+            }
+
+        rotating = self.gyro is not None and any(
+            set(force.dependencies(state)).intersection(range(6, 9))
+            for force in self.forces
+        )
+        rate = np.asarray(self.gyro) - state.gyro_bias if rotating else None
+        # PV, local variational columns, then optional raw gyro sensitivity.
         initial = np.column_stack(
-            [np.asarray((*state.position, *state.velocity)), np.eye(6, n)]
+            [
+                np.asarray((*state.position, *state.velocity)),
+                np.eye(6, n + 3 if rotating else n),
+            ]
         )
 
         def rhs(elapsed: float, stage: np.ndarray) -> np.ndarray:
+            angle = rate * elapsed if rate is not None else None
+            attitude = (
+                state.attitude
+                if angle is None
+                else hamilton.boxplus(state.attitude, angle, frame="body")
+            )
             point = Nominal(
                 position=components(stage[:3, 0]),
                 velocity=components(stage[3:, 0]),
-                attitude=state.attitude,
+                attitude=attitude,
                 accel_bias=state.accel_bias,
                 gyro_bias=state.gyro_bias,
-                parameters=state.parameters,
+                parameters=parameters(elapsed),
                 residual_acceleration=state.residual_acceleration,
             )
             term = self._evaluate(point, elapsed)
@@ -254,7 +347,19 @@ class TranslationalDynamics(MotionModel):
             rates[:3] = stage[3:]
             rates[3:, 0] = term.acceleration
             rates[3:, 1:] = term.jacobian[:, :6] @ stage[:, 1:]
-            rates[3:, 7:] += term.jacobian[:, 6:]
+            direct = term.jacobian[:, 6:]
+            if angle is not None:
+                body = direct[:, :3].copy()
+                direct[:, :3] = (
+                    body
+                    @ np.asarray(
+                        hamilton.to_rotation_matrix(hamilton.from_rotvec(angle))
+                    ).T
+                )
+                gyro = body @ np.asarray(hamilton.so3_right_jacobian(angle)) * elapsed
+                direct[:, 6:9] -= gyro
+                rates[3:, -3:] += gyro
+            rates[3:, 7 : n + 1] += direct
             return rates
 
         final = initial
@@ -263,12 +368,15 @@ class TranslationalDynamics(MotionModel):
             final = rk4(final, h, rhs, start=i * h)
         count = len(state.parameters)
         jacobian = np.eye(6 + count, n)
-        jacobian[:6] = final[:, 1:]
+        jacobian[:6] = final[:, 1 : n + 1]
         if count:
             jacobian[6:] = np.eye(n)[-count:]
         return TranslationStep(
             position=components(final[:3, 0]),
             velocity=components(final[3:, 0]),
-            parameters=state.parameters,
+            parameters=parameters(dt),
+            gyro_jacobian=np.pad(final[:, -3:], ((0, count), (0, 0)))
+            if rotating
+            else None,
             jacobian=jacobian,
         )

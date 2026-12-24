@@ -140,6 +140,7 @@ def predict[T: (State, RootState)](
     """
     base = _point(state)
     rate = vector(gyro)
+    model = model.with_gyro(components(rate))
     dynamics = eskf.motion_dynamics(
         base,
         translation=model(base, dt),

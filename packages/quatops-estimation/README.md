@@ -446,10 +446,13 @@ advanced = filtering.predict(
 
 - `BodyThrust` uses body newtons, interval-start kg and kg/s consumed.
   Update the prescribed mass before each subsequent interval and before
-  projecting endpoint acceleration. Thrust uses the starting Hamilton
-  body-to-world attitude. Split at cutoff and shorten intervals for changing
-  orientation. RK4 substeps resolve forces and mass within an interval.
-  Gyro integration and additive process noise run once per prediction.
+  projecting endpoint acceleration, or initialize the estimates below.
+  Navigation prediction rotates thrust at each RK4 stage using the same
+  bias-corrected held gyro sample as attitude propagation. Position,
+  velocity and attitude share its noise, including cross-covariances.
+  Split at cutoff and changes of rate or thrust. For standalone calls use
+  `powered.with_gyro(raw_rate)(vehicle, dt)`. An unbound standalone call
+  holds attitude fixed. Substeps refine the integration within a sample.
 - Supply an existing `Aerodynamics` directly for prescribed density and
   wind. Its configured external acceleration remains active. Avoid counting
   gravity twice. For local flat-world experiments use `UniformGravity`.
@@ -469,6 +472,47 @@ advanced = filtering.predict(
   that can influence the term throughout a step. Hybrid samples all axes by
   default. See the [spring example and derivative checks](tests/test_forces.py)
   and [three-orbit outage study](../../qualification/README.md#orbital-coast).
+
+### Estimate thrust and mass
+
+Use `BodyThrust.initialize` for a constant body thrust vector with uncertain
+components and uncertain starting mass. Continue the powered example.
+
+```python
+from quatops_estimation.aerodynamics import LayeredAtmosphere
+
+layers = LayeredAtmosphere.standard(
+    air=air, radius=radius, angular_velocity=(0., 0., 7.292115e-5),
+)
+turning = TranslationalDynamics(forces=[gravity, layers, burn], substeps=4)
+estimate = burn.initialize(vehicle, prior=np.diag([25.**2] * 3 + [2.**2]))
+estimate = filtering.predict(
+    estimate, model=turning, dt=0.1, gyro=(0., 0., 0.25),
+    gyro_std=0.001, gyro_walk_std=0., accel_walk_std=0.,
+)
+assert np.isclose(estimate.parameters["mass_kg"], 99.97)
+```
+
+- Initialize once on a state without named parameters. The joint prior
+  follows `thrust_x`, `thrust_y`, `thrust_z` (N) and `mass_kg` (kg).
+  Prediction consumes mass at the supplied kg/s. Aiding corrects all four
+  coordinates through their correlations. The state values take precedence
+  over the configured starting values. Ensure all samples retain positive
+  mass. The additive Gaussian state has no positivity constraint.
+- Velocity measurements mainly constrain the thrust-to-mass ratio.
+  Use independent mass or thrust information to separate them. The model
+  assumes a known flow rate. Drop burn parameters on shutdown using
+  `without_parameters()` when no longer needed.
+- `LayeredAtmosphere.standard` uses selected geometric-altitude densities
+  from [U.S. Standard Atmosphere 1976, Table 1](https://www.pdas.com/bigtables.html)
+  with log-linear interpolation from 0 to 500 km. To supply a local profile,
+  pass increasing `DensityLevel(altitude=..., density=...)` records in m
+  and kg/m³ to `LayeredAtmosphere(..., levels=...)`. Its absolute densities
+  replace `air.density`. Include margin for sigma points and stage states.
+  Out-of-range heights raise `ValueError`. At a knot the gradient follows
+  the higher layer except at the upper endpoint.
+- See the [scheduled IMM mission](../../qualification/README.md#synthetic-friendship-7-replay)
+  for model entry, noisy corrections and a complete simulated descent.
 
 ## Inertial navigation
 
