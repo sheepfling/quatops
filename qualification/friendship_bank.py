@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, field, replace
 from itertools import batched, groupby
 from json import dumps
 from math import degrees, sqrt
+from pathlib import Path
 from typing import get_args
 
 import numpy as np
@@ -13,6 +14,7 @@ from scipy.spatial.transform import Rotation
 from qualification import _imu_study as imu
 from qualification import friendship as flight
 from qualification import friendship_imu as replay
+from qualification._flight_trace import Recorder
 from qualification._preintegration import Integration, statistics
 from qualification.friendship import DragModel, FlightRates, Phase
 from qualification.friendship_ensemble import _SpecificForce
@@ -217,7 +219,13 @@ class _Block:
         )
 
 
-def _advance(bank: Bank, block: _Block, s: Sample, model: _Launch) -> Bank:
+def _advance(
+    bank: Bank,
+    block: _Block,
+    s: Sample,
+    model: _Launch,
+    recorder: Recorder | None = None,
+) -> Bank:
     phase = s.phase
     dt = block.dt
     burn = phase is Phase.RETRO or (phase is Phase.ENTRY and s.phase_seconds <= 5.0)
@@ -259,6 +267,8 @@ def _advance(bank: Bank, block: _Block, s: Sample, model: _Launch) -> Bank:
             return replace(mode, state=replace(mode.state, covariance=p))
 
         bank = replace(bank, modes=tuple(map(inject, bank.modes)))
+    if recorder:
+        recorder.predict(bank)
     if phase is Phase.ASCENT:
         return bank
     reading = np.asarray(
@@ -279,7 +289,7 @@ def _advance(bank: Bank, block: _Block, s: Sample, model: _Launch) -> Bank:
         else _AirReading(reading=reading, covariance=covariance)
     )
     if integration is None:
-        return bank.update(source)
+        return bank.update(source, on_mode=recorder.force.append if recorder else None)
 
     def condition(mode: Mode) -> MeasurementModel:
         state = mode.state
@@ -295,7 +305,7 @@ def _advance(bank: Bank, block: _Block, s: Sample, model: _Launch) -> Bank:
             covariance=source.covariance - whitened.T @ whitened,
         )
 
-    return bank.update(condition)
+    return bank.update(condition, on_mode=recorder.force.append if recorder else None)
 
 
 def run(
@@ -304,15 +314,24 @@ def run(
     algorithm: MotionAlgorithm = "ekf",
     square_root: bool = False,
     profile_noise: bool = False,
+    trace: Path | None = None,
 ) -> Report:
-    """Compare prediction rules with common EKF corrections and scheduled phase eligibility."""
+    """Compare predictions with common EKF corrections and scheduled eligibility.
+
+    Set trace to write a compressed NumPy archive of block diagnostics on
+    completion. An existing file at that path is replaced.
+    """
     bank = _initial(mission, algorithm, square_root, profile_noise)
+    recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission.seed)
     results = []
     ignition = cutoff = drag = deployment = None
     premature = False
     state = bank.estimate()
-    for phase, history in groupby(replay.samples(mission), key=lambda s: s.phase):
+    for phase, history in groupby(
+        replay.samples(mission, capture_bias=recorder is not None),
+        key=lambda s: s.phase,
+    ):
         count = fixes = stars = 0
         peak = 0.0
         nis = None
@@ -334,28 +353,45 @@ def run(
             dt = block.dt
             duration += dt
             model = block.model()
-            delta = model.acceleration(state) - truth / dt
+            reconstructed = np.asarray(model.acceleration(state))
+            delta = reconstructed - truth / dt
             accel += dt * float(delta @ delta)
-            bank = _advance(bank, block, sample, model)
+            bank = _advance(bank, block, sample, model, recorder)
             fix = aiding.fix(sample)
             if fix is not None:
                 prior = bank.estimate()
                 innovation = np.concatenate(
                     [fix.position - prior.position, fix.velocity - prior.velocity]
                 )
-                nis = imu.score(
-                    innovation,
-                    prior.covariance[:6, :6] + np.diag(np.repeat([3.0**2, 0.15**2], 3)),
+                innovation_covariance = prior.covariance[:6, :6] + np.diag(
+                    np.repeat([3.0**2, 0.15**2], 3)
                 )
+                nis = imu.score(innovation, innovation_covariance)
+                if recorder:
+                    recorder.pv = np.linalg.solve(
+                        np.linalg.cholesky(innovation_covariance), innovation
+                    )
                 bank = bank.observe_position(fix.position, std=3.0).observe_velocity(
                     fix.velocity, std=0.15
                 )
                 fixes += 1
             star = aiding.star(sample)
             if star is not None:
+                if recorder:
+                    recorder.tracker(bank.estimate(), star, 0.005)
                 bank = bank.observe_attitude(star, std=0.005)
                 stars += 1
             state = bank.estimate()
+            if recorder:
+                recorder.record(
+                    sample=sample,
+                    bank=bank,
+                    state=state,
+                    start=block.start,
+                    dt=dt,
+                    acceleration=truth / dt,
+                    reconstructed=reconstructed,
+                )
             weights = dict.fromkeys(Phase, 0.0)
             for mode in bank.modes:
                 weights[flight._phase(mode)] += mode.probability
@@ -420,6 +456,14 @@ def run(
                 velocity_m_s=sqrt(velocity / duration),
             )
         )
+    if recorder and trace:
+        recorder.save(
+            trace,
+            mission,
+            algorithm=algorithm,
+            square_root=square_root,
+            profile_noise=profile_noise,
+        )
     return Report(
         mission=mission,
         algorithm=algorithm,
@@ -456,7 +500,12 @@ def _main() -> None:
         action="store_true",
         help="Preintegrate the selected instrument covariance",
     )
+    parser.add_argument(
+        "--trace", type=Path, help="Save block diagnostics to a NumPy archive"
+    )
     args = parser.parse_args()
+    if args.matrix and args.trace:
+        parser.error("--trace needs one prediction configuration per file")
     mission = Mission(
         orbits=args.orbits, hz=args.hz, profile=args.profile, seed=args.seed
     )
@@ -471,6 +520,7 @@ def _main() -> None:
                 mission,
                 algorithm=rule,
                 square_root=root,
+                trace=args.trace,
                 profile_noise=args.profile_noise,
             )
             print(dumps(asdict(report), allow_nan=False), flush=True)

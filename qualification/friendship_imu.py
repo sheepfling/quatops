@@ -52,6 +52,7 @@ class Sample:
     attitude: Rotation
     acceleration: np.ndarray
     phase_seconds: float
+    bias: np.ndarray | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -97,7 +98,7 @@ def _gravity(position: np.ndarray) -> np.ndarray:
     return -flight._MU * position / np.linalg.norm(position) ** 3
 
 
-def samples(mission: Mission) -> Iterator[Sample]:
+def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]:
     """Stream SI measurements with one sensor realization from launch to landing."""
     history = flight._history(Conditions(orbits=mission.orbits))
     cfg = load_example_profile(mission.profile).config
@@ -142,7 +143,26 @@ def samples(mission: Mission) -> Iterator[Sample]:
             if phase is not Phase.COAST:
                 impulse = impulse + (vel - v) - 0.5 * dt * (_gravity(p) + _gravity(pos))
             reading = sensor.measure(elapsed + t, impulse, attitude.as_matrix())
+            bias = None
+            if capture_bias:
+                snapshot = sensor.snapshot()
+                bias = np.concatenate(
+                    [
+                        np.add(
+                            snapshot.accelerometer_turn_on_bias,
+                            snapshot.accelerometer_bias,
+                        ),
+                        np.add(
+                            snapshot.gyroscope_turn_on_bias, snapshot.gyroscope_bias
+                        ),
+                    ]
+                )
+                for component in snapshot.accelerometer_flicker_states:
+                    bias[:3] += component
+                for component in snapshot.gyroscope_flicker_states:
+                    bias[3:] += component
             yield Sample(
+                bias=bias,
                 phase=phase,
                 seconds=elapsed + t,
                 phase_seconds=t,

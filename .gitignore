@@ -10,3 +10,5 @@ dist/
 
 # Local research material excluded from the public repository.
 /references/private/
+
+/artifacts/

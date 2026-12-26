@@ -1,0 +1,655 @@
+"""Render synthetic Friendship 7 diagnostics from one or more independent replays."""
+
+from argparse import ArgumentParser
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from matplotlib import rc_context
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.colors import SymLogNorm
+from matplotlib.figure import Figure
+from matplotlib.patches import Patch
+from scipy.stats import chi2
+
+from qualification import friendship as flight
+
+__all__ = ["render"]
+
+_INK = "#16324b"
+_TEAL = "#008578"
+_ORANGE = "#ce542f"
+_COLORS = [
+    "#395670",
+    "#5398c1",
+    "#d85c33",
+    "#13675b",
+    "#1da68a",
+    "#91c6ae",
+    "#704490",
+    "#a074b9",
+    "#deabd2",
+]
+_GROUPS = [
+    "Position · m",
+    "Velocity · m/s",
+    "Local angle · °",
+    "Accel bias · m/s²",
+    "Gyro bias · µrad/s",
+]
+_SCALE = np.repeat([1.0, 1.0, 180 / np.pi, 1.0, 1e6], 3)
+_LABELS = [f"{name}{axis}" for name in ("p", "v", "θ", "ba", "bg") for axis in "xyz"]
+_CONFIG = (
+    "version",
+    "profile",
+    "hz",
+    "orbits",
+    "algorithm",
+    "square_root",
+    "profile_noise",
+)
+type _Archive = dict[str, np.ndarray]
+
+
+def _load(path: Path) -> _Archive:
+    with np.load(path, allow_pickle=False) as archive:
+        if int(archive["version"]) != 1:
+            raise ValueError("unsupported flight trace version")
+        return dict(archive)
+
+
+def _scores(d: _Archive) -> np.ndarray:
+    def marginal(k: int) -> np.ndarray:
+        error = d["error"][:, k : k + 3]
+        covariance = d["covariance"][:, k : k + 3, k : k + 3]
+        return np.sum(
+            error * np.linalg.solve(covariance, error[..., None])[..., 0], axis=1
+        )
+
+    return np.column_stack(
+        [
+            d["pv_nees"],
+            d["attitude_nees"],
+            d["joint_nees"],
+            (d["pv_white"] ** 2).sum(axis=1),
+            (d["star_white"] ** 2).sum(axis=1),
+            *(marginal(k) for k in range(0, 15, 3)),
+        ]
+    )
+
+
+def _ensemble(d: _Archive, paths: Sequence[Path]) -> np.ndarray:
+    seeds = {int(d["seed"])}
+    total = _scores(d)
+    for path in paths:
+        other = _load(path)
+        if int(other["seed"]) in seeds:
+            raise ValueError("ensemble needs distinct seeds")
+        if any(
+            not np.array_equal(d[k], other[k])
+            for k in (*_CONFIG, "seconds", "phase", "modes")
+        ):
+            raise ValueError("ensemble needs matching replay settings and epochs")
+        seeds.add(int(other["seed"]))
+        total += _scores(other)
+    return total / len(seeds)
+
+
+@dataclass
+class _Report:
+    data: _Archive
+    output: Path
+    pdf: PdfPages
+    formats: Sequence[str]
+    number: int = 0
+
+    def page(self, title: str, note: str, *, trials: int = 1) -> Figure:
+        self.number += 1
+        fig = Figure(figsize=(13, 8))
+        fig.subplots_adjust(
+            left=0.087, right=0.962, top=0.815, bottom=0.098, wspace=0.27, hspace=0.51
+        )
+        fig.text(
+            0.045,
+            0.947,
+            "FRIENDSHIP 7     /     SYNTHETIC FLIGHT     •     NAVIGATION IMM",
+            fontsize=10,
+            color=_TEAL,
+            weight="bold",
+        )
+        d = self.data
+        tuning = "profile" if d["profile_noise"] else "fixed"
+        history = f"seed {d['seed']}" if trials == 1 else f"{trials} seeds"
+        method = str(d["algorithm"]).upper() + (" · root" if d["square_root"] else "")
+        fig.text(
+            0.96,
+            0.947,
+            f"{d['profile']}    /    {d['hz']} Hz    /    {method}    /    {tuning}    /    {history}      •      {self.number:02}",
+            ha="right",
+            fontsize=10,
+        )
+        fig.text(0.045, 0.892, title, fontsize=24, weight="bold")
+        fig.text(0.046, 0.855, note, fontsize=11, color="#496578")
+        return fig
+
+    def save(self, fig: Figure, name: str) -> None:
+        self.pdf.savefig(fig, dpi=145)
+        for fmt in self.formats:
+            fig.savefig(self.output / f"{name}.{fmt}", dpi=145)
+        fig.clear()
+
+    def timeline(self, ax: Axes, label: str, *, bottom: bool = True) -> None:
+        time = self.data["seconds"] / 60
+        phases = self.data["phase"]
+        for i in np.flatnonzero(phases[:-1] != phases[1:]):
+            ax.axvline(time[i], lw=0.85, ls="--", color="#7a91a2")
+        ax.set_xlim(0, time[-1])
+        ax.set_ylabel(label)
+        ax.grid(axis="y", color="#dae4ea", lw=0.65)
+        ax.set_axisbelow(True)
+        if bottom:
+            ax.set_xlabel("Elapsed minutes")
+        else:
+            ax.tick_params(labelbottom=False)
+
+    def overview(self) -> None:
+        d = self.data
+        t = d["seconds"] / 60
+        fig = self.page(
+            "Navigation error through splashdown",
+            "Vector magnitudes at block endpoints. Dashed lines mark phase boundaries. Acceleration compares interval means.",
+        )
+        axes = fig.subplots(5, 1)
+        fig.subplots_adjust(hspace=0.18)
+        for i, (ax, label, v) in enumerate(
+            zip(
+                axes,
+                ["Position  m", "Velocity  m/s", "Attitude  °", "Accel.  m/s²"],
+                [
+                    d["error"][:, :3],
+                    d["error"][:, 3:6],
+                    np.rad2deg(d["error"][:, 6:9]),
+                    d["imu_acceleration"] - d["acceleration"],
+                ],
+            )
+        ):
+            y = np.linalg.norm(v, axis=1)
+            ax.plot(t, y, color=_TEAL if i % 2 else _INK, lw=0.85)
+            ax.set_ylim(0, None)
+            self.timeline(ax, label, bottom=False)
+        groups = list(flight.Phase)
+        probs = [
+            d["posterior"][:, np.char.startswith(d["modes"], phase.value)].sum(axis=1)
+            for phase in groups
+        ]
+        axes[-1].stackplot(
+            t,
+            *probs,
+            colors=[_COLORS[i] for i in [0, 1, 2, 3, 6]],
+            labels=[p.value.title() for p in groups],
+            step="post",
+        )
+        axes[-1].set_ylim(0, 1)
+        self.timeline(axes[-1], "Phase mass")
+        axes[-1].legend(ncols=5, loc="upper center", bbox_to_anchor=(0.5, -0.54))
+        fig.subplots_adjust(bottom=0.145)
+        self.save(fig, "overview")
+
+    def trajectory(self) -> None:
+        d = self.data
+        t = d["seconds"] / 60
+        xyz = d["position"] / 1000
+        fig = self.page(
+            "Orbit and return",
+            "Inertial coordinates in km. Ground track assumes a spherical Earth with zero initial meridian offset.",
+        )
+        orbit = fig.add_subplot(121, projection="3d")
+        orbit.plot(*xyz.T, color=_TEAL)
+        orbit.scatter(*xyz[[0, -1]].T, c=[_INK, _ORANGE], s=38)
+        orbit.set(
+            xlabel="X",
+            ylabel="Y",
+            zlabel="Z",
+            title="Trajectory   /   vertical scale exaggerated",
+        )
+        alt = fig.add_subplot(222)
+        alt.plot(t, np.linalg.norm(xyz, axis=1) - flight._R / 1000, color=_TEAL)
+        self.timeline(alt, "Altitude · km")
+        track = fig.add_subplot(224)
+        lon = (
+            np.rad2deg(np.arctan2(xyz[:, 1], xyz[:, 0]) - flight._SPIN * d["seconds"])
+            + 180
+        ) % 360 - 180
+        lat = np.rad2deg(np.arctan2(xyz[:, 2], np.hypot(xyz[:, 0], xyz[:, 1])))
+        track.scatter(lon, lat, c=t, cmap="viridis", s=3, rasterized=True)
+        track.set(
+            xlabel="Longitude · °",
+            ylabel="Latitude · °",
+            title="Ground track   /   purple to yellow in time order",
+        )
+        self.save(fig, "trajectory")
+
+    def reconstruction(self) -> None:
+        d = self.data
+        t = d["seconds"] / 60
+        fig = self.page(
+            "Translation in inertial axes",
+            "Truth in navy, navigation estimate in orange dashes. Acceleration also shows the prior model in teal. Curves overlap at flight scale.",
+        )
+        axes = fig.subplots(3, 3)
+        for i, key in enumerate(["position", "velocity", "acceleration"]):
+            actual = d[key]
+            estimate = (
+                actual - d["error"][:, 3 * i : 3 * i + 3]
+                if i < 2
+                else d["imu_acceleration"]
+            )
+            for j, ax in enumerate(axes[i]):
+                ax.plot(t, actual[:, j], color=_INK, lw=2)
+                if i == 2:
+                    ax.plot(t, d["model_acceleration"][:, j], color=_TEAL, lw=0.8)
+                ax.plot(t, estimate[:, j], color=_ORANGE, ls="--", lw=1)
+                self.timeline(
+                    ax,
+                    ["Position · m", "Velocity · m/s", "Accel. · m/s²"][i]
+                    if j == 0
+                    else "",
+                    bottom=i == 2,
+                )
+                if i == 0:
+                    ax.set_title("XYZ"[j])
+        self.save(fig, "translation")
+        fig = self.page(
+            "Acceleration reconstruction error",
+            "Truth minus IMU reconstruction (navy) and truth minus the predicted change in velocity per second (teal).",
+        )
+        for i, row in enumerate(fig.subplots(2, 3)):
+            for j, ax in enumerate(row):
+                diff = (
+                    d["acceleration"] - d[["imu_acceleration", "model_acceleration"][i]]
+                )
+                ax.plot(t, diff[:, j], color=[_INK, _TEAL][i], lw=0.75)
+                ax.set_title(["IMU", "Prediction"][i] + "   /   " + "XYZ"[j])
+                self.timeline(ax, "m/s²", bottom=i == 1)
+        self.save(fig, "acceleration")
+
+    def errors(self) -> None:
+        d = self.data
+        t = d["seconds"] / 60
+        sigma = np.sqrt(d["covariance"].diagonal(axis1=1, axis2=2)) * _SCALE
+        err = d["error"] * _SCALE
+        for start, end, key in [(0, 3, "errors"), (3, 5, "bias-errors")]:
+            fig = self.page(
+                ["Navigation errors", "IMU bias errors"][int(start > 0)]
+                + " and posterior uncertainty",
+                "Truth minus estimate in navy. Shading spans ±3σ of each marginal. Angles use local body axes.",
+            )
+            for i, row in enumerate(fig.subplots(end - start, 3), start=start):
+                for j, ax in enumerate(row):
+                    k = i * 3 + j
+                    bound = 3 * sigma[:, k]
+                    ax.fill_between(t, -bound, bound, color="#c5e8e3")
+                    ax.plot(t, err[:, k], color=_INK, lw=0.65)
+                    self.timeline(ax, _GROUPS[i] if j == 0 else "", bottom=i == end - 1)
+                    if i == start:
+                        ax.set_title("XYZ"[j])
+            self.save(fig, key)
+        fig = self.page(
+            "IMU bias reconstruction",
+            "Simulated additive bias in navy and posterior estimate in orange. Gyroscope values are in microradians per second.",
+        )
+        for i, row in enumerate(fig.subplots(2, 3)):
+            for j, ax in enumerate(row):
+                k = i * 3 + j
+                truth = d["bias"][:, k] * _SCALE[9 + k]
+                ax.plot(t, truth, color=_INK, lw=0.7)
+                ax.plot(t, truth - err[:, 9 + k], color=_ORANGE, lw=0.8)
+                self.timeline(ax, _GROUPS[3 + i] if j == 0 else "", bottom=i == 1)
+                if i == 0:
+                    ax.set_title("XYZ"[j])
+        self.save(fig, "biases")
+
+    def modes(self) -> None:
+        d = self.data
+        time = d["seconds"]
+        names = d["modes"]
+        phase = d["phase"]
+
+        def start(label: str) -> float:
+            return float(time[np.flatnonzero(phase == label)[0] - 1])
+
+        ignition = start("retro")
+        deployment = start("chute")
+        fig = self.page(
+            "How the IMM redistributes probability",
+            "Top row after prediction. Bottom row after all observations. Time is relative to the scheduled events. Eligibility windows constrain switching.",
+        )
+        axes = fig.subplots(2, 3)
+        fig.subplots_adjust(bottom=0.205)
+        for j, (title, epoch, lower, upper) in enumerate(
+            [
+                ("Retrofire and cutoff", ignition, -10.0, 55.0),
+                ("Entry", start("entry"), 0.0, deployment - start("entry")),
+                ("Canopy deployment", deployment, -25.0, 25.0),
+            ]
+        ):
+            for i, key in enumerate(["prior", "posterior"]):
+                ax = axes[i, j]
+                ax.stackplot(time - epoch, *d[key].T, step="post", colors=_COLORS)
+                ax.set(xlim=(lower, upper), ylim=(0, 1))
+                ax.axvline(0, color=_INK, ls="--")
+                if j == 0:
+                    ax.axvline(start("entry") - epoch, color=_INK, ls="--")
+                    ax.set_ylabel(key.title() + " probability")
+                if i == 0:
+                    ax.set_title(title)
+                else:
+                    ax.set_xlabel("Relative seconds")
+        fig.legend(
+            handles=[
+                Patch(color=c, label=n) for c, n in zip(_COLORS, names, strict=True)
+            ],
+            ncols=5,
+            loc="lower center",
+            bbox_to_anchor=(0.5, 0.025),
+        )
+        self.save(fig, "switching")
+        fig = self.page(
+            "Reconstruction at regime changes",
+            "Errors are vector magnitudes. The teal curve uses the model prior and the orange curve uses the IMU. Dashed lines mark scheduled changes.",
+        )
+        axes = fig.subplots(3, 3)
+        fig.subplots_adjust(hspace=0.28, wspace=0.23)
+        for j, (title, origin, width) in enumerate(
+            [
+                ("Retrofire", ignition, 6),
+                ("Cutoff", start("entry"), 6),
+                ("Canopy deployment", deployment, 4),
+            ]
+        ):
+            mask = np.abs(time - origin) <= width
+            x = time[mask] - origin
+            for i, ax in enumerate(axes[:, j]):
+                if i == 0:
+                    ax.set_title(title)
+                if i < 2:
+                    e = d["error"][mask, 3 * i : 3 * i + 3]
+                    ax.plot(x, np.linalg.norm(e, axis=1), ".-", color=_INK)
+                    ax.set_ylim(0, None)
+                    ax.tick_params(labelbottom=False)
+                else:
+                    for key, color in [
+                        ("model_acceleration", _TEAL),
+                        ("imu_acceleration", _ORANGE),
+                    ]:
+                        a = d[key][mask] - d["acceleration"][mask]
+                        ax.semilogy(x, np.linalg.norm(a, axis=1), ".-", color=color)
+                    ax.set_xlabel("Relative seconds")
+                if j == 0:
+                    ax.set_ylabel(
+                        ["Position · m", "Velocity · m/s", "Accel. · m/s²"][i]
+                    )
+                ax.axvline(0, ls="--", color="#8395a3")
+                ax.grid(axis="y", alpha=0.25)
+        self.save(fig, "transients")
+        fig = self.page(
+            "Individual model evidence",
+            "Each row is a hypothesis. Force evidence is absent during ascent. White indicates no observation or an inactive hypothesis.",
+        )
+        for i, (ax, key, title) in enumerate(
+            zip(
+                fig.subplots(4, 1),
+                ["prior", "posterior", "force_log_likelihood", "force_nis"],
+                [
+                    "Predicted probability",
+                    "Posterior probability",
+                    "Force log likelihood · symmetric log scale",
+                    "Force NIS · log₁₀(1 + NIS)",
+                ],
+                strict=True,
+            )
+        ):
+            z = d[key]
+            if i == 3:
+                z = np.log10(1 + z)
+            mesh = ax.pcolormesh(
+                time / 60,
+                np.arange(len(names)),
+                z.T,
+                cmap="RdBu" if i == 2 else "viridis",
+                rasterized=True,
+                norm=SymLogNorm(linthresh=1) if i == 2 else None,
+                shading="nearest",
+            )
+            ax.set_yticks(np.arange(len(names)), names, fontsize=7)
+            ax.set_title(title, fontsize=10, loc="left")
+            ax.invert_yaxis()
+            bar = fig.colorbar(mesh, ax=ax, pad=0.018, aspect=12)
+            if i == 2:
+                bar.set_ticks([-1e6, -1e3, -1, 0, 10])
+            bar.ax.tick_params(labelsize=8)
+            if i == 3:
+                ax.set_xlabel("Elapsed minutes")
+        fig.subplots_adjust(left=0.14, right=0.99, hspace=0.62)
+        self.save(fig, "evidence")
+
+    def parameters(self) -> None:
+        d = self.data
+        fig = self.page(
+            "Estimated motion parameters",
+            "Each curve is conditional on its model being active. Shading spans ±3σ. Compare with posterior weights before interpreting weak hypotheses.",
+        )
+        axes = fig.subplots(2, 3).flat
+        for ax, (prefix, k, label) in zip(
+            axes,
+            [
+                ("retro", 1, "Thrust X · N"),
+                ("retro", 2, "Thrust Y · N"),
+                ("retro", 3, "Thrust Z · N"),
+                ("retro", 4, "Mass · kg"),
+                ("entry", 0, "Entry drag"),
+                ("chute", 0, "Canopy drag"),
+            ],
+            strict=True,
+        ):
+            for j, name in enumerate(d["modes"]):
+                if not name.startswith(prefix):
+                    continue
+                t = d["seconds"]
+                y = d["parameters"][:, j, k]
+                b = 3 * d["parameter_std"][:, j, k]
+                ax.plot(t, y, color=_COLORS[j], label=name.split("/")[-1])
+                ax.fill_between(t, y - b, y + b, color=_COLORS[j], alpha=0.16)
+            ax.set(title=label, xlabel="Elapsed seconds")
+            ax.ticklabel_format(useOffset=False)
+            ax.grid(axis="y", alpha=0.2)
+            if k == 0:
+                ax.legend(fontsize=8, ncols=3)
+        self.save(fig, "parameters")
+
+    def consistency(
+        self, scores: np.ndarray, n: int, *, marginal: bool = False
+    ) -> None:
+        fig = self.page(
+            (
+                ("Marginal ANEES" if n > 1 else "Marginal NEES")
+                if marginal
+                else "Filter consistency"
+            )
+            + (f" across {n} flights" if n > 1 else " for one flight"),
+            "Pointwise 95% Gaussian reference bands in teal. Orange marks values outside the band. Missing observations leave gaps.",
+            trials=n,
+        )
+        fig.subplots_adjust(hspace=0.23)
+        for i, (ax, label, df) in enumerate(
+            zip(
+                fig.subplots(5, 1),
+                ["Position", "Velocity", "Angle", "Accel bias", "Gyro bias"]
+                if marginal
+                else ["PV NEES", "Angle NEES", "Joint NEES", "PV NIS", "Star NIS"],
+                [3] * 5 if marginal else [6, 3, 15, 6, 3],
+                strict=True,
+            )
+        ):
+            low, high = chi2.ppf([0.025, 0.975], df * n) / n
+            y = scores[:, i + 5 if marginal else i]
+            ax.axhspan(low, high, color="#d1eee9")
+            ax.axhline(df, color=_TEAL, lw=1)
+            ax.scatter(
+                self.data["seconds"] / 60,
+                y,
+                s=1.7,
+                c=np.where((y < low) | (y > high), _ORANGE, _INK),
+                rasterized=True,
+            )
+            self.timeline(
+                ax,
+                label
+                if marginal
+                else label.replace("NEES", "ANEES").replace("NIS", "ANIS")
+                if n > 1
+                else label,
+                bottom=i == 4,
+            )
+            ax.set_ylim(0, None)
+        self.save(
+            fig,
+            ("ensemble" if n > 1 else "consistency")
+            + ("-marginals" if marginal else ""),
+        )
+
+    def covariance(self) -> None:
+        d = self.data
+        p = d["covariance"]
+        scales = np.sqrt(p.diagonal(axis1=1, axis2=2))
+        correlation = p / scales[:, :, None] / scales[:, None, :]
+        fig = self.page(
+            "State coupling at phase endpoints",
+            "Top row shows signed covariance in SI units on a common symmetric log scale. Bottom row shows dimensionless correlation.",
+        )
+        fig.subplots_adjust(
+            left=0.067, right=0.908, top=0.77, bottom=0.17, wspace=0.4, hspace=0.44
+        )
+        axes = fig.subplots(2, 5)
+        ends = [np.flatnonzero(d["phase"] == s)[-1] for s in flight.Phase]
+        limit = float(np.max(np.abs(p[ends])))
+        for i, arr in enumerate([p, correlation]):
+            for j, k in enumerate(ends):
+                ax = axes[i, j]
+                mesh = ax.imshow(
+                    arr[k],
+                    cmap="RdBu_r",
+                    norm=SymLogNorm(1e-12, vmin=-limit, vmax=limit) if not i else None,
+                    **({"vmin": -1.0, "vmax": 1.0} if i else {}),
+                )
+                for tick in (ax.set_xticks, ax.set_yticks):
+                    tick([1, 4, 7, 10, 13], ["p", "v", "θ", "ba", "bg"], fontsize=9)
+                if i == 0:
+                    ax.set_title(d["phase"][k].title())
+                if j == 0:
+                    ax.set_ylabel(["Covariance", "Correlation"][i])
+            bar = fig.colorbar(
+                mesh, cax=fig.add_axes((0.93, 0.518 - 0.36 * i, 0.012, 0.23))
+            )
+            if i == 0:
+                bar.set_ticks([-1.0, -1e-4, -1e-8, 0, 1e-8, 1e-4, 1.0])
+            bar.ax.tick_params(labelsize=8)
+        fig.text(
+            0.067,
+            0.087,
+            "Each block contains X, Y, Z.     p   position      v   velocity      θ   local angle      ba   accelerometer bias      bg   gyro bias",
+        )
+        self.save(fig, "covariance")
+        fig = self.page(
+            "Numerical stability and innovation memory",
+            "Eigenvalues use the original SI state scaling. Autocorrelation uses consecutive sensor readings within uninterrupted segments.",
+        )
+        ax = fig.add_subplot(211)
+        ax.semilogy(d["seconds"] / 60, np.linalg.eigvalsh(p), lw=0.7)
+        self.timeline(ax, "Eigenvalues of P")
+        for i, key in enumerate(["pv_white", "star_white"]):
+            ax = fig.add_subplot(223 + i)
+            white = d[key]
+            valid = np.isfinite(white[:, 0])
+            x = white[valid]
+            x = x - x.mean(axis=0)
+            times = d["seconds"][valid]
+            segment = np.cumsum(
+                np.r_[0, np.diff(times) > 1.5 * np.median(np.diff(times))]
+            )
+            for j in range(x.shape[1]):
+                ac = []
+                for lag in range(1, 41):
+                    same = segment[:-lag] == segment[lag:]
+                    ac.append(
+                        np.mean((x[:-lag, j] * x[lag:, j])[same])
+                        / np.mean(x[:, j] ** 2)
+                    )
+                ax.plot(range(1, 41), ac, label=_LABELS[i * 6 + j], lw=1)
+            band = 1.96 / np.sqrt(len(x))
+            ax.axhspan(-band, band, color="#d1eee9", zorder=-1)
+            ax.set(
+                title=["PV innovations", "Star innovations"][i],
+                xlabel="Lag in observations",
+                ylabel="Autocorrelation",
+            )
+            ax.legend(ncols=3, fontsize=8)
+        self.save(fig, "stability")
+
+
+def render(
+    paths: Sequence[Path], output: Path, *, formats: Sequence[str] = ("png", "svg")
+) -> None:
+    """Plot the first flight and add ensemble means for matching independent seeds."""
+    if not paths:
+        raise ValueError("supply a flight trace")
+    data = _load(paths[0])
+    average = _ensemble(data, paths[1:])
+    output.mkdir(parents=True, exist_ok=True)
+    with (
+        rc_context(
+            {
+                "font.size": 10,
+                "text.color": _INK,
+                "axes.labelcolor": _INK,
+                "axes.titlecolor": _INK,
+                "axes.spines.top": False,
+                "axes.spines.right": False,
+                "axes.edgecolor": "#adc1cb",
+                "xtick.color": "#4d6677",
+                "ytick.color": "#4d6677",
+                "legend.frameon": False,
+                "lines.linewidth": 1.25,
+            }
+        ),
+        PdfPages(output / "flight.pdf") as pdf,
+    ):
+        report = _Report(data, output, pdf, formats)
+        report.overview()
+        report.trajectory()
+        report.reconstruction()
+        report.errors()
+        report.modes()
+        report.parameters()
+        single = _scores(data)
+        report.consistency(single, 1)
+        report.consistency(single, 1, marginal=True)
+        report.covariance()
+        if len(paths) > 1:
+            report.consistency(average, len(paths))
+            report.consistency(average, len(paths), marginal=True)
+
+
+def _main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/plots"))
+    parser.add_argument("--pdf-only", action="store_true")
+    args = parser.parse_args()
+    render(args.paths, args.output, formats=() if args.pdf_only else ("png", "svg"))
+
+
+if __name__ == "__main__":
+    _main()

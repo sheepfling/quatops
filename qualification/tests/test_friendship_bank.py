@@ -2,10 +2,12 @@
 
 from dataclasses import replace
 from itertools import islice
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from qualification import flight_plots
 from qualification import friendship_bank as study
 from qualification._preintegration import Integration
 from qualification.friendship import Phase
@@ -15,8 +17,37 @@ from quatops_estimation.filtering import MotionAlgorithm
 
 
 @pytest.mark.parametrize("profile_noise", [False, True])
-def test_complete_imm_flight(profile_noise: bool) -> None:
-    report = study.run(Mission(), profile_noise=profile_noise)
+def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
+    path = tmp_path / "flight.npz"
+    report = study.run(
+        Mission(), profile_noise=profile_noise, trace=path if profile_noise else None
+    )
+    if profile_noise:
+        with np.load(path, allow_pickle=False) as data:
+            assert data["covariance"].shape == (7503, 15, 15)
+            for key in ("prior", "posterior"):
+                np.testing.assert_allclose(data[key].sum(axis=1), 1)
+            assert np.isfinite(data["pv_white"][:, 0]).sum() == sum(
+                s.fixes for s in report.scores
+            )
+            assert np.isfinite(data["star_white"][:, 0]).sum() == sum(
+                s.stars for s in report.scores
+            )
+            for score in report.scores:
+                rows = data["phase"] == score.phase
+                assert data["pv_nees"][rows][-1] == pytest.approx(score.pv_nees)
+                assert data["attitude_nees"][rows][-1] == pytest.approx(
+                    score.attitude_nees
+                )
+                fixes = data["pv_white"][rows]
+                last = fixes[np.isfinite(fixes[:, 0])][-1]
+                assert last @ last == pytest.approx(score.pv_nis)
+        with pytest.raises(ValueError, match="distinct"):
+            flight_plots.render([path, path], tmp_path)
+        flight_plots.render([path], tmp_path, formats=())
+        assert (tmp_path / "flight.pdf").read_bytes().startswith(b"%PDF")
+    else:
+        assert not path.exists()
     assert report.profile_noise is profile_noise
     assert [s.phase for s in report.scores] == list(Phase)
     assert sum(s.samples for s in report.scores) == 72725

@@ -1,0 +1,165 @@
+"""Numeric, pickle-free flight records. One row per completed navigation block."""
+
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+import numpy as np
+
+from qualification._imu_study import score
+from qualification.friendship_imu import Mission, Sample
+from quatops.python import hamilton
+from quatops_estimation.eskf import State
+from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.inference import Update
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Epoch:
+    seconds: float
+    phase: str
+    position: np.ndarray
+    velocity: np.ndarray
+    acceleration: np.ndarray
+    imu_acceleration: np.ndarray
+    model_acceleration: np.ndarray
+    bias: np.ndarray
+    error: np.ndarray
+    covariance: np.ndarray
+    prior: np.ndarray
+    posterior: np.ndarray
+    force_log_likelihood: np.ndarray
+    force_nis: np.ndarray
+    parameters: np.ndarray
+    parameter_std: np.ndarray
+    pv_white: np.ndarray
+    star_white: np.ndarray
+    pv_nees: float
+    attitude_nees: float
+    joint_nees: float
+
+
+class Recorder:
+    def __init__(self, bank: Bank) -> None:
+        self.names = [m.name for m in bank.modes]
+        self.rows: list[_Epoch] = []
+        self.force: list[Update[Mode]] = []
+        self.prediction = bank
+        self.pv = np.full(6, np.nan)
+        self.star = np.full(3, np.nan)
+
+    def predict(self, bank: Bank) -> None:
+        self.prediction = bank
+        self.force.clear()
+        self.pv = np.full(6, np.nan)
+        self.star = np.full(3, np.nan)
+
+    def tracker(self, state: State, reading: hamilton.Quaternion, std: float) -> None:
+        residual = hamilton.boxminus(reading, state.attitude, frame="body")
+        self.star = np.linalg.solve(
+            np.linalg.cholesky(state.covariance[6:9, 6:9] + std**2 * np.eye(3)),
+            residual,
+        )
+
+    def record(
+        self,
+        *,
+        sample: Sample,
+        bank: Bank,
+        state: State,
+        start: State,
+        dt: float,
+        acceleration: np.ndarray,
+        reconstructed: np.ndarray,
+    ) -> None:
+        assert sample.bias is not None
+        angle = hamilton.boxminus(
+            hamilton.from_xyzw(sample.attitude.as_quat()), state.attitude, frame="body"
+        )
+        error = np.concatenate(
+            [
+                sample.position - state.position,
+                sample.velocity - state.velocity,
+                angle,
+                sample.bias[:3] - state.accel_bias,
+                sample.bias[3:] - state.gyro_bias,
+            ]
+        )
+        p = state.covariance
+        loglike = np.full(len(self.names), np.nan)
+        nis = loglike.copy()
+        for result in self.force:
+            i = self.names.index(result.state.name)
+            loglike[i] = result.log_likelihood
+            nis[i] = result.nis
+        # One drag coefficient per hypothesis. Thrust and mass belong to retro only.
+        params = np.full((len(self.names), 5), np.nan)
+        std = params.copy()
+        for i, m in enumerate(bank.modes):
+            if m.probability:
+                for k, (name, value) in enumerate(
+                    m.state.parameters.items(),
+                    start=m.state.dimension - len(m.state.parameters),
+                ):
+                    col = ("drag", "thrust_x", "thrust_y", "thrust_z", "mass_kg").index(
+                        name
+                    )
+                    params[i, col] = value
+                    std[i, col] = np.sqrt(m.state.covariance[k, k])
+        self.rows.append(
+            _Epoch(
+                seconds=sample.seconds,
+                phase=sample.phase.value,
+                position=sample.position,
+                velocity=sample.velocity,
+                acceleration=acceleration,
+                imu_acceleration=reconstructed,
+                model_acceleration=np.subtract(
+                    self.prediction.estimate().velocity, start.velocity
+                )
+                / dt,
+                bias=sample.bias,
+                error=error,
+                covariance=p,
+                prior=np.array([m.probability for m in self.prediction.modes]),
+                posterior=np.array([m.probability for m in bank.modes]),
+                force_log_likelihood=loglike,
+                force_nis=nis,
+                parameters=params,
+                parameter_std=std,
+                pv_white=self.pv,
+                star_white=self.star,
+                pv_nees=score(error[:6], p[:6, :6]),
+                attitude_nees=score(error[6:9], p[6:9, 6:9]),
+                joint_nees=score(error, p),
+            )
+        )
+
+    def save(
+        self,
+        path: Path,
+        mission: Mission,
+        *,
+        algorithm: str,
+        square_root: bool,
+        profile_noise: bool,
+    ) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        columns = {
+            f.name: np.asarray([getattr(row, f.name) for row in self.rows])
+            for f in fields(_Epoch)
+        }
+        with path.open("wb") as stream:
+            np.savez_compressed(
+                stream,
+                allow_pickle=False,
+                **columns,
+                modes=np.asarray(self.names, dtype=str),
+                seed=mission.seed,
+                hz=mission.hz,
+                orbits=mission.orbits,
+                profile=mission.profile,
+                algorithm=algorithm,
+                square_root=square_root,
+                profile_noise=profile_noise,
+                version=1,
+            )

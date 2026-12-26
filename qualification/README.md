@@ -940,6 +940,75 @@ Root modes factor each mixed prior and materialize the predicted covariance
 before correction. All modes use the same EKF measurement rule. Changing
 the seed changes sensor errors. By default, changing the profile keeps tuning fixed.
 
+### Plot a flight
+
+After [quick setup](#everyday-development), record a single configuration
+and render its diagnostics. Existing environments need the updated
+qualification requirements for Matplotlib. Neither installed package
+depends on the simulator or plotting library.
+
+```sh
+.venv-qualification/bin/python -m pip install -r qualification/requirements.txt
+.venv-qualification/bin/python -m qualification.friendship_bank --profile-noise --trace artifacts/flight.npz
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/flight.npz --output artifacts/plots
+```
+
+Open `artifacts/plots/flight.pdf`. The same directory contains a PNG and
+an SVG per page. Pass `--pdf-only` to skip individual figures. The archive
+can be plotted again without simulating the flight. Use separate filenames
+for each configuration. The runner rejects `--matrix` together with `--trace`.
+
+| Question | Figures |
+|---|---|
+| Where does the estimate drift? | `overview`, `trajectory`, `translation`, `errors`, `acceleration` |
+| When does the bank change its mind? | `switching`, `transients`, `evidence`, `parameters` |
+| How well are the sensor biases tracked? | `biases`, `bias-errors` |
+| Are errors consistent with uncertainty? | `consistency`, `consistency-marginals`, `covariance`, `stability` |
+
+For ensemble ANEES and ANIS, record independent seeds with matching
+settings. The first trace supplies all single-flight pages. Two additional
+pages average scores at each epoch across all supplied traces.
+The renderer checks seed uniqueness, configuration and timeline alignment.
+
+```sh
+for seed in $(seq 41 48); do
+    .venv-qualification/bin/python -m qualification.friendship_bank --profile-noise --seed "$seed" --trace "artifacts/ensemble/$seed.npz"
+done
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/ensemble/*.npz --output artifacts/ensemble/plots
+```
+
+#### Reading the trace
+
+Open the compressed archive with `np.load(path, allow_pickle=False)`.
+Version 1 stores one row per completed navigation block in elapsed seconds.
+The default mission has 7,503 blocks. Sensor truth and estimates use SI
+units in the archive. All generated files under `artifacts/` are ignored.
+
+- `error` and `covariance` use the 15 shared coordinates in order of world
+  position, world velocity, local right rotation vector, accelerometer bias
+  and gyro bias. Errors are truth minus posterior estimate. Simulated bias
+  sums startup, drifting and flicker components. The common covariance
+  includes between-mode spread. Its eigenvalues depend on the chosen units.
+- `acceleration` is the inertial truth averaged over the interval.
+  `imu_acceleration` uses the block's starting bias and attitude estimate.
+  `model_acceleration` uses the change in fused velocity from the preceding
+  posterior to the new prediction divided by elapsed time. Neither has
+  a dedicated acceleration covariance in the shared state.
+- `prior` and `posterior` follow `modes` in archive order before and after
+  all corrections. `force_log_likelihood` and `force_nis` describe the
+  specific-force observation alone. `parameters` and `parameter_std` use
+  axes of time, mode and parameter (drag, body thrust X/Y/Z, mass).
+  Missing observations and inactive parameter values use NaN.
+- `pv_white` and `star_white` are Cholesky-whitened pre-update innovations.
+  Their squared lengths give NIS. The star prior includes any same-epoch
+  position and velocity fix. Autocorrelation omits pairs that span outages.
+  Shading there is the approximate white-noise range ±1.96/√N.
+- NEES uses the posterior error and corresponding marginal or joint
+  covariance. For n independent flights and d dimensions the pointwise
+  reference band uses the 2.5% and 97.5% chi-square quantiles with nd
+  degrees of freedom divided by n. Mixtures can be non-Gaussian and times
+  are correlated. Isolated excursions are expected.
+
 ### How the bank uses the IMU
 
 The bank shares initialization, sensor streams and outage rules with
