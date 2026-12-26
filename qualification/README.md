@@ -225,26 +225,32 @@ model mismatch. Even the ideal IMU has initial estimate and aiding errors.
 Decode both channel and global output multipliers before using SI rates.
 Keep physical distortions, biases and noise. No temperature history is supplied.
 
-Selected gated results at 20 Hz, seed 2027, four trials per profile using
-`imu-error-model==0.1.3`. All rejected the 80 false fixes. Check the number
-of good fixes admitted afterward to distinguish rejection from lockout.
+Gated results at 20 Hz, seed 2027, four trials per profile. The five
+profiles with nonzero nonlinearity changed after the full-scale fix.
+The other ten profiles reproduced their 0.1.3 scores exactly. All rejected
+the 80 false fixes per profile. Check the number of good fixes admitted
+afterward to distinguish rejection from lockout.
 
-| Profile | Attitude RMS | Acceleration RMS (m/s²) | Good fixes accepted / 80 |
+| Profile | Attitude RMS 0.1.4 | Acceleration RMS 0.1.4 (m/s²) | Good fixes 0.1.3 → 0.1.4 (of 80) |
 |---|---:|---:|---:|
-| ideal | 0.275° | 0.061 | 80 |
-| hg9900 | 0.275° | 0.061 | 80 |
-| sbg_pulse_40 | 0.329° | 0.104 | 80 |
-| ICM-42688-P | 2.014° | 1.778 | 12 |
-| iphone_like | 2.012° | 1.771 | 10 |
-| ADIS16470 | 55.251° | 26.933 | 1 |
+| ideal | 0.275° | 0.061 | 80 → 80 |
+| ADIS16470 | 0.371° | 0.076 | 1 → 80 |
+| ICM-42688-P | 0.521° | 0.202 | 12 → 79 |
+| hg1700ag71 | 0.277° | 0.064 | 76 → 80 |
+| iphone_like | 0.489° | 0.115 | 10 → 79 |
+| sbg_pulse_40 | 0.323° | 0.066 | 80 → 80 |
+| human | 5.759° | 1.142 | 0 → 0 |
 
-These are notional simulations. In a separate ADIS16470 diagnostic with
-seed 1, identity attitude and one 50 ms interval at 9.81 m/s² along Z,
-decoded Z acceleration was 24.01 m/s². Changing only the accelerometer
-`nonlinear_factor` from 0.015 to zero gave 9.83 m/s². Version 0.1.3 applies
-this coefficient to squared signal magnitude. Check its normalization
-against the profile's full-scale interpretation before drawing conclusions
-about hardware. All benchmark runs retain the packaged coefficient.
+In a separate stationary ADIS16470 diagnostic with seed 1, identity
+attitude and one 50 ms interval at 9.81 m/s² along Z, decoded Z
+acceleration changed from 24.01 m/s² in 0.1.3 to 9.83 m/s² in 0.1.4.
+The simulator now normalizes signal magnitude by the measurement range.
+Use the packaged coefficients unchanged.
+
+In the single native-rate gated replay per profile, all profiles except
+`human` accepted all 20 clean fixes after the fault. The `human` profile
+accepted none under this fixed tuning. These are synthetic comparisons
+with limited trial counts and do not establish hardware performance.
 
 ## Debug one trial
 
@@ -459,7 +465,7 @@ estimation. These checks are separate from the published operation catalog.
 ## Monte Carlo consistency with synthetic IMU increments
 
 The [consistency study](imu_consistency.py) uses
-[imu-error-model 0.1.3](https://pypi.org/project/imu-error-model/0.1.3/).
+[imu-error-model 0.1.4](https://pypi.org/project/imu-error-model/0.1.4/).
 The following check creates a reusable `.venv-qualification` with editable
 installs of both packages, the optional predictors and the external sensor
 model. The simulator is only required for qualification. On Windows substitute

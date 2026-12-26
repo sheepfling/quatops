@@ -63,13 +63,15 @@ def test_rotation_error_reaches_world_acceleration() -> None:
         assert row.velocity_m_s < 0.5 and row.position_m < 1
 
 
-def test_profile_channel_scales_and_seeded_replay() -> None:
+@pytest.mark.parametrize("profile", ["sbg_pulse_40", "ADIS16470"])
+def test_profile_channel_scales_and_seeded_replay(profile: str) -> None:
+    # ADIS16470 exposed the pre-0.1.4 full-scale normalization error.
     # The two SBG outputs use different counts per SI unit.
-    row = coupled.run(coupled.Case.GATED, profile="sbg_pulse_40", trials=1)
+    row = coupled.run(coupled.Case.GATED, profile=profile, trials=1)
     assert row == coupled.run(
-        coupled.Case.GATED, profile="hardware_estimates/sbg_pulse_40.yaml", trials=1
+        coupled.Case.GATED, profile=f"hardware_estimates/{profile}.yaml", trials=1
     )
-    assert row.profile and row.profile.endswith("sbg_pulse_40.yaml")
+    assert row.profile and row.profile.endswith(f"{profile}.yaml")
     assert row.imu_hz == 20 and row.nominal_period_s == 0.0005
     assert row.attitude_deg < 1 and row.acceleration_m_s2 < 0.3
     assert row.false_used == 0 and row.clean_after_used == 20
