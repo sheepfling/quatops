@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from qualification._canopy import SWING, TREND, WIND
 from qualification._imu_study import score
 from qualification.friendship import EntryModels
 from qualification.friendship_imu import Mission, Sample
@@ -44,6 +45,18 @@ class _Epoch:
 class Recorder:
     def __init__(self, bank: Bank) -> None:
         self.names = [m.name for m in bank.modes]
+        self.parameter_names: tuple[str, ...] = (
+            "drag",
+            "thrust_x",
+            "thrust_y",
+            "thrust_z",
+            "mass_kg",
+            "vtc_v",
+            "vtc_t",
+            "vtc_c",
+        )
+        if "chute/wind" in self.names:
+            self.parameter_names += (*WIND, *TREND, *SWING)
         self.rows: list[_Epoch] = []
         self.force: list[Update[Mode]] = []
         self.prediction = bank
@@ -95,8 +108,7 @@ class Recorder:
             i = self.names.index(result.state.name)
             loglike[i] = result.log_likelihood
             nis[i] = result.nis
-        # Scalar drag, retro thrust and mass, then the three VTC coefficients.
-        params = np.full((len(self.names), 8), np.nan)
+        params = np.full((len(self.names), len(self.parameter_names)), np.nan)
         std = params.copy()
         for i, m in enumerate(bank.modes):
             if m.probability:
@@ -104,16 +116,7 @@ class Recorder:
                     m.state.parameters.items(),
                     start=m.state.dimension - len(m.state.parameters),
                 ):
-                    col = (
-                        "drag",
-                        "thrust_x",
-                        "thrust_y",
-                        "thrust_z",
-                        "mass_kg",
-                        "vtc_v",
-                        "vtc_t",
-                        "vtc_c",
-                    ).index(name)
+                    col = self.parameter_names.index(name)
                     params[i, col] = value
                     std[i, col] = np.sqrt(m.state.covariance[k, k])
         self.rows.append(
@@ -174,6 +177,7 @@ class Recorder:
                 allow_pickle=False,
                 **columns,
                 modes=np.asarray(self.names, dtype=str),
+                parameter_names=np.asarray(self.parameter_names),
                 seed=mission.seed,
                 hz=mission.hz,
                 orbits=mission.orbits,

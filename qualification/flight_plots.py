@@ -135,7 +135,13 @@ class _Report:
         base = iter(_COLORS[3:6])
         canopy = iter(_COLORS[6:])
         for name in self.data["modes"]:
-            if name.startswith("entry/cvac/"):
+            if name == "chute/wind":
+                colors.append("#116caa")
+            elif name == "chute/oscillating":
+                colors.append("#b57307")
+            elif name == "chute/inflating":
+                colors.append(_COLORS[-1])
+            elif name.startswith("entry/cvac/"):
                 colors.append(next(vector))
             elif name.startswith("entry/"):
                 colors.append(next(base))
@@ -590,7 +596,7 @@ class _Report:
             1 - mass - steady,
             mass,
             steady,
-            labels=["Entry", "Opening", "Steady canopy"],
+            labels=["Entry", "Opening", "Deployed canopy"],
             colors=[_TEAL, _COLORS[-1], _COLORS[6]],
             step="post",
         )
@@ -631,6 +637,60 @@ class _Report:
         for ax in (acceleration, velocity):
             ax.set_ylim(bottom=0)
         self.save(fig, "deployment")
+
+    def canopy_models(self) -> None:
+        d = self.data
+        if "chute/wind" not in d["modes"]:
+            return
+        rows = d["phase"] == "chute"
+        t = d["seconds"][rows]
+        t = t - t[0]
+        colors = self.colors()
+        fig = self.page(
+            "Which canopy dynamics explain the data?",
+            "Posterior mass includes all modes. Parameter estimates are conditional on each mode and shown above 1% probability.",
+        )
+        mass, wind_e, wind_n, swing = fig.subplots(4, 1, sharex=True)
+        fig.subplots_adjust(hspace=0.18)
+        names = list(d["parameter_names"])
+        for j, name in enumerate(d["modes"]):
+            if not name.startswith("chute/"):
+                continue
+            label = name.split("/")[-1]
+            weight = d["posterior"][rows, j]
+            mass.step(t, weight, where="post", label=label, color=colors[j])
+            if label not in ("wind", "oscillating"):
+                continue
+
+            series = d["parameters"][rows, j]
+            series[weight <= 0.01] = np.nan
+            wind_e.plot(t, series[:, names.index("wind_e")], color=colors[j])
+            wind_n.plot(t, series[:, names.index("wind_n")], color=colors[j])
+            if label == "oscillating":
+                swing.plot(
+                    t, series[:, names.index("accel_e")], color=_TEAL, label="East"
+                )
+                swing.plot(
+                    t, series[:, names.index("accel_n")], color=_ORANGE, label="North"
+                )
+        mass.legend(ncols=4, loc="center right")
+        mass.set_ylim(-0.03, 1.03)
+        swing.legend(ncols=2, loc="upper right")
+        swing.set_xlabel("Seconds from first canopy endpoint")
+        for ax, label in zip(
+            fig.axes,
+            [
+                "Probability",
+                "East wind · m/s",
+                "North wind · m/s",
+                "Swing state · m/s²",
+            ],
+            strict=True,
+        ):
+            ax.set_ylabel(label)
+            ax.set_xlim(t[0], t[-1])
+            ax.grid(axis="y", alpha=0.2)
+        self.save(fig, "canopy-models")
 
     def canopy_motion(self) -> None:
         d = self.data
@@ -936,6 +996,7 @@ def render(
         report.modes()
         report.competition()
         report.deployment()
+        report.canopy_models()
         report.canopy_motion()
         report.canopy_consistency()
         report.parameters()

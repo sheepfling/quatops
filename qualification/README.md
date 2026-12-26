@@ -1236,8 +1236,96 @@ indicate severe overconfidence. On seed 43 in the combined case, after
 the first 15 seconds, east velocity averaged 4.99 m/s in truth, 1.23 m/s
 with original noise and 0.005 m/s with the tighter tuning. Scalar drag
 cannot represent independent air motion. Changing noise alone leaves this
-bias in place. Keep these settings experimental. A useful next comparison
-would estimate horizontal wind and allow transient transverse canopy forces.
+bias in place. Keep these settings experimental.
+
+#### Compete scalar, wind and oscillating canopy models
+
+Set `competing_canopy=True` in `qualification.friendship_bank.run` or
+add `--competing-canopy`. This replaces the three scalar coefficient laws
+for deployed descent. Omit the flag to reproduce the scalar-only controls.
+The optional `--estimate-inflation` still adds a separate opening mode.
+All modes use the same IMU blocks and aiding. No model receives the
+disturbance label, deployment time, wind history or swing phase.
+
+| Mode | Navigation plus estimated parameters | Dynamics |
+|---|---|---|
+| `chute/scalar` | 16 states | Constant scalar drag coefficient in a rotating atmosphere |
+| `chute/wind` | 20 states | Scalar drag with local east and north wind components and their rates of change |
+| `chute/oscillating` | 24 states | Wind plus two transverse acceleration states and their rates |
+| `chute/inflating` (optional) | 18 states in this bank | Rapidly varying drag and horizontal wind during opening |
+
+Each mode keeps its own parameter history on self transitions. Cross-mode
+transfers carry the 15-state navigation marginal and initialize the
+destination parameters afresh. The wind and oscillating modes start with
+horizontal ground velocity as the wind estimate and 1.5 m/s independent
+slip uncertainty per axis. The navigation covariance and its cross terms
+with the new wind estimate propagate through that initialization. Phase switching allocates
+canopy mass before splitting it over hypotheses. Adding the opening mode
+does not increase total canopy prior mass.
+
+The wind-rate model integrates a local trend with interval noise. Wind
+and rate innovations have standard deviations of 0.025 m/s and 0.08 m/s²
+per √s. During opening the wind prior is zero with 2 m/s uncertainty and
+2 m/s per √s diffusion, allowing rapid deflections as the canopy fills.
+
+The wind components use the local east/north basis at the current position
+and are in m/s relative to the rotating atmosphere. This basis is undefined
+at the poles. The oscillating model propagates a damped harmonic oscillator
+in each horizontal direction, with a 5.5 s period and a 0.08/s envelope decay
+rate. At each RK stage the model projects its acceleration into the plane
+normal to air-relative velocity. The force update uses the same model,
+including backward propagation to the midpoint for interval readings when
+the opening mode is enabled. Acceleration states are in m/s² and rates in
+m/s³. Wind and swing can explain similar short-term acceleration. The
+posterior probabilities measure model support, not unique physical causes.
+
+```sh
+mkdir -p artifacts/canopy-models
+for seed in 43 44; do
+  for case in none wind swing asymmetric combined; do
+    out="artifacts/canopy-models/$seed-$case"
+    .venv-qualification/bin/python -m qualification.friendship_bank \
+      --powered --lifting --entry-models both --profile-noise --blind \
+      --estimate-inflation --adaptive-intervals --inflation-s 5 \
+      --canopy-noise 1e-5 --canopy-force-floor 0.003 --competing-canopy \
+      --canopy-stress "$case" --seed "$seed" --trace "$out.npz" > "$out.json"
+  done
+done
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/canopy-models/43-combined.npz --output artifacts/canopy-models/plots
+```
+
+Open `canopy-models.png` for mode probabilities, wind and swing estimates.
+Read `parameter_names` for the last axis of `parameters` and `parameter_std`.
+The original eight columns keep their order. Competing traces append
+east/north pairs for wind, wind rate, transverse acceleration and jerk.
+Use `modes` for the second axis. Inactive or absent values are NaN.
+
+The table averages two full-flight replays (seeds 43 and 44) per case
+over the canopy phase. Both banks used identical truth, sampling times,
+biases and the tighter noise settings above. RMS columns average the two
+per-flight RMS values. NEES and NIS cover joint position and velocity
+and have a reference mean of six.
+
+| Truth | Scalar bank velocity RMS (m/s) | Competing velocity RMS (m/s) | Competing position RMS (m) | Competing NEES | Competing NIS |
+|---|---:|---:|---:|---:|---:|
+| Still | 0.033 | 0.068 | 0.73 | 4.09 | 6.12 |
+| Wind | 5.103 | 0.082 | 0.98 | 5.39 | 6.07 |
+| Swing | 3.350 | 0.111 | 1.20 | 11.66 | 6.48 |
+| Asymmetric | 0.153 | 0.044 | 0.47 | 2.31 | 6.13 |
+| Combined | 6.114 | 0.084 | 0.99 | 5.29 | 6.08 |
+
+After the first 15 seconds the highest mean posterior favored wind in
+both wind cases and oscillation in both swing and both combined cases.
+The estimated mean east wind in combined runs was 5.01 and 4.98 m/s.
+On still seed 44 the wind model won with an estimate near zero. The
+simpler bank tracked still air more accurately. Swing seed 44 had mean
+NEES 19.0, so covariance calibration remains open.
+
+Six further flights used wind, swing and combined disturbances with
+2 s opening on seed 45 and 9 s on seed 46. Velocity RMS ranged from
+0.073 to 0.095 m/s. The oscillator won the short-opening wind-only
+case. These spot checks vary both seed and duration and cannot isolate
+a duration effect. All scenarios are synthetic.
 
 ### Compete CSAC and CVAC through lifting entry
 
@@ -1375,7 +1463,9 @@ units in the archive. All generated files under `artifacts/` are ignored.
   all corrections. `force_log_likelihood` and `force_nis` describe the
   specific-force observation alone. `parameters` and `parameter_std` use
   axes of time, mode and parameter (drag, body thrust X/Y/Z, mass,
-  and since version 2 the V/T/C coefficients).
+  and since version 2 the V/T/C coefficients). With `--competing-canopy`
+  the last axis also includes wind and swing states. Use `parameter_names`
+  for column labels when present.
   Missing observations and inactive parameter values use NaN.
 - `pv_white` and `star_white` are Cholesky-whitened pre-update innovations.
   Their squared lengths give NIS. The star prior includes any same-epoch

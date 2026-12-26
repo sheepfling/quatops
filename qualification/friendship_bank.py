@@ -13,6 +13,7 @@ from typing import get_args
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from qualification import _canopy
 from qualification import _imu_study as imu
 from qualification import friendship as flight
 from qualification import friendship_imu as replay
@@ -30,7 +31,7 @@ from qualification.friendship_imu import Mission, Sample, Score
 from quatops.python import hamilton
 from quatops_estimation import eskf
 from quatops_estimation.filtering import Algorithm, MotionAlgorithm
-from quatops_estimation.forces import ForceEvaluation, TranslationalDynamics
+from quatops_estimation.forces import Force, ForceEvaluation, TranslationalDynamics
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.inference import Partition
 from quatops_estimation.measurements import MeasurementModel
@@ -74,6 +75,7 @@ class Report:
     adaptive_intervals: bool = False
     canopy_noise: float = flight._AIR_NOISE
     canopy_force_floor: float | None = None
+    competing_canopy: bool = False
 
 
 class _Launch(eskf.SpecificForce):
@@ -144,7 +146,8 @@ class _AirReading(MeasurementModel):
         if "vtc_v" in point.parameters:
             return flight._VECTOR.evaluate(point, 0.0)
         if "drag" in point.parameters:
-            end = flight._CAPSULE.evaluate(point, 0.0)
+            force = _canopy.LOAD if "wind_e" in point.parameters else flight._CAPSULE
+            end = force.evaluate(point, 0.0)
             h = self.midpoint_s
             if not h:
                 return end
@@ -161,7 +164,7 @@ class _AirReading(MeasurementModel):
                     - h * (end.acceleration + gravity.acceleration)
                 ),
             )
-            load = flight._CAPSULE.evaluate(mid, 0.0)
+            load = force.evaluate(mid, -h)
             jacobian = load.jacobian.copy()
             jacobian[:, 3:6] -= h * load.jacobian[:, :3]
             jacobian -= h * load.jacobian[:, 3:6] @ (end.jacobian + gravity.jacobian)
@@ -197,9 +200,9 @@ class _Inflating(TranslationalDynamics):
 
     def __call__(self, state: eskf.Nominal, dt: float) -> eskf.TranslationStep:
         step = super().__call__(state, dt)
-        sensitivity = step.jacobian[:, -1]
-        variance = 0.01**2 * dt
-        return replace(step, noise=variance * np.outer(sensitivity, sensitivity))
+        std = [0.01, 2.0, 2.0] if "wind_e" in state.parameters else [0.01]
+        influence = step.jacobian[:, 15:] * std
+        return replace(step, noise=dt * influence @ influence.T)
 
 
 def _initial(
@@ -210,6 +213,7 @@ def _initial(
     entry_models: EntryModels = EntryModels.CSAC,
     estimate_inflation: bool = False,
     canopy_noise: float = flight._AIR_NOISE,
+    competing_canopy: bool = False,
 ) -> Bank:
     # Steady drag damps velocity uncertainty. Without process excitation
     # the profile-noise conditioning solve can lose positive definiteness.
@@ -226,8 +230,16 @@ def _initial(
     bank = flight._initial(
         drag=DragModel.IMM, entry_models=entry_models, canopy_noise=canopy_noise
     )
-    modes = []
+    modes: list[Mode] = []
     for mode in bank.modes:
+        if competing_canopy and flight._phase(mode) == Phase.CHUTE:
+            if mode.name == f"{Phase.CHUTE}/{DragModel.CONSTANT}":
+                modes.extend(
+                    _canopy.competitors(
+                        replace(mode, algorithm=algorithm, square_root=root), nav
+                    )
+                )
+            continue
         model = mode.model
         if (
             isinstance(model, TranslationalDynamics)
@@ -246,11 +258,18 @@ def _initial(
     if estimate_inflation:
         # Separate group so fully open modes cannot mix their drag into a
         # newly opening canopy. Carry navigation across the transition.
-        enter = partial(flight._CAPSULE.air.initialize, prior=np.array([[0.0005**2]]))
+        if competing_canopy:
+            enter = _canopy.opening
+            load: Force = _canopy.LOAD
+        else:
+            enter = partial(
+                flight._CAPSULE.air.initialize, prior=np.array([[0.0005**2]])
+            )
+            load = flight._CANOPY
         modes.append(
             Mode(
                 name="chute/inflating",
-                model=_Inflating(forces=[flight._GRAVITY, flight._CANOPY], substeps=4),
+                model=_Inflating(forces=[flight._GRAVITY, load], substeps=4),
                 state=enter(nav),
                 enter=enter,
                 probability=0.0,
@@ -521,12 +540,15 @@ def run(
     adaptive_intervals: bool = False,
     canopy_noise: float = flight._AIR_NOISE,
     canopy_force_floor: float | None = None,
+    competing_canopy: bool = False,
 ) -> Report:
     """Compare predictions with common EKF corrections.
 
     Choose scalar, vector or competing entry models. With blind=True the
     bank uses estimated altitude, prior mode and IMU load for eligibility.
 
+    Set competing_canopy to replace the three scalar drag laws with scalar,
+    wind and oscillating modes. The latter estimates wind and lateral swing.
     Set estimate_inflation to let uncertain exposed area compete with steady
     drag. The mission inflation duration is used only to generate truth.
 
@@ -552,6 +574,7 @@ def run(
         entry_models=entry_models,
         estimate_inflation=estimate_inflation,
         canopy_noise=canopy_noise,
+        competing_canopy=competing_canopy,
     )
     recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission.seed)
@@ -738,6 +761,7 @@ def run(
         adaptive_intervals=adaptive_intervals,
         canopy_noise=canopy_noise,
         canopy_force_floor=canopy_force_floor,
+        competing_canopy=competing_canopy,
     )
 
 
@@ -784,6 +808,11 @@ def _main() -> None:
         choices=list(CanopyStress),
         default=defaults.canopy_stress,
         help="Powered descent truth only. Asymmetric and combined require positive --inflation-s.",
+    )
+    parser.add_argument(
+        "--competing-canopy",
+        action="store_true",
+        help="Compete scalar drag, horizontal wind and oscillatory descent",
     )
     parser.add_argument("--square-root", action="store_true")
     parser.add_argument(
@@ -851,6 +880,7 @@ def _main() -> None:
                 blind=args.blind,
                 adaptive_intervals=args.adaptive_intervals,
                 canopy_noise=args.canopy_noise,
+                competing_canopy=args.competing_canopy,
                 canopy_force_floor=args.canopy_force_floor,
                 estimate_inflation=args.estimate_inflation,
                 profile_noise=args.profile_noise,
