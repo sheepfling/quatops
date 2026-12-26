@@ -56,6 +56,7 @@ Run from the repository root. Choose the command for the change.
 |---|---|
 | Check core QuatOps | `python3 -m scripts.ci` |
 | Develop the estimator and replay smoke tests | `python3.12 -m scripts.ci --package quatops-estimation quick` |
+| [Fly a one-orbit IMU and IMM replay](qualification/README.md#friendship-7-imu-and-imm-comparison) | `.venv-qualification/bin/python -m qualification.friendship_bank` |
 | [Trace one GPS spike](qualification/README.md#debug-one-trial) | `python3.12 -m scripts.ci fusion --scenario fault --method imm --trial 7 --table` |
 | Check both wheels in isolation before submission | `python3.12 -m scripts.ci --package quatops-estimation` |
 | Refresh the editable environment and check studies | `python3.12 -m scripts.ci qualification` |

@@ -919,6 +919,105 @@ observed error. A model can fit the aided segment and extrapolate poorly.
 These synthetic cases exercise fixed assumptions during each trial. They
 do not qualify automatic model switching or establish field performance.
 
+## Friendship 7 IMU and IMM comparison
+
+After [quick setup](#everyday-development), run the [navigation bank](friendship_bank.py).
+The default flies one orbit with 72,725 HG1700AG58 samples at 10 Hz.
+Each command streams one JSON record per completed configuration.
+The full matrix runs sequentially and can take several minutes.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_bank
+.venv-qualification/bin/python -m qualification.friendship_bank --algorithm hybrid --square-root
+.venv-qualification/bin/python -m qualification.friendship_bank --matrix --seed 41 > /tmp/flight-bank.jsonl
+.venv-qualification/bin/python -m qualification.friendship_bank --orbits 3
+.venv-qualification/bin/python -m qualification.friendship_bank --profile ADIS16470
+```
+
+The matrix pairs EKF, CKF, UKF and Davis hybrid **prediction** in full
+and square-root forms. The IMM stores full covariances between predictions.
+Root modes factor each mixed prior and materialize the predicted covariance
+before correction. All modes use the same EKF measurement rule. Changing
+the seed changes sensor errors. Changing the profile keeps tuning fixed.
+
+### How the bank uses the IMU
+
+The bank shares initialization, sensor streams and outage rules with
+the [single ESKF](#continuous-friendship-7-imu-reconstruction). Each method
+uses the same seeded history. The bank composes bias-corrected body rotations
+in order and rotates each accelerometer increment into the block's starting
+axes. It predicts once per second and in half-second blocks under canopy
+at the default rate. Partial blocks are flushed at every phase boundary.
+Aiding uses the first block endpoint reaching each deadline, so fix times
+can differ from the single ESKF. The equivalent held rate and force
+approximate the block dynamics. Noise uses the block duration and omits
+preintegration cross-correlations.
+
+- Ascent uses specific force directly for translation, with no second
+  accelerometer correction. Coast predicts central gravity and checks
+  measured specific force against the bias.
+- Coast and retrofire compete during braking and for five seconds after
+  cutoff. The burn mode estimates body thrust and changing mass.
+- During descent, three capsule and three canopy drag hypotheses use
+  constant, restoring and adaptive coefficients. The body-frame force
+  residual uses each mode's drag estimate. An additional standard deviation
+  of 0.03 m/s² plus 5% of measured magnitude allows for comparing a block
+  mean with an endpoint load. The canopy models use four RK4 substeps.
+- Phase windows and sampling cadence are scheduled. Within return windows
+  the bank uses estimated altitude to select competing models. Elapsed-time
+  switching rates are 0.02/s for phases and 0.04/s for drag. A detection
+  requires at least 90% posterior mass across the target phase's modes.
+  Drag delay starts after the five-second cutoff window. A missing
+  detection is null. These timings measure discrimination within windows.
+
+Each phase records time-weighted RMS position, velocity and attitude at
+block ends. Acceleration RMS compares the bias-corrected inertial estimate
+before correction against truth averaged over the same interval. It
+measures reconstruction from the IMU, not the predicted aerodynamic load.
+`pv_nis` scores the last six-component fix before its update. `pv_nees` and
+`attitude_nees` score the phase-end posterior. Each is a single sample.
+Use independent seeds before interpreting consistency statistically.
+
+### Integrated flight results
+
+Using imu-error-model 0.1.4, all eight one-orbit predictions at seed 41
+detected ignition and cutoff in 1 s each, drag after 787 s and canopy
+after 0.5 s. No run selected canopy early. Each full/root pair agreed
+within 1e-6 on every reported numeric phase score. These are paired
+comparisons on one sensor history. The three-orbit EKF endurance run
+also reached sea level, with drag detection after 808 s.
+
+Largest phase RMS errors for the one-orbit EKF prediction at seed 41,
+with the same tuning and 10 Hz sampling throughout. Each column takes
+its own maximum across the five phases.
+
+| Profile | Position (m) | Velocity (m/s) | Attitude (°) | Acceleration (m/s²) |
+|---|---:|---:|---:|---:|
+| hg1700ag58 | 1.266 | 0.153 | 0.332 | 0.067 |
+| ADIS16470 | 1.269 | 0.154 | 0.348 | 0.071 |
+| ICM-42688-P | 1.280 | 0.164 | 0.351 | 0.110 |
+| sbg_pulse_40 | 1.267 | 0.153 | 0.339 | 0.067 |
+
+For a separate consistency check, repeat the default EKF command with
+`--seed` from 41 through 48 inclusive. All eight flights detected all
+four transitions, with drag delays from 779 to 817 s and no premature
+canopy selections. Average each score across flights at the same phase.
+
+| Phase | Last fix PV NIS | Final PV NEES | Final attitude NEES |
+|---|---:|---:|---:|
+| Ascent | 6.37 | 5.51 | 1.39 |
+| Coast | 6.26 | 4.06 | 1.53 |
+| Retrofire | 5.61 | 5.19 | 1.83 |
+| Entry | 6.82 | 6.37 | 1.76 |
+| Chute | 5.81 | 2.19 | 2.07 |
+
+Unadjusted 95% Gaussian reference ranges for eight independent trials are
+3.84–8.63 for the six-dimensional position and velocity scores and
+1.55–4.92 for attitude. Chute PV NEES and ascent and coast attitude NEES
+are low. This suggests conservative uncertainty under fixed tuning.
+The small sample, multiple comparisons, approximate block covariance
+and mixture distributions limit conclusions about calibration.
+
 ## Continuous Friendship 7 IMU reconstruction
 
 After [quick setup](#everyday-development), start with the
@@ -977,7 +1076,7 @@ estimate after available updates.
 | Entry | 12,975 | 0.331° | 0.029 | 1.189 | 0.108 |
 | Chute | 2,293 | 0.266° | 0.031 | 1.285 | 0.141 |
 
-The scheduled IMM studies below use separate coarse measurements.
+The older scheduled IMM studies below use separate coarse measurements.
 They retain three orbits by default for historical comparisons. Both
 accept `--orbits 1` or `--orbits 2` to shorten the coast. Shorter runs
 truncate the scheduled orbital outages and change subsequent sensor draws.

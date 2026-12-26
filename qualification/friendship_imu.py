@@ -158,17 +158,58 @@ def samples(mission: Mission) -> Iterator[Sample]:
         elapsed += duration
 
 
-def run(mission: Mission = Mission()) -> list[Score]:
-    """Propagate one joint ESKF through all phases without truth resets."""
-    init = default_rng(SeedSequence(mission.seed, spawn_key=(1,)))
-    fix = default_rng(SeedSequence(mission.seed, spawn_key=(2,)))
-    star = default_rng(SeedSequence(mission.seed, spawn_key=(3,)))
+def _initial_state(seed: int) -> eskf.State:
+    init = default_rng(SeedSequence(seed, spawn_key=(1,)))
     start = flight._ascent(0.0)
     base = imu.navigation_initial(init, velocity=start.velocity)
-    state = replace(base, position=tuple(start.position + base.position))
+    return replace(base, position=tuple(start.position + base.position))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _Fix:
+    position: np.ndarray
+    velocity: np.ndarray
+
+
+class _Aiding:
+    """Draw scheduled fixes at the first estimator epoch reaching each deadline."""
+
+    def __init__(self, seed: int) -> None:
+        self._fix = default_rng(SeedSequence(seed, spawn_key=(2,)))
+        self._star = default_rng(SeedSequence(seed, spawn_key=(3,)))
+        self._next_fix = 1.0
+        self._next_star = 2.0
+
+    def fix(self, sample: Sample) -> _Fix | None:
+        if sample.seconds < self._next_fix:
+            return None
+        self._next_fix += 1.0
+        position = sample.position + self._fix.normal(0.0, 3.0, 3)
+        velocity = sample.velocity + self._fix.normal(0.0, 0.15, 3)
+        if (
+            sample.phase is Phase.COAST
+            and 600 <= sample.phase_seconds % flight._PERIOD < 660
+        ):
+            return None
+        return _Fix(position=position, velocity=velocity)
+
+    def star(self, sample: Sample) -> hamilton.Quaternion | None:
+        if sample.seconds < self._next_star:
+            return None
+        self._next_star += 2.0
+        reading = sample.attitude * Rotation.from_rotvec(
+            self._star.normal(0.0, 0.005, 3)
+        )
+        if sample.phase is Phase.ENTRY and 600 <= sample.phase_seconds < 630:
+            return None
+        return hamilton.from_xyzw(reading.as_quat())
+
+
+def run(mission: Mission = Mission()) -> list[Score]:
+    """Propagate one joint ESKF through all phases without truth resets."""
+    aiding = _Aiding(mission.seed)
+    state = _initial_state(mission.seed)
     results = []
-    next_fix = 1.0
-    next_star = 2.0
     for phase, history in groupby(samples(mission), key=lambda s: s.phase):
         count = fixes = stars = 0
         duration = angle = accel = position = velocity = 0.0
@@ -196,27 +237,15 @@ def run(mission: Mission = Mission()) -> list[Score]:
                 accel_walk_std=imu.ACCEL_WALK,
                 gyro_walk_std=imu.BIAS_WALK,
             )
-            if sample.seconds >= next_fix:
-                next_fix += 1.0
-                obs_p = sample.position + fix.normal(0.0, 3.0, 3)
-                obs_v = sample.velocity + fix.normal(0.0, 0.15, 3)
-                if not (
-                    phase is Phase.COAST
-                    and 600 <= sample.phase_seconds % flight._PERIOD < 660
-                ):
-                    state = eskf.observe_position(state, obs_p, std=3.0)
-                    state = eskf.observe_velocity(state, obs_v, std=0.15)
-                    fixes += 1
-            if sample.seconds >= next_star:
-                next_star += 2.0
-                reading = sample.attitude * Rotation.from_rotvec(
-                    star.normal(0.0, 0.005, 3)
-                )
-                if not (phase is Phase.ENTRY and 600 <= sample.phase_seconds < 630):
-                    state = eskf.observe_attitude(
-                        state, hamilton.from_xyzw(reading.as_quat()), std=0.005
-                    )
-                    stars += 1
+            fix = aiding.fix(sample)
+            if fix is not None:
+                state = eskf.observe_position(state, fix.position, std=3.0)
+                state = eskf.observe_velocity(state, fix.velocity, std=0.15)
+                fixes += 1
+            star = aiding.star(sample)
+            if star is not None:
+                state = eskf.observe_attitude(state, star, std=0.005)
+                stars += 1
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
             angle += dt * float((estimate.inv() * sample.attitude).magnitude() ** 2)
             position += dt * float(np.sum((sample.position - state.position) ** 2))
