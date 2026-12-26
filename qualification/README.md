@@ -982,9 +982,9 @@ Omit `--powered` to return to the original ascent and circular orbit.
   to the relative airflow determines lift direction. Below 800 m/s the
   controller damps rates. Descending altitude events begin canopy
   deployment at 3 km and stop integration at sea level.
-- **Limits.** The model omits J2, winds, continuous inertia changes,
-  actuator saturation, aerodynamic torques, structural dynamics and
-  parachute swing. The truth model ramps canopy drag when requested.
+- **Limits.** The model omits J2, global weather, continuous inertia changes,
+  actuator saturation, general aerodynamic torques and structural dynamics.
+  The optional canopy stress cases add local wind and prescribed side loads.
   The default estimator assumes fully developed drag. Sensor outages are
   synthetic and the sensor-gated bank still assumes a launch prior.
 
@@ -1167,6 +1167,78 @@ across durations and sampling consecutive estimates creates dependence.
 These are tuning experiments on synthetic vertical descent, insufficient
 to establish calibration for other vehicles, wind or canopy oscillations.
 
+#### Test canopy tuning against lateral motion
+
+Use `--canopy-stress` with `--powered` to disturb the simulated vehicle
+while the filter continues to assume a rotating atmosphere with no wind.
+These deterministic cases start at deployment. They leave launch, orbit
+and entry unchanged. The amplitudes are synthetic test choices.
+
+| Case | Change to simulated truth |
+|---|---|
+| `none` | Original symmetric opening in still air relative to the rotating Earth |
+| `wind` | Eastward wind ramps in over four seconds with a cubic smoothstep. Its speed is 5 m/s plus a 1.5 m/s sinusoid with a 30 s period. Drag uses velocity relative to this moving air. |
+| `swing` | Six-second sinusoidal side load with amplitude 6% of drag times the open fraction |
+| `asymmetric` | Two equal halves open over 0–75% and 25–100% of the inflation interval. Mean opening determines drag. Side load scales with 12% of drag times the difference in opening. |
+| `combined` | Wind, swing and staggered opening together |
+
+The last two cases require positive `--inflation-s`. Side loads act along
+local north projected perpendicular to air-relative velocity. They change
+direction without adding air-relative power. A 3 cm effective radial lever
+arm and a 1500 kg reference mass convert the side acceleration to torque.
+The integrator propagates angular rate, attitude and impulse into the IMU
+simulation. Swing is a prescribed load, without flexible lines, an
+independent canopy mass or a solved pendulum. Wind here represents a
+localized disturbance during descent, not a weather profile.
+
+Run the same settings for every case. The loop uses two sensor
+draws. To compare with the original noise settings, remove the two
+noise options and use a different output directory.
+
+```sh
+mkdir -p artifacts/canopy-stress
+for seed in 43 44; do
+  for case in none wind swing asymmetric combined; do
+    out="artifacts/canopy-stress/$seed-$case"
+    .venv-qualification/bin/python -m qualification.friendship_bank \
+      --powered --lifting --entry-models both --profile-noise --blind \
+      --estimate-inflation --adaptive-intervals --inflation-s 5 \
+      --canopy-noise 1e-5 --canopy-force-floor 0.003 \
+      --canopy-stress "$case" --seed "$seed" --trace "$out.npz" > "$out.json"
+  done
+done
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/canopy-stress/43-combined.npz --output artifacts/canopy-stress/plots
+```
+
+For disturbed traces, `canopy-motion.png` compares east and north velocity
+with the estimate and shows angular rate and attitude error. Check
+`canopy-consistency.png` alongside it. Adaptive intervals and splashdown
+times can differ across scenarios, so compare phase scores instead of
+aligning rows by index.
+
+**The vertical-descent tuning fails under sustained lateral loads.**
+These are averages of per-flight canopy scores from 20 powered replays
+(two seeds, five cases, two noise settings). Both banks used adaptive
+intervals and the opening hypothesis. Each pair shared the same trajectory,
+sample epochs and instrument bias history. Neither bank selected canopy
+early. The two seeds are a diagnostic comparison, not a population study.
+
+| Truth | Original velocity RMS (m/s) | Tuned velocity RMS (m/s) | Tuned position RMS (m) | Tuned attitude RMS (°) | Tuned mean PV NEES | Tuned mean PV NIS |
+|---|---:|---:|---:|---:|---:|---:|
+| Still air | 0.052 | 0.033 | 0.50 | 0.073 | 2.63 | 6.08 |
+| Wind | 3.885 | 5.103 | 357.33 | 2.866 | 5,863,945 | 15,413 |
+| Swing | 0.293 | 3.350 | 59.93 | 1.852 | 46,349 | 944 |
+| Asymmetric | 0.154 | 0.153 | 1.72 | 0.079 | 517 | 7.47 |
+| Combined | 3.899 | 6.114 | 364.40 | 2.243 | 8,243,051 | 16,537 |
+
+Both consistency scores have a reference mean of six. The large values
+indicate severe overconfidence. On seed 43 in the combined case, after
+the first 15 seconds, east velocity averaged 4.99 m/s in truth, 1.23 m/s
+with original noise and 0.005 m/s with the tighter tuning. Scalar drag
+cannot represent independent air motion. Changing noise alone leaves this
+bias in place. Keep these settings experimental. A useful next comparison
+would estimate horizontal wind and allow transient transverse canopy forces.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains
@@ -1280,7 +1352,8 @@ done
 Open the compressed archive with `np.load(path, allow_pickle=False)`.
 Version 4 stores one row per completed navigation interval. It records
 `adaptive_intervals`, `canopy_noise` and `canopy_force_floor` (zero denotes
-the original load allowance). Adaptive grids can differ across seeds.
+the original load allowance). The optional `canopy_stress` field defaults
+to `none` on older traces. Adaptive grids can differ across seeds.
 Only combine traces with identical settings and epochs in an ensemble.
 The plotter also reads versions 1–3. Version 3 added the powered flag,
 truth Hamilton attitude in XYZW order and body rates in rad/s for powered

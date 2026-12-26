@@ -10,7 +10,7 @@ from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
 from qualification import friendship as flight
-from qualification.friendship import Conditions, Phase
+from qualification.friendship import CanopyStress, Conditions, Phase
 from quatops.numpy.hamilton.wxyz import to_xyzw
 from quatops.python import hamilton
 
@@ -59,6 +59,16 @@ def _body_rate(
     return (torque - _cross(omega, inertia * omega)) / inertia
 
 
+def _smooth(u: float) -> float:
+    u = min(1.0, max(0.0, u))
+    return u * u * (3 - 2 * u)
+
+
+def _east(up: np.ndarray) -> np.ndarray:
+    east = np.array([-up[1], up[0], 0.0])
+    return _unit(east) if np.linalg.norm(east) > 1e-12 else np.array([0.0, 1.0, 0.0])
+
+
 def _rhs(
     t: float, y: np.ndarray, phase: Phase, conditions: Conditions, stage: Stage | None
 ) -> np.ndarray:
@@ -67,11 +77,15 @@ def _rhs(
     up = p / radius
     rotation = np.asarray(hamilton.to_rotation_matrix(hamilton.normalize(q)))
     relative = v - flight._SPIN * np.array([-p[1], p[0], 0.0])
+    stress = conditions.canopy_stress if phase == Phase.CHUTE else CanopyStress.NONE
+    if stress in (CanopyStress.WIND, CanopyStress.COMBINED):
+        relative -= _east(up) * _smooth(t / 4) * (5 + 1.5 * sin(2 * pi * t / 30))
     speed = float(np.linalg.norm(relative))
     height = radius - flight._R
     inertia = np.array([620.0, 850.0, 740.0])
     gain = 0.35
     target = None
+    side = 0.0
     if stage is not None:
         inertia = np.asarray(stage.inertia)
         gain = 0.8
@@ -110,7 +124,15 @@ def _rhs(
         coefficient = flight._DRAG
         if phase == Phase.CHUTE:
             u = min(1.0, t / conditions.inflation_s) if conditions.inflation_s else 1.0
-            coefficient += (flight.CANOPY_DRAG - coefficient) * u * u * (3 - 2 * u)
+            area = _smooth(u)
+            if stress in (CanopyStress.ASYMMETRIC, CanopyStress.COMBINED):
+                left = _smooth(u / 0.75)
+                right = _smooth((u - 0.25) / 0.75)
+                area = 0.5 * (left + right)
+                side = 0.12 * (left - right)
+            if stress in (CanopyStress.SWING, CanopyStress.COMBINED):
+                side += 0.06 * area * sin(2 * pi * t / 6)
+            coefficient += (flight.CANOPY_DRAG - coefficient) * area
         force = (
             -coefficient
             * conditions.density_scale
@@ -133,6 +155,15 @@ def _rhs(
                 )
     # A torque servo follows the commanded frame. No attitude reset at staging.
     torque = -2.0 * gain * omega * inertia
+    if side and speed > 0:
+        # Prescribed line loading. A transverse force turns the trajectory
+        # without adding air-relative power. A short effective lever arm
+        # also excites the rigid body through the existing torque dynamics.
+        north = _cross(up, _east(up))
+        flow = relative / speed
+        lateral = side * np.linalg.norm(force) * (north - (north @ flow) * flow)
+        force += lateral
+        torque += 1500.0 * 0.03 * (rotation.T @ _cross(up, lateral))
     if target is not None:
         error = hamilton.to_rotvec(hamilton.from_rotation_matrix(rotation.T @ target))
         torque += gain**2 * inertia * error

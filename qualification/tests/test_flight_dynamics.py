@@ -101,3 +101,64 @@ def test_powered_sensor_stream_across_cutoff() -> None:
             break
     else:
         pytest.fail("powered trajectory did not reach retrofire")
+
+
+def test_canopy_stress_domains() -> None:
+    with pytest.raises(ValueError, match="powered"):
+        Mission(canopy_stress=flight.CanopyStress.WIND)
+    for case in (flight.CanopyStress.COMBINED, flight.CanopyStress.ASYMMETRIC):
+        with pytest.raises(ValueError, match="positive"):
+            Mission(powered=True, canopy_stress=case)
+    for duration in (float("nan"), float("inf"), -1.0):
+        with pytest.raises(ValueError, match="inflation"):
+            Mission(powered=True, inflation_s=duration)
+
+
+def test_canopy_disturbances_are_transverse_and_drive_imu() -> None:
+    # Equator at +X. East is +Y and north is +Z. Match Earth spin.
+    y = dynamics.initial()
+    radius = flight._R + 2500
+    y[:3] = (radius, 0, 0)
+    y[3:6] = (-20, flight._SPIN * radius, 0)
+
+    def derivative(
+        case: flight.CanopyStress, t: float, phase: Phase = Phase.CHUTE
+    ) -> np.ndarray:
+        return dynamics._rhs(
+            t, y, phase, Conditions(canopy_stress=case, inflation_s=5), None
+        )
+
+    stress = flight.CanopyStress
+    for case in stress:
+        np.testing.assert_array_equal(
+            derivative(case, 1, Phase.ENTRY), derivative(stress.NONE, 1, Phase.ENTRY)
+        )
+        np.testing.assert_array_equal(derivative(case, 0), derivative(stress.NONE, 0))
+    steady = derivative(stress.NONE, 7.5)
+    wind = derivative(stress.WIND, 7.5)
+    # Peak eastward gust adds 6.5 m/s to the moving atmosphere.
+    air_velocity = np.array([-20.0, -6.5, 0.0])
+    expected = (
+        -flight.CANOPY_DRAG
+        * flight._CAPSULE.density(2500)
+        * np.linalg.norm(air_velocity)
+        * air_velocity
+    )
+    np.testing.assert_allclose(wind[dynamics._DV], expected)
+    swing = derivative(stress.SWING, 7.5)
+    assert swing[15] == pytest.approx(0.06 * steady[13])
+    assert derivative(stress.SWING, 10.5)[15] == pytest.approx(-swing[15])
+    assert swing[11] < 0
+    asymmetric = derivative(stress.ASYMMETRIC, 2.5)
+    assert asymmetric[15] > 0
+    assert asymmetric[11] < 0
+    np.testing.assert_allclose(derivative(stress.ASYMMETRIC, 5), steady)
+    combined = derivative(stress.COMBINED, 7.5)
+    np.testing.assert_allclose(
+        combined[dynamics._V] - steady[dynamics._V],
+        combined[dynamics._DV] - steady[dynamics._DV],
+    )
+    assert combined[dynamics._DV] @ air_velocity == pytest.approx(
+        expected @ air_velocity
+    )
+    assert combined[15] > 0

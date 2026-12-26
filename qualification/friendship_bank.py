@@ -18,7 +18,13 @@ from qualification import friendship as flight
 from qualification import friendship_imu as replay
 from qualification._flight_trace import Recorder
 from qualification._preintegration import Integration, statistics
-from qualification.friendship import DragModel, EntryModels, FlightRates, Phase
+from qualification.friendship import (
+    CanopyStress,
+    DragModel,
+    EntryModels,
+    FlightRates,
+    Phase,
+)
 from qualification.friendship_ensemble import _SpecificForce
 from qualification.friendship_imu import Mission, Sample, Score
 from quatops.python import hamilton
@@ -772,6 +778,13 @@ def _main() -> None:
         type=float,
         help="Scale load uncertainty from gravity balance with this minimum standard deviation in m/s²",
     )
+    parser.add_argument(
+        "--canopy-stress",
+        type=CanopyStress,
+        choices=list(CanopyStress),
+        default=defaults.canopy_stress,
+        help="Powered descent truth only. Asymmetric and combined require positive --inflation-s.",
+    )
     parser.add_argument("--square-root", action="store_true")
     parser.add_argument(
         "--profile-noise",
@@ -809,15 +822,19 @@ def _main() -> None:
     args = parser.parse_args()
     if args.matrix and args.trace:
         parser.error("--trace needs one prediction configuration per file")
-    mission = Mission(
-        orbits=args.orbits,
-        hz=args.hz,
-        profile=args.profile,
-        seed=args.seed,
-        lifting=args.lifting,
-        powered=args.powered,
-        inflation_s=args.inflation_s,
-    )
+    try:
+        mission = Mission(
+            orbits=args.orbits,
+            hz=args.hz,
+            profile=args.profile,
+            seed=args.seed,
+            lifting=args.lifting,
+            powered=args.powered,
+            inflation_s=args.inflation_s,
+            canopy_stress=args.canopy_stress,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.matrix and (args.algorithm or args.square_root):
         parser.error("--matrix already covers all algorithms and both forms")
     selected: tuple[MotionAlgorithm, ...] = (

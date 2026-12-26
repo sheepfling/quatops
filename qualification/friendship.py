@@ -34,6 +34,7 @@ __all__ = [
     "ORBIT_COUNTS",
     "PULSE_END",
     "BurnEstimate",
+    "CanopyStress",
     "Conditions",
     "DragModel",
     "EntryModels",
@@ -194,6 +195,25 @@ def _command(t: float, dt: float) -> BodyThrust:
     )
 
 
+class CanopyStress(StrEnum):
+    """Truth-only disturbances for the powered flight's parachute descent."""
+
+    NONE = "none"
+    WIND = "wind"
+    SWING = "swing"
+    ASYMMETRIC = "asymmetric"
+    COMBINED = "combined"
+
+    def check_duration(self, seconds: float) -> None:
+        """Require a finite opening interval for staggered inflation."""
+        if not isfinite(seconds) or seconds < 0:
+            raise ValueError("invalid inflation duration")
+        if self in (self.ASYMMETRIC, self.COMBINED) and seconds == 0:
+            raise ValueError(
+                "asymmetric deployment requires positive inflation duration"
+            )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Conditions:
     """Truth-only density, braking force, initial mass and canopy history."""
@@ -205,10 +225,10 @@ class Conditions:
     orbits: int = 3
     lifting: bool = False
     inflation_s: float = 0.0
+    canopy_stress: CanopyStress = CanopyStress.NONE
 
     def __post_init__(self) -> None:
-        if not isfinite(self.inflation_s) or self.inflation_s < 0:
-            raise ValueError("invalid inflation duration")
+        CanopyStress(self.canopy_stress).check_duration(self.inflation_s)
         if self.orbits not in ORBIT_COUNTS:
             raise ValueError("expected one to three orbits")
 

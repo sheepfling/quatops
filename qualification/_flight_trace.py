@@ -190,4 +190,5 @@ class Recorder:
                 canopy_force_floor=canopy_force_floor or 0.0,
                 lifting=mission.lifting,
                 inflation_s=mission.inflation_s,
+                canopy_stress=str(mission.canopy_stress),
             )

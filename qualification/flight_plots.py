@@ -15,6 +15,7 @@ from matplotlib.patches import Patch
 from scipy.stats import chi2
 
 from qualification import friendship as flight
+from qualification._flight_dynamics import _east
 
 __all__ = ["render"]
 
@@ -58,6 +59,7 @@ _CONFIG = (
     "adaptive_intervals",
     "canopy_noise",
     "canopy_force_floor",
+    "canopy_stress",
 )
 type _Archive = dict[str, np.ndarray]
 
@@ -77,6 +79,7 @@ def _load(path: Path) -> _Archive:
         data.setdefault("adaptive_intervals", np.asarray(False))
         data.setdefault("canopy_noise", np.asarray(flight._AIR_NOISE))
         data.setdefault("canopy_force_floor", np.asarray(0.0))
+        data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))
         data.setdefault("powered", np.asarray(False))
         return data
 
@@ -151,7 +154,7 @@ class _Report:
         fig.text(
             0.045,
             0.947,
-            "POWERED FLIGHT     /     SYNTHETIC 6-DOF     •     NAVIGATION IMM"
+            "SYNTHETIC 6-DOF   •   NAVIGATION IMM"
             if self.data["powered"]
             else "FRIENDSHIP 7     /     SYNTHETIC FLIGHT     •     NAVIGATION IMM",
             fontsize=10,
@@ -162,6 +165,8 @@ class _Report:
         tuning = "profile" if d["profile_noise"] else "fixed"
         eligibility = "sensor gates" if d["blind"] else "scheduled"
         truth = "lift" if d["lifting"] else "drag"
+        if d["canopy_stress"] != flight.CanopyStress.NONE:
+            truth += f" / {d['canopy_stress']}"
         history = f"seed {d['seed']}" if trials == 1 else f"{trials} seeds"
         method = str(d["algorithm"]).upper() + (" · root" if d["square_root"] else "")
         fig.text(
@@ -627,6 +632,47 @@ class _Report:
             ax.set_ylim(bottom=0)
         self.save(fig, "deployment")
 
+    def canopy_motion(self) -> None:
+        d = self.data
+        if d["canopy_stress"] == flight.CanopyStress.NONE:
+            return
+        rows = d["phase"] == "chute"
+        t = d["seconds"][rows]
+        t = t - t[0]
+        p = d["position"][rows]
+        up = p / np.linalg.norm(p, axis=1, keepdims=True)
+        east = np.array([_east(axis) for axis in up])
+        north = np.cross(up, east)
+        velocity = d["velocity"][rows] - np.cross([0.0, 0.0, flight._SPIN], p)
+        error = d["error"][rows]
+        fig = self.page(
+            "Canopy drift and attitude",
+            "Horizontal velocities use the rotating Earth at the true position. Time starts at the first canopy endpoint. Body rates are simulated truth.",
+        )
+        axes = fig.subplots(2, 2, sharex=True)
+        for ax, axis, label in zip(
+            axes[0], [east, north], ["East", "North"], strict=True
+        ):
+            truth = np.sum(velocity * axis, axis=1)
+            estimate = truth - np.sum(error[:, 3:6] * axis, axis=1)
+            ax.plot(t, truth, color=_INK, label="Truth")
+            ax.plot(t, estimate, color=_ORANGE, ls="--", label="IMM")
+            ax.set_title(f"{label} velocity · m/s")
+            ax.legend(ncols=2)
+        rates, angle = axes[1]
+        rates.plot(
+            t, np.rad2deg(np.linalg.norm(d["body_rate"][rows], axis=1)), color=_TEAL
+        )
+        rates.set_title("Body rate magnitude · °/s")
+        angle.plot(t, np.rad2deg(np.linalg.norm(error[:, 6:9], axis=1)), color=_ORANGE)
+        angle.set_title("Attitude error · °")
+        for ax in axes[1]:
+            ax.set(xlabel="Seconds under canopy", ylim=(0, None))
+        for ax in fig.axes:
+            ax.set_xlim(t[0], t[-1])
+            ax.grid(axis="y", alpha=0.2)
+        self.save(fig, "canopy-motion")
+
     def canopy_consistency(self) -> None:
         d = self.data
         if not d["adaptive_intervals"]:
@@ -890,6 +936,7 @@ def render(
         report.modes()
         report.competition()
         report.deployment()
+        report.canopy_motion()
         report.canopy_consistency()
         report.parameters()
         single = _scores(data)
