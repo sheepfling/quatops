@@ -333,7 +333,7 @@ class Bank:
 
     def update(
         self,
-        measurement: MeasurementModel,
+        measurement: MeasurementModel | Callable[[Mode], MeasurementModel],
         *,
         algorithm: Rule = "ekf",
         max_nis: float | None = None,
@@ -341,6 +341,8 @@ class Bank:
     ) -> Self:
         """Condition active hypotheses on the same independent observation.
 
+        Pass a model or a factory called once per active mode. Factories must
+        describe the same observation in comparable residual coordinates.
         Choose the measurement rule independently of prediction. A per-mode
         gate assigns zero weight to rejected hypotheses. If all reject,
         discard the observation and retain this bank unchanged.
@@ -350,7 +352,12 @@ class Bank:
 
         def condition(mode: Mode) -> Update[Mode]:
             result = filtering.update(
-                mode.state, measurement, algorithm=algorithm, max_nis=max_nis
+                mode.state,
+                measurement
+                if isinstance(measurement, MeasurementModel)
+                else measurement(mode),
+                algorithm=algorithm,
+                max_nis=max_nis,
             )
             return result.with_state(
                 replace(mode, state=result.state) if result.accepted else mode

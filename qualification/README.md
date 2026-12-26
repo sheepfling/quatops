@@ -938,7 +938,7 @@ The matrix pairs EKF, CKF, UKF and Davis hybrid **prediction** in full
 and square-root forms. The IMM stores full covariances between predictions.
 Root modes factor each mixed prior and materialize the predicted covariance
 before correction. All modes use the same EKF measurement rule. Changing
-the seed changes sensor errors. Changing the profile keeps tuning fixed.
+the seed changes sensor errors. By default, changing the profile keeps tuning fixed.
 
 ### How the bank uses the IMU
 
@@ -949,7 +949,7 @@ in order and rotates each accelerometer increment into the block's starting
 axes. It predicts once per second and in half-second blocks under canopy
 at the default rate. Partial blocks are flushed at every phase boundary.
 Aiding uses the first block endpoint reaching each deadline, so fix times
-can differ from the single ESKF. The equivalent held rate and force
+can differ from the single ESKF. By default the equivalent held rate and force
 approximate the block dynamics. Noise uses the block duration and omits
 preintegration cross-correlations.
 
@@ -998,25 +998,72 @@ its own maximum across the five phases.
 | ICM-42688-P | 1.280 | 0.164 | 0.351 | 0.110 |
 | sbg_pulse_40 | 1.267 | 0.153 | 0.339 | 0.067 |
 
-For a separate consistency check, repeat the default EKF command with
-`--seed` from 41 through 48 inclusive. All eight flights detected all
-four transitions, with drag delays from 779 to 817 s and no premature
-canopy selections. Average each score across flights at the same phase.
+### Profile covariance and paired flights
 
-| Phase | Last fix PV NIS | Final PV NEES | Final attitude NEES |
-|---|---:|---:|---:|
-| Ascent | 6.37 | 5.51 | 1.39 |
-| Coast | 6.26 | 4.06 | 1.53 |
-| Retrofire | 5.61 | 5.19 | 1.83 |
-| Entry | 6.82 | 6.37 | 1.76 |
-| Chute | 5.81 | 2.19 | 2.07 |
+Add `--profile-noise` to use the instrument's reported statistics and
+first-order block preintegration together. Keep the default fixed tuning
+for a control or for the noise-free `ideal` profile. The profile path
+requires positive definite active priors and force observation noise.
 
-Unadjusted 95% Gaussian reference ranges for eight independent trials are
-3.84–8.63 for the six-dimensional position and velocity scores and
-1.55–4.92 for attitude. Chute PV NEES and ascent and coast attitude NEES
-are low. This suggests conservative uncertainty under fixed tuning.
-The small sample, multiple comparisons, approximate block covariance
-and mixture distributions limit conclusions about calibration.
+[Preintegration](_preintegration.py) converts output increments to SI,
+uses startup bias covariance once and propagates each sample's joint
+increment and bias innovation covariance. The 15 error coordinates are
+position and velocity in the starting axes, right attitude error and both
+body biases. During ascent, the bank uses integrated displacement, impulse
+and their bias sensitivities. It rotates the translation covariance and
+cross terms into world axes. Later phases only inject the attitude and
+bias block because specific force becomes a measurement.
+
+The force reading shares noise with the prior. For each active mode with
+prior covariance P, reading covariance R and state/reading noise cross
+covariance C, solve for D = Cᵀ P⁻¹ using Cholesky factors. The EKF uses
+H + D and R − D C with the original innovation. The independent air-load
+allowance and motion process noise remain in place.
+
+This approximates colored bias innovations as additive walks. The bank
+still uses an equivalent held gyro rate for prior attitude and gyro bias
+sensitivity. It omits within-block gyro noise acting on modeled thrust.
+Root prediction materializes P before adding the integrated noise.
+The [increment replay test](tests/test_preintegration.py) checks the joint
+linearization against SciPy finite differences including a partial sample.
+
+Repeat the paired one-orbit EKF study at 10 Hz from the repository root.
+
+```sh
+for seed in $(seq 41 64); do
+    .venv-qualification/bin/python -m qualification.friendship_bank --seed "$seed"
+    .venv-qualification/bin/python -m qualification.friendship_bank --seed "$seed" --profile-noise
+done > /tmp/paired-flights.jsonl
+```
+
+Each cell shows fixed → profile means over 24 seeds with hg1700ag58 and
+imu-error-model 0.1.4. Average the per-flight scores within each phase
+and tuning group. The comparison changes both integration and tuning.
+
+| Phase | Attitude RMS (°) | Acceleration RMS (m/s²) | Last PV NIS | End PV NEES | End attitude NEES |
+|---|---:|---:|---:|---:|---:|
+| Ascent | 0.238 → 0.085 | 0.0646 → 0.0301 | 6.03 → 5.81 | 5.39 → 4.85 | 1.41 → 1.90 |
+| Coast | 0.294 → 0.072 | 0.0042 → 0.0015 | 6.62 → 6.62 | 3.43 → 3.43 | 1.65 → 2.16 |
+| Retrofire | 0.271 → 0.057 | 0.0138 → 0.0035 | 5.81 → 5.74 | 4.90 → 4.87 | 2.47 → 1.85 |
+| Entry | 0.311 → 0.070 | 0.0749 → 0.0197 | 5.70 → 5.70 | 4.81 → 4.81 | 1.71 → 2.68 |
+| Chute | 0.297 → 0.070 | 0.0476 → 0.0190 | 6.07 → 6.07 | 2.76 → 2.77 | 2.55 → 2.30 |
+
+Profile tuning with preintegration reduced both attitude and acceleration
+RMS in each of the 120 matched phase comparisons. The five phases in a
+flight share one sensor history.
+
+All 48 flights detected ignition and cutoff in 1 s each and deployment
+in 0.5 s without early canopy selection. Drag delays ranged from 309 to
+817 s. For a d-dimensional score the unadjusted 95% Gaussian reference
+interval uses chi-square quantiles with 24d degrees of freedom divided by
+24. All PV NIS means fall within 4.69–7.46. Coast and chute PV NEES
+remain low. Profile attitude NEES falls below 2.10–4.06 during ascent
+and retrofire despite lower RMS errors. Mixture posteriors, correlated
+phases and multiple comparisons limit calibration claims.
+
+At seed 41 the largest phase attitude RMS with profile tuning was 0.095°
+for hg1700ag58, 0.242° for ADIS16470, 0.238° for ICM-42688-P and 0.122°
+for sbg_pulse_40. Only hg1700ag58 received the 24-seed comparison.
 
 ## Continuous Friendship 7 IMU reconstruction
 

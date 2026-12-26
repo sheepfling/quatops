@@ -5,6 +5,8 @@
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.
 
+- Added per-mode measurement factories to navigation `Bank.update` for
+  observations whose noise depends on the predicted hypothesis.
 - Added optional Pydantic v2 navigation and switching documents, a runnable
   navigation example, gyro controls and conditional parameter diagnostics.
 - Added named discrete matrices, continuous-time generators, dwell times,

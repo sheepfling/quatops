@@ -7,14 +7,17 @@ import numpy as np
 import pytest
 
 from qualification import friendship_bank as study
+from qualification._preintegration import Integration
 from qualification.friendship import Phase
 from qualification.friendship_imu import Mission, samples
 from quatops.python import hamilton
 from quatops_estimation.filtering import MotionAlgorithm
 
 
-def test_complete_imm_flight() -> None:
-    report = study.run(Mission())
+@pytest.mark.parametrize("profile_noise", [False, True])
+def test_complete_imm_flight(profile_noise: bool) -> None:
+    report = study.run(Mission(), profile_noise=profile_noise)
+    assert report.profile_noise is profile_noise
     assert [s.phase for s in report.scores] == list(Phase)
     assert sum(s.samples for s in report.scores) == 72725
     assert sum(s.fixes for s in report.scores) == 7272 - 60
@@ -27,24 +30,28 @@ def test_complete_imm_flight() -> None:
     for s in report.scores:
         assert s.position_m < 2
         assert s.velocity_m_s < 0.25
-        assert s.attitude_deg < 0.5
-        assert s.acceleration_m_s2 < 0.1
+        assert s.attitude_deg < (0.12 if profile_noise else 0.5)
+        assert s.acceleration_m_s2 < (0.05 if profile_noise else 0.1)
         assert s.pv_nis is not None and s.pv_nis >= 0
         assert s.pv_nees >= 0 and s.attitude_nees >= 0
 
 
 @pytest.mark.parametrize("algorithm", ["ekf", "ckf", "ukf", "hybrid"])
-def test_launch_predictions(algorithm: MotionAlgorithm) -> None:
+@pytest.mark.parametrize("profile_noise", [False, True])
+def test_launch_predictions(algorithm: MotionAlgorithm, profile_noise: bool) -> None:
     mission = Mission()
     batch = list(islice(samples(mission), mission.hz))
-    bank = study._initial(mission, algorithm, False)
-    block = study._Block(start=bank.estimate())
+    bank = study._initial(mission, algorithm, False, profile_noise)
+    block = study._Block(
+        start=bank.estimate(),
+        integration=Integration(profile=mission.profile) if profile_noise else None,
+    )
     for sample in batch:
         block.add(sample)
     model = block.model()
     normal = study._advance(bank, block, batch[-1], model)
     root = study._advance(
-        study._initial(mission, algorithm, True), block, batch[-1], model
+        study._initial(mission, algorithm, True, profile_noise), block, batch[-1], model
     )
     for prediction in [normal, root]:
         assert prediction.dominant.name == Phase.ASCENT
@@ -74,3 +81,8 @@ def test_body_drag_jacobian() -> None:
             reading.residual(state.plus(-delta)) - reading.residual(state.plus(delta))
         ) / (2 * delta[i])
         np.testing.assert_allclose(jac[:, i], derivative, rtol=1e-5, atol=1e-7)
+
+
+def test_noiseless_profile_requires_fixed_observation_noise() -> None:
+    with pytest.raises(ValueError, match="nonzero accelerometer"):
+        study.run(Mission(profile="ideal"), profile_noise=True)

@@ -13,6 +13,7 @@ from scipy.spatial.transform import Rotation
 from qualification import _imu_study as imu
 from qualification import friendship as flight
 from qualification import friendship_imu as replay
+from qualification._preintegration import Integration, statistics
 from qualification.friendship import DragModel, FlightRates, Phase
 from qualification.friendship_ensemble import _SpecificForce
 from qualification.friendship_imu import Mission, Sample, Score
@@ -20,7 +21,7 @@ from quatops.python import hamilton
 from quatops_estimation import eskf
 from quatops_estimation.filtering import Algorithm, MotionAlgorithm
 from quatops_estimation.forces import TranslationalDynamics
-from quatops_estimation.imm import Bank
+from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.inference import Partition
 from quatops_estimation.measurements import MeasurementModel
 
@@ -44,6 +45,7 @@ class Report:
     mission: Mission
     algorithm: MotionAlgorithm
     square_root: bool
+    profile_noise: bool
     scores: list[PhaseScore]
     ignition_s: float | None
     cutoff_s: float | None
@@ -57,6 +59,57 @@ class _Launch(eskf.SpecificForce):
         return Partition(
             nonlinear=(6, 7, 8, 9, 10, 11), linear=(0, 1, 2, 3, 4, 5, 12, 13, 14)
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _IntegratedLaunch(_Launch):
+    increments: np.ndarray
+    sensitivity: np.ndarray
+    bias: np.ndarray
+
+    def prediction_partition(self, state: eskf.Nominal) -> Partition:
+        return Partition(nonlinear=tuple(range(6, 15)), linear=tuple(range(6)))
+
+    def __call__(self, state: eskf.Nominal, dt: float) -> eskf.TranslationStep:
+        delta = np.concatenate([state.accel_bias, state.gyro_bias]) - self.bias
+        dp, dv = (self.increments + self.sensitivity @ delta).reshape(2, 3)
+        r = np.asarray(hamilton.to_rotation_matrix(state.attitude))
+        gravity = np.asarray(self.gravity)
+        j = np.eye(6, 15)
+        j[:3, 3:6] = np.eye(3) * dt
+        for start, increment in ((0, dp), (3, dv)):
+            rows = slice(start, start + 3)
+            j[rows, 6:9] = -r @ hamilton.skew_matrix(increment)
+            j[rows, 9:] = r @ self.sensitivity[rows]
+        return eskf.TranslationStep(
+            position=tuple(
+                state.position
+                + dt * np.asarray(state.velocity)
+                + r @ dp
+                + 0.5 * dt**2 * gravity
+            ),
+            velocity=tuple(state.velocity + r @ dv + dt * gravity),
+            jacobian=j,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _ConditionalReading(MeasurementModel):
+    """Condition shared measurement noise on the predicted state error."""
+
+    source: MeasurementModel
+    center: eskf.State
+    gain: np.ndarray
+
+    def residual(self, point: eskf.Nominal) -> np.ndarray:
+        ref = self.center.attitude
+        return self.source.residual(point) - self.gain @ (
+            point.coordinates(ref) - self.center.coordinates(ref)
+        )
+
+    def jacobian(self, point: eskf.Nominal) -> np.ndarray | None:
+        h = self.source.jacobian(point)
+        return None if h is None else h + self.gain
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -82,8 +135,20 @@ class _AirReading(MeasurementModel):
         return h
 
 
-def _initial(mission: Mission, algorithm: MotionAlgorithm, root: bool) -> Bank:
+def _initial(
+    mission: Mission,
+    algorithm: MotionAlgorithm,
+    root: bool,
+    profile_noise: bool = False,
+) -> Bank:
     nav = replay._initial_state(mission.seed)
+    if profile_noise:
+        stats = statistics(mission.profile, 1 / mission.hz)
+        if not np.any(stats.joint[:3, :3]):
+            raise ValueError("profile noise requires nonzero accelerometer uncertainty")
+        p = nav.covariance.copy()
+        p[9:15, 9:15] = stats.initial_bias
+        nav = replace(nav, covariance=p)
     bank = flight._initial(drag=DragModel.IMM)
     modes = []
     for mode in bank.modes:
@@ -107,12 +172,21 @@ class _Block:
     """Compose measured body increments relative to the first sample axes."""
 
     start: eskf.State
+    integration: Integration | None = None
     dt: float = 0.0
     rotation: hamilton.Quaternion = (1.0, 0.0, 0.0, 0.0)
 
     impulse: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
     def add(self, s: Sample) -> None:
+        if self.integration is not None:
+            self.integration.add(
+                rotation=self.rotation,
+                impulse=self.impulse,
+                force=s.force - self.start.accel_bias,
+                angle=(s.gyro - self.start.gyro_bias) * s.dt,
+                dt=s.dt,
+            )
         self.impulse += s.dt * np.asarray(
             hamilton.rotate(self.rotation, s.force - self.start.accel_bias)
         )
@@ -125,6 +199,17 @@ class _Block:
         mid = np.asarray(self.start.position) + 0.5 * self.dt * np.asarray(
             self.start.velocity
         )
+        if self.integration is not None:
+            return _IntegratedLaunch(
+                accel=tuple(self.impulse / self.dt + self.start.accel_bias),
+                gravity=tuple(replay._gravity(mid)),
+                accel_std=0.0,
+                increments=np.concatenate(
+                    [self.integration.displacement, self.impulse]
+                ),
+                sensitivity=self.integration.transition[:6, 9:15],
+                bias=np.concatenate([self.start.accel_bias, self.start.gyro_bias]),
+            )
         return _Launch(
             accel=tuple(self.impulse / self.dt + self.start.accel_bias),
             gravity=tuple(replay._gravity(mid)),
@@ -154,31 +239,63 @@ def _advance(bank: Bank, block: _Block, s: Sample, model: _Launch) -> Bank:
         allowed = flight._eligible(bank, None)
     switching = flight._FlightSwitching(available=allowed, rates=FlightRates())
     gyro = np.asarray(hamilton.to_rotvec(block.rotation)) / dt + block.start.gyro_bias
+    integration = block.integration
     bank = replace(bank, switching=switching).predict(
         dt=dt,
         gyro=gyro,
-        gyro_std=imu.GYRO_DENSITY / sqrt(dt),
-        gyro_walk_std=imu.BIAS_WALK,
-        accel_walk_std=imu.ACCEL_WALK,
+        gyro_std=0.0 if integration else imu.GYRO_DENSITY / sqrt(dt),
+        gyro_walk_std=0.0 if integration else imu.BIAS_WALK,
+        accel_walk_std=0.0 if integration else imu.ACCEL_WALK,
     )
+    if integration is not None:
+        q = integration.world_noise(block.start.attitude)
+        axes = slice(0 if phase is Phase.ASCENT else 6, 15)
+
+        def inject(mode: Mode) -> Mode:
+            if not mode.probability:
+                return mode
+            p = mode.state.covariance.copy()
+            p[axes, axes] += q[axes, axes]
+            return replace(mode, state=replace(mode.state, covariance=p))
+
+        bank = replace(bank, modes=tuple(map(inject, bank.modes)))
     if phase is Phase.ASCENT:
         return bank
     reading = np.asarray(
         hamilton.rotate(hamilton.conjugate(block.rotation), block.impulse / dt)
     )
     reading += block.start.accel_bias
-    variance = model.accel_std**2
-    if phase is Phase.COAST:
-        return bank.update(
-            _AirReading(reading=reading, covariance=np.eye(3) * variance)
+    covariance = np.eye(3) * model.accel_std**2
+    if integration is not None:
+        h = integration.observation(block.rotation, block.impulse, dt)
+        shared = integration.covariance @ h.T
+        covariance = h @ shared
+    if not burn and phase is not Phase.COAST:
+        # Allow for comparing an interval mean to the endpoint air load.
+        covariance += np.eye(3) * (0.03 + 0.05 * np.linalg.norm(reading)) ** 2
+    source = (
+        _SpecificForce(reading=reading, dt=dt, covariance=covariance)
+        if burn
+        else _AirReading(reading=reading, covariance=covariance)
+    )
+    if integration is None:
+        return bank.update(source)
+
+    def condition(mode: Mode) -> MeasurementModel:
+        state = mode.state
+        cross = np.zeros((state.dimension, 3))
+        cross[6:15] = shared[6:15]
+        factor = np.linalg.cholesky(state.covariance)
+        whitened = np.linalg.solve(factor, cross)
+        gain = np.linalg.solve(factor.T, whitened).T
+        return _ConditionalReading(
+            center=state,
+            source=source,
+            gain=gain,
+            covariance=source.covariance - whitened.T @ whitened,
         )
-    if burn:
-        return bank.update(
-            _SpecificForce(reading=reading, dt=dt, covariance=np.eye(3) * variance)
-        )
-    # Allow for comparing an interval mean to the endpoint air load.
-    variance += (0.03 + 0.05 * np.linalg.norm(reading)) ** 2
-    return bank.update(_AirReading(reading=reading, covariance=np.eye(3) * variance))
+
+    return bank.update(condition)
 
 
 def run(
@@ -186,9 +303,10 @@ def run(
     *,
     algorithm: MotionAlgorithm = "ekf",
     square_root: bool = False,
+    profile_noise: bool = False,
 ) -> Report:
     """Compare prediction rules with common EKF corrections and scheduled phase eligibility."""
-    bank = _initial(mission, algorithm, square_root)
+    bank = _initial(mission, algorithm, square_root, profile_noise)
     aiding = replay._Aiding(mission.seed)
     results = []
     ignition = cutoff = drag = deployment = None
@@ -202,7 +320,12 @@ def run(
         stride = max(1, mission.hz // 2) if phase is Phase.CHUTE else mission.hz
         for batch in batched(history, stride):
             count += len(batch)
-            block = _Block(start=state)
+            block = _Block(
+                start=state,
+                integration=Integration(profile=mission.profile)
+                if profile_noise
+                else None,
+            )
             truth = np.zeros(3)
             for sample in batch:
                 block.add(sample)
@@ -302,6 +425,7 @@ def run(
         algorithm=algorithm,
         square_root=square_root,
         scores=results,
+        profile_noise=profile_noise,
         ignition_s=ignition,
         cutoff_s=cutoff,
         drag_s=drag,
@@ -327,6 +451,11 @@ def _main() -> None:
         help="Run every prediction rule in both covariance forms",
     )
     parser.add_argument("--square-root", action="store_true")
+    parser.add_argument(
+        "--profile-noise",
+        action="store_true",
+        help="Preintegrate the selected instrument covariance",
+    )
     args = parser.parse_args()
     mission = Mission(
         orbits=args.orbits, hz=args.hz, profile=args.profile, seed=args.seed
@@ -338,7 +467,12 @@ def _main() -> None:
     )
     for rule in selected:
         for root in (False, True) if args.matrix else (args.square_root,):
-            report = run(mission, algorithm=rule, square_root=root)
+            report = run(
+                mission,
+                algorithm=rule,
+                square_root=root,
+                profile_noise=args.profile_noise,
+            )
             print(dumps(asdict(report), allow_nan=False), flush=True)
 
 

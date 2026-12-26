@@ -236,3 +236,17 @@ def test_bundled_control_state_switching_and_diagnostics() -> None:
     assert bank.advance(control, dt=0.5, transition=np.eye(2)).dominant.name == "a"
     with pytest.raises(ValueError, match="configure switching"):
         replace(bank, switching=None).advance(control, dt=0.5)
+
+
+def test_observation_factory_uses_only_active_priors() -> None:
+    bank = Bank(modes=(_mode("a", 0, 0.5), _mode("b", 0, 0.5), _mode("off", 0, 0)))
+    calls: list[str] = []
+
+    def sensor(mode: Mode) -> GpsPosition:
+        calls.append(mode.name)
+        variance = 1.0 if mode.name == "a" else 4.0
+        return GpsPosition(position=(0, 0, 0), covariance=variance * np.eye(3))
+
+    posterior = bank.update(sensor)
+    assert calls == ["a", "b"]
+    assert_allclose([m.probability for m in posterior.modes], [8 / 9, 1 / 9, 0])
