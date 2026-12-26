@@ -293,3 +293,72 @@ def test_opening_brake_uses_previous_state() -> None:
     np.testing.assert_allclose(held[:, -4:-1], 0)
     np.testing.assert_allclose(held[:, -1], settled[:, -4:].sum(axis=1))
     np.testing.assert_allclose(held[:, :-4], settled[:, :-4])
+
+
+@pytest.mark.parametrize("hz", [0.08, 0.15, 0.325])
+def test_swing_evidence_requires_aligned_motion(hz: float) -> None:
+    cue = _canopy.SwingEvidence()
+    gust = _canopy.SwingEvidence()
+    unrelated = _canopy.SwingEvidence()
+    time = 0.0
+    supported = 0
+    # Wind-only acceleration at exactly the same frequency cannot supply
+    # the missing angular signature. Orthogonal motion cannot supply it either.
+    for i in range(64):
+        dt = 0.25 if i % 3 == 0 else 0.5
+        angle = 2 * np.pi * hz * (time + dt / 2)
+        time += dt
+        x = np.array([0.2 * np.cos(angle), 0.0, 0.0])
+        omega = np.array([0.02 * np.sin(angle), 0.0, 0.0])
+        cue.observe(dt=dt, lateral=x, rate=omega)
+        gust.observe(dt=dt, lateral=x, rate=np.zeros(3))
+        unrelated.observe(dt=dt, lateral=x, rate=np.roll(omega, 1))
+        assert not gust.supported()
+        assert not unrelated.supported()
+        if time <= 6:
+            assert not cue.supported()
+        supported += cue.supported()
+    assert supported > 10
+    for _ in range(30):
+        cue.observe(dt=0.5, lateral=np.zeros(3), rate=np.zeros(3))
+    assert cue.support_s == 0.0
+
+
+def test_impulse_is_not_periodic_swing() -> None:
+    cue = _canopy.SwingEvidence()
+    for i in range(32):
+        cue.observe(
+            dt=0.5,
+            lateral=np.array([1.0, 0.0, 0.0]) * (i == 14),
+            rate=np.array([0.03, 0.0, 0.0]) * (i >= 14),
+        )
+        assert not cue.supported()
+
+
+def test_coupled_switching_preserves_phase_and_simple_mode_recovery() -> None:
+    bank = _terminal_bank()
+    modes = bank.modes
+    fixed = friendship._FlightSwitching(
+        available=(Phase.ENTRY, Phase.CHUTE), rates=friendship.FlightRates()
+    )
+    policy = _canopy.CanopySwitching(
+        available=fixed.available, rates=fixed.rates, support_s=0.5
+    )
+    original = fixed.matrix(modes, dt=0.5)
+    shifted = policy.matrix(modes, dt=0.5)
+    assert shifted[-2, -1] > original[-2, -1]
+    assert shifted[-3, -1] > original[-3, -1]
+    assert np.all(shifted >= 0)
+    np.testing.assert_allclose(shifted[:, :-3], original[:, :-3])
+    np.testing.assert_allclose(shifted.sum(axis=1), 1.0)
+    np.testing.assert_allclose(
+        replace(policy, support_s=0.0).matrix(modes, dt=0.5), original
+    )
+
+    persistent = replace(policy, support_s=4).matrix(modes, dt=0.5)
+    assert shifted[-2, -1] < persistent[-2, -1]
+    np.testing.assert_allclose(
+        persistent, replace(policy, support_s=30).matrix(modes, dt=0.5)
+    )
+    np.testing.assert_allclose(persistent[:, :-3], original[:, :-3])
+    np.testing.assert_allclose(persistent.sum(axis=1), 1.0)

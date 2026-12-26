@@ -110,3 +110,26 @@ def test_gust_superposition_and_swing_envelope() -> None:
         replace(profile, decay_per_s=-0.01)
     with pytest.raises(ValueError):
         replace(profile.gusts[0], frequency_hz=float("nan"))
+
+
+def test_stratified_design_balances_direction_and_overlaps_frequency() -> None:
+    trials = list(design(seed=129, blocks=8, stratified=True))
+    assert trials == list(design(seed=129, blocks=8, stratified=True))
+    controls = list(design(seed=129, blocks=8))
+    assert [replace(m, canopy_profile=None) for m in trials] == controls
+    sectors = set()
+    frequencies = set()
+    for mission in trials:
+        profile = mission.canopy_profile
+        assert profile is not None
+        sectors.add(int(profile.direction_rad * 8 / (2 * pi)))
+        frequencies.add(profile.swing_hz)
+        assert profile.gusts[-1].frequency_hz == profile.swing_hz
+    assert sectors == set(range(8))
+    assert len(frequencies) == 8
+    assert min(frequencies) == 0.08
+    assert max(frequencies) == 0.325
+    with pytest.raises(ValueError):
+        list(design(seed=129, blocks=1, stratified=True))
+    with pytest.raises(ValueError):
+        list(design(seed=129, blocks=8, stratified=True, randomize_canopy=True))

@@ -3,8 +3,9 @@
 from argparse import ArgumentParser
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from json import dumps
+from math import tau
 from pathlib import Path
 from random import Random
 from statistics import fmean
@@ -31,13 +32,24 @@ _LIMIT = float(chi2.ppf(0.95, 6))
 
 
 def design(
-    *, seed: int, blocks: int, randomize_canopy: bool = False
+    *, seed: int, blocks: int, randomize_canopy: bool = False, stratified: bool = False
 ) -> Iterator[Mission]:
-    """Pair all disturbances on each independent IMU seed and opening duration."""
+    """Pair disturbances on each IMU seed and opening duration.
+
+    Stratified blocks span one full circle and a shuffled frequency grid.
+    The high gust and swing coincide in frequency within a block.
+    """
+    if randomize_canopy and stratified:
+        raise ValueError("choose random or stratified canopy sampling")
+    if stratified and blocks < 2:
+        raise ValueError("stratification needs at least two blocks")
     if not 1 <= blocks <= 90000:
         raise ValueError("expected 1 to 90000 independent seeds")
     rng = Random(seed)
     weather = Random(f"canopy:{seed}")
+    if stratified:
+        frequencies = np.linspace(0.08, 0.325, blocks).tolist()
+        weather.shuffle(frequencies)
     used: set[int] = set()
     while len(used) < blocks:
         sensor = rng.randrange(10000, 100000)
@@ -45,9 +57,18 @@ def design(
             continue
         used.add(sensor)
         duration = round(rng.uniform(2, 9), 2)
-        profile = (
-            CanopyProfile.draw(weather.getrandbits(32)) if randomize_canopy else None
-        )
+        profile = None
+        if randomize_canopy or stratified:
+            profile = CanopyProfile.draw(weather.getrandbits(32))
+            if stratified:
+                frequency = frequencies.pop()
+                low, mid, fast = profile.gusts
+                profile = replace(
+                    profile,
+                    direction_rad=tau * (len(used) - 1 + weather.random()) / blocks,
+                    swing_hz=frequency,
+                    gusts=(low, mid, replace(fast, frequency_hz=frequency)),
+                )
         for stress in CanopyStress:
             yield Mission(
                 powered=True,
@@ -136,6 +157,7 @@ class _Trial:
     mission: Mission
     directory: Path
     adaptive: bool
+    coupled: bool
     noise: float
     floor: float
 
@@ -169,6 +191,7 @@ def _existing(trial: _Trial) -> FlightScore:
                 raise ValueError(f"{trial.path} has unexpected {key}")
         if (
             bool(trace.get("adaptive_canopy", False)) != trial.adaptive
+            or bool(trace.get("coupled_canopy", False)) != trial.coupled
             or "chute/inflating" not in trace["modes"]
         ):
             raise ValueError(f"{trial.path} has a different canopy policy")
@@ -186,6 +209,7 @@ def _replay(trial: _Trial) -> FlightScore:
         estimate_inflation=True,
         competing_canopy=True,
         adaptive_canopy=trial.adaptive,
+        coupled_canopy=trial.coupled,
         canopy_noise=trial.noise,
         canopy_force_floor=trial.floor,
     )
@@ -227,12 +251,23 @@ def _main() -> None:
     parser.add_argument("--seed", type=int, default=127)
     parser.add_argument("--blocks", type=int, default=4)
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument(
+    sampling = parser.add_mutually_exclusive_group()
+    sampling.add_argument(
+        "--stratified-canopy",
+        action="store_true",
+        help="Balance wind directions and match gust and swing frequencies across blocks",
+    )
+    sampling.add_argument(
         "--randomize-canopy",
         action="store_true",
         help="Draw a shared wind spectrum and damped swing per block",
     )
     parser.add_argument("--adaptive-canopy", action="store_true")
+    parser.add_argument(
+        "--coupled-canopy",
+        action="store_true",
+        help="Include adaptive switching with coupled IMU evidence",
+    )
     parser.add_argument(
         "--score-only",
         action="store_true",
@@ -245,12 +280,16 @@ def _main() -> None:
         _Trial(
             mission=m,
             directory=args.directory,
-            adaptive=args.adaptive_canopy,
+            adaptive=args.adaptive_canopy or args.coupled_canopy,
+            coupled=args.coupled_canopy,
             noise=args.canopy_noise,
             floor=args.canopy_force_floor,
         )
         for m in design(
-            seed=args.seed, blocks=args.blocks, randomize_canopy=args.randomize_canopy
+            seed=args.seed,
+            blocks=args.blocks,
+            randomize_canopy=args.randomize_canopy,
+            stratified=args.stratified_canopy,
         )
     ]
     if args.score_only:
@@ -270,7 +309,9 @@ def _main() -> None:
                     if t.mission.canopy_profile
                     and t.mission.canopy_stress == CanopyStress.COMBINED
                 },
-                "adaptive_canopy": args.adaptive_canopy,
+                "stratified_canopy": args.stratified_canopy,
+                "adaptive_canopy": args.adaptive_canopy or args.coupled_canopy,
+                "coupled_canopy": args.coupled_canopy,
                 "canopy_noise": args.canopy_noise,
                 "canopy_force_floor": args.canopy_force_floor,
                 "flights": [asdict(r) for r in rows],

@@ -59,6 +59,7 @@ _CONFIG = (
     "powered",
     "adaptive_intervals",
     "adaptive_canopy",
+    "coupled_canopy",
     "canopy_noise",
     "canopy_force_floor",
     "canopy_stress",
@@ -81,6 +82,7 @@ def _load(path: Path) -> _Archive:
             )
         data.setdefault("adaptive_intervals", np.asarray(False))
         data.setdefault("adaptive_canopy", np.asarray(False))
+        data.setdefault("coupled_canopy", np.asarray(False))
         data.setdefault("canopy_noise", np.asarray(flight._AIR_NOISE))
         data.setdefault("canopy_force_floor", np.asarray(0.0))
         data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))
@@ -695,7 +697,18 @@ class _Report:
             )
             wind_n.plot(t, ramp * [v.north for v in vectors], color=_INK, ls="--")
             wind_e.legend(loc="upper right")
-        mass.legend(ncols=4, loc="center right")
+        if d["coupled_canopy"] and "swing_support_s" in d:
+            mass.fill_between(
+                t,
+                0,
+                1,
+                where=d["swing_support_s"][rows] > 0,
+                step="post",
+                color=_TEAL,
+                alpha=0.12,
+                label="IMU swing cue",
+            )
+        mass.legend(ncols=5, loc="center right")
         mass.set_ylim(-0.03, 1.03)
         swing.legend(ncols=2, loc="upper right")
         swing.set_xlabel("Seconds from first canopy endpoint")

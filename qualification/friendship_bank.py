@@ -78,6 +78,7 @@ class Report:
     canopy_force_floor: float | None = None
     competing_canopy: bool = False
     adaptive_canopy: bool = False
+    coupled_canopy: bool = False
 
 
 class _Launch(eskf.SpecificForce):
@@ -436,6 +437,7 @@ def _advance(
     *,
     canopy_force_floor: float | None = None,
     adaptive_canopy: bool = False,
+    evidence: _canopy.SwingEvidence | None = None,
 ) -> Bank:
     dt = block.dt
     burn = Phase.RETRO in allowed
@@ -447,9 +449,26 @@ def _advance(
                 for m in bank.modes
             ),
         )
-    policy = _canopy.CanopySwitching if adaptive_canopy else flight._FlightSwitching
-    switching = policy(available=allowed, rates=FlightRates())
-    gyro = np.asarray(hamilton.to_rotvec(block.rotation)) / dt + block.start.gyro_bias
+    switching = (
+        _canopy.CanopySwitching(
+            available=allowed,
+            rates=FlightRates(),
+            support_s=evidence.support_s if evidence is not None else 0.0,
+        )
+        if adaptive_canopy
+        else flight._FlightSwitching(available=allowed, rates=FlightRates())
+    )
+    rate = np.asarray(hamilton.to_rotvec(block.rotation)) / dt
+    gyro = rate + block.start.gyro_bias
+    if evidence is not None:
+        # Buffer this block for subsequent transitions only.
+        up = np.asarray(block.start.position) / np.linalg.norm(block.start.position)
+        force = hamilton.rotate(block.start.attitude, block.impulse / dt)
+        evidence.observe(
+            dt=dt,
+            lateral=np.cross(up, force),
+            rate=np.asarray(hamilton.rotate(block.start.attitude, rate)),
+        )
     integration = block.integration
     bank = replace(bank, switching=switching).predict(
         dt=dt,
@@ -546,6 +565,7 @@ def run(
     canopy_force_floor: float | None = None,
     competing_canopy: bool = False,
     adaptive_canopy: bool = False,
+    coupled_canopy: bool = False,
 ) -> Report:
     """Compare predictions with common EKF corrections.
 
@@ -555,7 +575,9 @@ def run(
     Set competing_canopy to replace the three scalar drag laws with scalar,
     wind and oscillating modes. The latter estimates wind and lateral swing.
     Set adaptive_canopy to adjust competing transitions using the previous
-    estimate of vertical braking and lateral state uncertainty.
+    estimate of vertical braking and lateral state uncertainty. With
+    adaptive switching, coupled_canopy also uses prior accelerometer
+    and gyro history as evidence for line-induced swing.
     Set estimate_inflation to let uncertain exposed area compete with steady
     drag. The mission inflation duration is used only to generate truth.
 
@@ -568,6 +590,8 @@ def run(
     Set trace to write a compressed NumPy archive of block diagnostics on
     completion. An existing file at that path is replaced.
     """
+    if coupled_canopy and not adaptive_canopy:
+        raise ValueError("coupled canopy requires adaptive canopy switching")
     if adaptive_canopy and not competing_canopy:
         raise ValueError("adaptive canopy requires competing canopy models")
     if canopy_force_floor is not None and (
@@ -585,6 +609,7 @@ def run(
         canopy_noise=canopy_noise,
         competing_canopy=competing_canopy,
     )
+    evidence: _canopy.SwingEvidence | None = None
     recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission.seed)
     results = []
@@ -621,6 +646,16 @@ def run(
             delta = reconstructed - truth / dt
             accel += dt * float(delta @ delta)
             allowed = _observed(bank, block) if blind else _scheduled(bank, sample)
+            if coupled_canopy:
+                if (
+                    bank.dominant.name
+                    in ("chute/scalar", "chute/wind", "chute/oscillating")
+                    and Phase.CHUTE in allowed
+                ):
+                    if evidence is None:
+                        evidence = _canopy.SwingEvidence()
+                else:
+                    evidence = None
             bank = _advance(
                 bank,
                 block,
@@ -629,6 +664,7 @@ def run(
                 recorder,
                 canopy_force_floor=canopy_force_floor,
                 adaptive_canopy=adaptive_canopy,
+                evidence=evidence,
             )
             air = Phase.ENTRY in allowed
             fix = aiding.fix(sample) if interval.aid else None
@@ -752,6 +788,7 @@ def run(
             blind=blind,
             adaptive_intervals=adaptive_intervals,
             adaptive_canopy=adaptive_canopy,
+            coupled_canopy=coupled_canopy,
             canopy_noise=canopy_noise,
             canopy_force_floor=canopy_force_floor,
         )
@@ -774,6 +811,7 @@ def run(
         canopy_force_floor=canopy_force_floor,
         competing_canopy=competing_canopy,
         adaptive_canopy=adaptive_canopy,
+        coupled_canopy=coupled_canopy,
     )
 
 
@@ -799,6 +837,11 @@ def _main() -> None:
         help="Compete an opening canopy against steady drag models",
     )
     parser.add_argument(
+        "--coupled-canopy",
+        action="store_true",
+        help="Use previous IMU load and angular rate history during adaptive switching",
+    )
+    parser.add_argument(
         "--adaptive-canopy",
         action="store_true",
         help="Use load and lateral state evidence for canopy transitions",
@@ -819,7 +862,13 @@ def _main() -> None:
         type=float,
         help="Scale load uncertainty from gravity balance with this minimum standard deviation in m/s²",
     )
-    parser.add_argument(
+    waveform = parser.add_mutually_exclusive_group()
+    waveform.add_argument(
+        "--canopy-profile",
+        type=Path,
+        help="Replay an exact canopy profile from a JSON file, including a stratified draw",
+    )
+    waveform.add_argument(
         "--canopy-seed",
         type=int,
         help="Draw wind and swing truth independently of the IMU seed",
@@ -874,6 +923,14 @@ def _main() -> None:
     if args.matrix and args.trace:
         parser.error("--trace needs one prediction configuration per file")
     try:
+        profile = None
+        if args.canopy_profile is not None:
+            profile = CanopyProfile.from_json(args.canopy_profile.read_text())
+        elif args.canopy_seed is not None:
+            profile = CanopyProfile.draw(args.canopy_seed)
+    except (ValueError, TypeError, KeyError, OSError) as exc:
+        parser.error(f"invalid canopy profile: {exc}")
+    try:
         mission = Mission(
             orbits=args.orbits,
             hz=args.hz,
@@ -883,9 +940,7 @@ def _main() -> None:
             powered=args.powered,
             inflation_s=args.inflation_s,
             canopy_stress=args.canopy_stress,
-            canopy_profile=CanopyProfile.draw(args.canopy_seed)
-            if args.canopy_seed is not None
-            else None,
+            canopy_profile=profile,
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -905,8 +960,9 @@ def _main() -> None:
                 blind=args.blind,
                 adaptive_intervals=args.adaptive_intervals,
                 canopy_noise=args.canopy_noise,
-                competing_canopy=args.competing_canopy,
-                adaptive_canopy=args.adaptive_canopy,
+                competing_canopy=args.competing_canopy or args.coupled_canopy,
+                adaptive_canopy=args.adaptive_canopy or args.coupled_canopy,
+                coupled_canopy=args.coupled_canopy,
                 canopy_force_floor=args.canopy_force_floor,
                 estimate_inflation=args.estimate_inflation,
                 profile_noise=args.profile_noise,

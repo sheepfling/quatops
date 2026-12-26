@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from qualification._canopy import SWING, TREND, WIND
+from qualification._canopy import SWING, TREND, WIND, CanopySwitching
 from qualification._imu_study import score
 from qualification.friendship import EntryModels
 from qualification.friendship_imu import Mission, Sample
@@ -19,6 +19,7 @@ from quatops_estimation.inference import Update
 class _Epoch:
     seconds: float
     phase: str
+    swing_support_s: float
     attitude_xyzw: np.ndarray
     body_rate: np.ndarray
     position: np.ndarray
@@ -123,6 +124,9 @@ class Recorder:
             _Epoch(
                 seconds=sample.seconds,
                 phase=sample.phase.value,
+                swing_support_s=self.prediction.switching.support_s
+                if isinstance(self.prediction.switching, CanopySwitching)
+                else 0.0,
                 position=sample.position,
                 attitude_xyzw=sample.attitude.as_quat(),
                 body_rate=sample.body_rate
@@ -166,6 +170,7 @@ class Recorder:
         canopy_noise: float,
         canopy_force_floor: float | None,
         adaptive_canopy: bool = False,
+        coupled_canopy: bool = False,
     ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         columns = {
@@ -192,6 +197,7 @@ class Recorder:
                 blind=blind,
                 adaptive_intervals=adaptive_intervals,
                 adaptive_canopy=adaptive_canopy,
+                coupled_canopy=coupled_canopy,
                 canopy_noise=canopy_noise,
                 canopy_force_floor=canopy_force_floor or 0.0,
                 lifting=mission.lifting,

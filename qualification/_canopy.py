@@ -1,7 +1,8 @@
 """Horizontal wind and transverse oscillator dynamics for the flight IMM."""
 
+from collections import deque
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from math import cos, exp, pi, sin
 
@@ -187,9 +188,69 @@ def competitors(scalar: Mode, nav: eskf.State) -> Iterator[Mode]:
         )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _Motion:
+    seconds: float
+    lateral: np.ndarray
+    rate: np.ndarray
+
+
+@dataclass(slots=True, eq=False)
+class SwingEvidence:
+    """Check sustained alignment of lateral loading and angular acceleration."""
+
+    _history: deque[_Motion] = field(default_factory=deque, init=False)
+    _time: float = field(default=0.0, init=False)
+    support_s: float = field(default=0.0, init=False)
+
+    def observe(self, *, dt: float, lateral: np.ndarray, rate: np.ndarray) -> None:
+        self._time += dt
+        self._history.append(
+            _Motion(seconds=self._time - dt / 2, lateral=lateral, rate=rate)
+        )
+        # Start scoring after six seconds, then retain a full cycle down
+        # to 0.08 Hz to avoid discarding the slower reversals.
+        while (
+            len(self._history) > 2
+            and self._history[1].seconds <= self._history[-1].seconds - 12.5
+        ):
+            self._history.popleft()
+        self.support_s = self.support_s + dt if self.supported() else 0.0
+
+    def supported(self) -> bool:
+        if (
+            len(self._history) < 7
+            or self._history[-1].seconds - self._history[0].seconds < 6
+        ):
+            return False
+        dt = np.diff([r.seconds for r in self._history])
+        rate = np.array([r.rate for r in self._history])
+        lateral = np.array([r.lateral for r in self._history])
+        # Both signals refer to the midpoint between adjacent IMU blocks.
+        x = (lateral[1:] + lateral[:-1]) / 2
+        y = np.diff(rate, axis=0) / dt[:, None]
+        # A pulse or a sustained turn must not masquerade as a reversal.
+        power = np.average(np.sum(y * y, axis=1), weights=dt)
+        if (
+            power < 0.002**2
+            or np.linalg.norm(np.average(y, axis=0, weights=dt)) ** 2 > 0.3 * power
+        ):
+            return False
+        if np.max(np.sum(y * y, axis=1)) > 5 * power:
+            return False
+        x -= np.average(x, axis=0, weights=dt)
+        y -= np.average(y, axis=0, weights=dt)
+        xx = np.average(np.sum(x * x, axis=1), weights=dt)
+        yy = np.average(np.sum(y * y, axis=1), weights=dt)
+        xy = np.average(np.sum(x * y, axis=1), weights=dt)
+        return bool(xx > 0.04**2 and xy > 0.55 * np.sqrt(xx * yy))
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CanopySwitching(flight._FlightSwitching):
     """Retain opening under load and release unsupported lateral states."""
+
+    support_s: float = 0.0
 
     def matrix(
         self, modes: tuple[Mode, ...], *, dt: float, start: float | None = None
@@ -216,6 +277,17 @@ class CanopySwitching(flight._FlightSwitching):
                         matrix[:, opening_index] += matrix[:, col]
                         matrix[:, col] = 0
                     return matrix
+        if self.support_s > 0:
+            # Repeated agreement must overcome the diffuse prior on a newly
+            # entering oscillator. Ramp up over four seconds of uninterrupted
+            # support. Redistribute only the two simpler canopy columns.
+            hazard = min(24.0, 6.0 * self.support_s)
+            for name in ("chute/scalar", "chute/wind"):
+                i = indices[name]
+                release = matrix[:, i] * (1 - exp(-hazard * dt))
+                matrix[:, i] -= release
+                matrix[:, indices["chute/oscillating"]] += release
+            return matrix
         for source, target in (
             ("chute/oscillating", "chute/wind"),
             ("chute/wind", "chute/scalar"),

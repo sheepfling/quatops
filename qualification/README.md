@@ -1499,6 +1499,113 @@ support in the generator. More blocks are needed for directional coverage.
 The gust model is a finite sum of sinusoids and the swing axis remains
 prescribed. Treat these runs as sensitivity tests.
 
+#### Distinguish gusts from swing with the IMU
+
+Use `--coupled-canopy` for an experimental extension to adaptive
+switching. This CLI option enables the competing and adaptive canopy
+settings. In Python, pass `competing_canopy=True, adaptive_canopy=True,
+coupled_canopy=True` to `qualification.friendship_bank.run`.
+
+In this synthetic vehicle, a transverse line load also applies torque
+through a short lever arm. Gusts change air-relative drag without
+directly applying that torque. Similar translational accelerations can
+therefore have different angular signatures. This assumption needs
+separate testing for a vehicle with off-center drag, turbulence-induced
+torque, control inputs or a different suspension.
+
+The cue uses only completed IMU blocks and estimated navigation states.
+It starts when a deployed canopy mode leads and resets on leaving that
+set. The opening brake rule still takes precedence.
+
+- Rotate bias-corrected mean specific force and angular rate into world
+  axes. Compare local up crossed with specific force against the change
+  in angular rate per second. Match the midpoint of each rate difference
+  with the average of the two adjacent load vectors.
+- Start after at least six seconds and seven blocks. Retain the latest
+  12.5 seconds (one cycle at 0.08 Hz), including the crossing interval.
+  Require angular acceleration RMS ≥ 0.002 rad/s², squared mean magnitude
+  ≤ 30% of mean square, and peak square ≤ five times mean square. These
+  guards limit responses to weak motion, sustained turns and shocks.
+- Center both vector sequences and weight by elapsed time. Require
+  transverse RMS above 0.04 m/s² and normalized alignment above 0.55.
+- For uninterrupted support of duration s seconds, transfer a fraction
+  `1 - exp(-min(24, 6*s) * dt)` of each row's scalar and wind probability
+  to the oscillator before prediction. The total canopy prior stays fixed.
+  A failed window returns immediately to ordinary adaptive switching.
+  This is a heuristic prior using past observations. At full strength it
+  can dominate a half-second prediction. The current block still supplies
+  its usual measurement likelihood once.
+
+The `swing_support_s` trace column records the duration used for each
+prediction. Shading in `canopy-models.png` marks support. Read the cue
+alongside posterior probabilities and PV consistency, especially when
+a more complex model wins with a very high posterior.
+
+##### Matched frequency challenge
+
+`--stratified-canopy` draws one mean wind direction within each equal
+angular sector. A shuffled grid from 0.08 through 0.325 Hz, inclusive,
+assigns one frequency to each block. That block's third gust and swing
+share it exactly, including in the combined case. All other profile
+draws follow the randomized design. The eight-block run covers eight
+directions and eight frequencies in pairs, not their Cartesian product.
+
+```sh
+mkdir -p artifacts
+.venv-qualification/bin/python -m qualification.canopy_ensemble \
+  artifacts/can-grid --seed 129 --blocks 8 --workers 4 \
+  --stratified-canopy --adaptive-canopy > artifacts/can-grid.json
+.venv-qualification/bin/python -m qualification.canopy_ensemble \
+  artifacts/can-longcue --seed 129 --blocks 8 --workers 4 \
+  --stratified-canopy --coupled-canopy > artifacts/can-longcue.json
+```
+
+Append `--score-only` to rescore either directory. For an individual
+stratified flight, supply the saved profile to the bank CLI. The canopy
+seed alone cannot recover the sector and frequency assignments.
+
+```sh
+.venv-qualification/bin/python -c 'import json
+with open("artifacts/can-longcue.json") as f:
+    print(json.dumps(json.load(f)["canopy_profiles"]["86821"]))' > artifacts/profile.json
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --powered --lifting --entry-models both --profile-noise --blind \
+  --estimate-inflation --adaptive-intervals --inflation-s 8.08 \
+  --canopy-noise 1e-5 --canopy-force-floor 0.003 --coupled-canopy \
+  --canopy-stress combined --seed 86821 --canopy-profile artifacts/profile.json \
+  --trace artifacts/can-grid-replay.npz
+```
+
+##### Results and limits
+
+We tuned the cue on the three earlier swing misses and recovered all
+three (13771, 51761, 42979). On design seed 129, a six-second window
+improved the original 34/40 settled winners to 38/40 but missed both
+0.08 Hz swing cases. Extending the retained history to one slow cycle
+used those results. The final comparison below is tuning evidence on
+the same grid. It does not measure independent generalization.
+
+| Metric | Adaptive | With coupled IMU cue |
+|---|---:|---:|
+| Expected settled winners | 34/40 | 40/40 |
+| Wind-only winners | 8/8 | 8/8 |
+| Swing-only oscillator winners | 5/8 | 8/8 |
+| Combined oscillator winners | 5/8 | 8/8 |
+| Velocity RMS (m/s) | 0.0663 | 0.0625 |
+| Mean PV NEES | 17.64 | 5.67 |
+| Peak PV NEES | 8388.02 | 46.59 |
+| Mean PV NIS | 6.13 | 6.01 |
+| Nominal 95% PV coverage | 92.86% | 94.06% |
+
+The cue remained inactive for all 24 still, asymmetric and wind-only
+controls. Their posterior probabilities were identical. At 0.325 Hz
+(seed 81889, swing only), peak NEES fell from 8388.02 to 20.29.
+At 0.08 Hz (seed 53175, swing only), it rose from 31.9 to 46.6.
+Coverage for that slow swing was only 65.6%. Overall swing-only and
+combined coverage reached 89.5% and 86.2%, respectively. Correct mode
+selection does not establish covariance calibration. The estimator's
+oscillator still has a single 5.5 s period and fixed decay.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains
