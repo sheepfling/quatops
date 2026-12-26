@@ -12,7 +12,9 @@ from qualification import flight_plots, friendship
 from qualification import friendship_bank as study
 from qualification._preintegration import Integration
 from qualification.friendship import EntryModels, Phase
-from qualification.friendship_imu import Mission, samples
+from qualification.friendship_imu import Aiding, Mission, samples
+from qualification.imu_sensitivity import design
+from qualification.navigation_scores import evaluate
 from quatops.python import hamilton
 from quatops_estimation.filtering import MotionAlgorithm
 from quatops_estimation.imm import Bank
@@ -26,6 +28,17 @@ def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
     )
     if profile_noise:
         with np.load(path, allow_pickle=False) as data:
+            navigation = evaluate(path)
+            assert navigation.flight.stars == sum(s.stars for s in report.scores)
+            assert navigation.entry_window is not None
+            assert navigation.entry_window.stars == 135
+            assert navigation.entry_window.fixes == 300
+            np.testing.assert_allclose(
+                np.linalg.norm(data["delta_rotation_wxyz"], axis=1), 1
+            )
+            assert np.isfinite(data["delta_velocity"]).all()
+            assert np.isfinite(data["delta_position"]).all()
+            assert (data["integration_variance"] >= 0).all()
             assert data["version"] == 4
             assert not data["adaptive_intervals"]
             assert data["canopy_noise"] == report.canopy_noise
@@ -41,6 +54,12 @@ def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
             )
             for score in report.scores:
                 rows = data["phase"] == score.phase
+                assert navigation.phases[score.phase].attitude_deg == pytest.approx(
+                    score.attitude_deg
+                )
+                assert navigation.phases[score.phase].pv_nees == pytest.approx(
+                    score.mean_pv_nees
+                )
                 assert data["pv_nees"][rows][-1] == pytest.approx(score.pv_nees)
                 assert data["attitude_nees"][rows][-1] == pytest.approx(
                     score.attitude_nees
@@ -374,3 +393,37 @@ def test_canopy_noise_is_local_to_steady_modes() -> None:
             study._initial(Mission(), "ekf", False, canopy_noise=invalid)
         with pytest.raises(ValueError, match="force floor"):
             study.run(Mission(), canopy_force_floor=invalid)
+
+
+def test_ballistic_gate_distinguishes_a_descending_orbit() -> None:
+    state = study._initial(Mission(), "ekf", False, False).estimate()
+    radius = friendship._R + 200000
+    circular = np.sqrt(friendship._MU / radius)
+
+    def descending(radial: float, scale: float) -> bool:
+        return study._descending_to_entry(
+            replace(
+                state,
+                position=(radius, 0.0, 0.0),
+                velocity=(radial, float(scale * circular), 0.0),
+            )
+        )
+
+    assert not descending(-1, 1)
+    assert not descending(5, 0.98)
+    assert descending(-5, 0.98)
+
+
+def test_matched_aiding(tmp_path: Path) -> None:
+    trials = list(design(tmp_path))
+    assert len({trial.trace for trial in trials}) == 18
+    sample = replace(next(samples(Mission())), phase=Phase.ENTRY)
+    for age in (599.9, 600.0, 629.9, 630.0, 899.9, 900.0):
+        point = replace(sample, phase_seconds=age)
+        for schedule in Aiding:
+            assert schedule.withheld(point, tracker=True) == (
+                600 <= age < (630 if schedule is Aiding.STANDARD else 900)
+            )
+            assert schedule.withheld(point, tracker=False) == (
+                schedule is Aiding.UNAIDED and 600 <= age < 900
+            )

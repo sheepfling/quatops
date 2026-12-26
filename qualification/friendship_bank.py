@@ -28,7 +28,7 @@ from qualification.friendship import (
     Phase,
 )
 from qualification.friendship_ensemble import _SpecificForce
-from qualification.friendship_imu import Mission, Sample, Score
+from qualification.friendship_imu import Aiding, Mission, Sample, Score
 from quatops.python import hamilton
 from quatops_estimation import eskf
 from quatops_estimation.filtering import Algorithm, MotionAlgorithm
@@ -79,6 +79,9 @@ class Report:
     competing_canopy: bool = False
     adaptive_canopy: bool = False
     coupled_canopy: bool = False
+    early_entry: bool = False
+    schedule: Aiding = Aiding.STANDARD
+    noise_profile: str | None = None
 
 
 class _Launch(eskf.SpecificForce):
@@ -343,16 +346,36 @@ def _scheduled(bank: Bank, s: Sample) -> tuple[Phase, ...]:
     return flight._eligible(bank, None)
 
 
-def _observed(bank: Bank, block: _Block) -> tuple[Phase, ...]:
+_ENTRY_HEIGHT = 150_000.0
+
+
+def _descending_to_entry(state: eskf.Nominal) -> bool:
+    """Would the estimated two-body orbit cross the entry gate on descent?"""
+    p, v = np.asarray(state.position), np.asarray(state.velocity)
+    if p @ v >= 0:
+        return False
+    radius = np.linalg.norm(p)
+    target = flight._R + _ENTRY_HEIGHT
+    angular = np.cross(p, v)
+    # Energy conservation gives the squared radial velocity at the gate.
+    speed2 = v @ v + 2 * flight._MU * (1 / target - 1 / radius)
+    return bool(speed2 > (angular @ angular) / target**2)
+
+
+def _observed(
+    bank: Bank, block: _Block, *, early_entry: bool = False
+) -> tuple[Phase, ...]:
     """Use a launch prior, estimated altitude and measured non-gravitational load."""
     altitude = np.linalg.norm(block.start.position) - flight._R
     load = np.linalg.norm(block.impulse) / block.dt
     previous = flight._phase(bank.dominant)
-    if previous == Phase.ASCENT and (altitude < 150000 or load > 1.0):
+    if previous == Phase.ASCENT and (altitude < _ENTRY_HEIGHT or load > 1.0):
         return (Phase.ASCENT,)
-    if altitude > 150000:
+    if altitude > _ENTRY_HEIGHT:
         if load > 0.5 or previous == Phase.RETRO:
             return (Phase.COAST, Phase.RETRO)
+        if early_entry and _descending_to_entry(block.start):
+            return flight._eligible(bank, None)
         return (Phase.COAST,)
     return flight._eligible(bank, None)
 
@@ -566,6 +589,9 @@ def run(
     competing_canopy: bool = False,
     adaptive_canopy: bool = False,
     coupled_canopy: bool = False,
+    early_entry: bool = False,
+    schedule: Aiding = Aiding.STANDARD,
+    noise_profile: str | None = None,
 ) -> Report:
     """Compare predictions with common EKF corrections.
 
@@ -587,9 +613,24 @@ def run(
     Set canopy_force_floor in m/s² to scale averaging uncertainty with
     departure from gravity balance when canopy hypotheses are eligible.
 
+    With blind gates, early_entry admits atmospheric competition when the
+    estimated descending orbit crosses 150 km. schedule controls external
+    outages. noise_profile fixes the filter calibration independently of
+    the simulated sensor when profile_noise is enabled.
+
     Set trace to write a compressed NumPy archive of block diagnostics on
     completion. An existing file at that path is replaced.
     """
+    schedule = Aiding(schedule)
+    if noise_profile is not None and not profile_noise:
+        raise ValueError("noise profile override requires profile noise")
+    calibration = (
+        replace(mission, profile=noise_profile)
+        if noise_profile is not None
+        else mission
+    )
+    if early_entry and not blind:
+        raise ValueError("early entry requires blind sensor gates")
     if coupled_canopy and not adaptive_canopy:
         raise ValueError("coupled canopy requires adaptive canopy switching")
     if adaptive_canopy and not competing_canopy:
@@ -600,7 +641,7 @@ def run(
         raise ValueError("canopy force floor must be finite and positive")
     entry_models = EntryModels(entry_models)
     bank = _initial(
-        mission,
+        calibration,
         algorithm,
         square_root,
         profile_noise=profile_noise,
@@ -611,7 +652,7 @@ def run(
     )
     evidence: _canopy.SwingEvidence | None = None
     recorder = Recorder(bank) if trace else None
-    aiding = replay._Aiding(mission.seed)
+    aiding = replay._Aiding(mission.seed, schedule)
     results = []
     ignition = cutoff = drag = deployment = None
     premature = False
@@ -630,7 +671,7 @@ def run(
             count += len(batch)
             block = _Block(
                 start=state,
-                integration=Integration(profile=mission.profile)
+                integration=Integration(profile=calibration.profile)
                 if profile_noise
                 else None,
             )
@@ -645,7 +686,11 @@ def run(
             reconstructed = np.asarray(model.acceleration(state))
             delta = reconstructed - truth / dt
             accel += dt * float(delta @ delta)
-            allowed = _observed(bank, block) if blind else _scheduled(bank, sample)
+            allowed = (
+                _observed(bank, block, early_entry=early_entry)
+                if blind
+                else _scheduled(bank, sample)
+            )
             if coupled_canopy:
                 if (
                     bank.dominant.name
@@ -709,6 +754,9 @@ def run(
                     bank=bank,
                     state=state,
                     start=block.start,
+                    rotation=block.rotation,
+                    impulse=block.impulse,
+                    integration=block.integration,
                     dt=dt,
                     acceleration=truth / dt,
                     reconstructed=reconstructed,
@@ -789,6 +837,9 @@ def run(
             adaptive_intervals=adaptive_intervals,
             adaptive_canopy=adaptive_canopy,
             coupled_canopy=coupled_canopy,
+            early_entry=early_entry,
+            schedule=schedule,
+            noise_profile=noise_profile,
             canopy_noise=canopy_noise,
             canopy_force_floor=canopy_force_floor,
         )
@@ -812,6 +863,9 @@ def run(
         competing_canopy=competing_canopy,
         adaptive_canopy=adaptive_canopy,
         coupled_canopy=coupled_canopy,
+        early_entry=early_entry,
+        schedule=schedule,
+        noise_profile=noise_profile,
     )
 
 
@@ -835,6 +889,21 @@ def _main() -> None:
         "--estimate-inflation",
         action="store_true",
         help="Compete an opening canopy against steady drag models",
+    )
+    parser.add_argument(
+        "--aiding",
+        type=Aiding,
+        choices=list(Aiding),
+        default=Aiding.STANDARD,
+        help="Select external aiding during entry",
+    )
+    parser.add_argument(
+        "--noise-profile", help="Override the calibration used by --profile-noise"
+    )
+    parser.add_argument(
+        "--early-entry",
+        action="store_true",
+        help="Allow entry competition on a descending orbit crossing 150 km (requires --blind)",
     )
     parser.add_argument(
         "--coupled-canopy",
@@ -963,6 +1032,9 @@ def _main() -> None:
                 competing_canopy=args.competing_canopy or args.coupled_canopy,
                 adaptive_canopy=args.adaptive_canopy or args.coupled_canopy,
                 coupled_canopy=args.coupled_canopy,
+                early_entry=args.early_entry,
+                schedule=args.aiding,
+                noise_profile=args.noise_profile,
                 canopy_force_floor=args.canopy_force_floor,
                 estimate_inflation=args.estimate_inflation,
                 profile_noise=args.profile_noise,

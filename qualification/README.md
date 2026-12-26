@@ -30,6 +30,87 @@ That builds isolated wheels and runs the estimator README in a clean
 interpreter before installing optional dependencies. Keep runnable Python
 blocks in walkthrough order. Use a text fence for incomplete fragments.
 
+## Inspect the joint navigation filter
+
+The synthetic powered flight runs a gyro-driven multiplicative error-state
+filter inside each IMM mode. Its common error coordinates are world position
+and velocity, local body angle, accelerometer bias and gyro bias. A Hamilton
+wxyz quaternion maps body to world. Mode-specific parameters augment that
+state. The joint scores marginalize them out. The latent-rate
+[angular models](../packages/quatops-estimation/README.md#estimate-body-rates-through-gyro-outages)
+have separate rotating-thrust tests. These flights use gyro increments.
+
+Ascent integrates specific force with gravity. After ascent, motion models
+predict translation and the IMU supplies force evidence with shared noise
+accounted for. A tracker gap removes attitude fixes. The unaided case
+also removes external position and velocity fixes. Both retain the IMU
+and dynamics. Neither is a gyro failure or pure inertial dead reckoning.
+
+After setup, run from the repository root in fresh output directories.
+Use fewer workers on machines with limited memory. Add `--score-only` to
+either sensitivity command to validate and reuse existing traces.
+
+```sh
+source .venv-qualification/bin/activate
+mkdir -p artifacts
+python -m qualification.imu_sensitivity artifacts/imu-grid --workers 4 > artifacts/imu-grid.json
+python -m qualification.imu_sensitivity artifacts/imu-calibrated --matched-consumer --workers 4 > artifacts/imu-calibrated.json
+python -m qualification.navigation_scores artifacts/imu-grid/*.npz
+python -m qualification.flight_plots artifacts/imu-calibrated/81889-ICM-42688-P-10-tracker-gap.npz --output artifacts/imu-calibrated/plots
+```
+
+The 18-run grid holds HG1700AG58 calibration fixed, including the initial
+bias prior and preintegration noise. The six additional runs change only
+the consumer sensor calibration. All use one orbit, lifting entry, five
+seconds of canopy inflation and combined disturbances. A single seed
+(81889) illustrates sensitivity. Changing cadence changes the IMU noise
+realization. Repeat with independent seeds before comparing sample rates.
+
+| Sensor and calibration | Hz | Standard | Tracker gap | Unaided |
+|---|---:|---:|---:|---:|
+| Ideal with HG1700 | 10 | 0.080° | 0.099° | 0.099° |
+| Ideal with HG1700 | 20 | 0.080° | 0.099° | 0.099° |
+| HG1700AG58 matched | 10 | 0.076° | 0.111° | 0.111° |
+| HG1700AG58 matched | 20 | 0.095° | 0.147° | 0.147° |
+| ICM-42688-P with HG1700 | 10 | 1.062° | 2.297° | 2.297° |
+| ICM-42688-P with HG1700 | 20 | 0.871° | 2.740° | 2.740° |
+| ICM-42688-P matched | 10 | 0.180° | 1.734° | 1.730° |
+| ICM-42688-P matched | 20 | 0.165° | 1.366° | 1.363° |
+
+Values are attitude vector RMS over entry block endpoints in [600, 900) s.
+The standard tracker interruption ends at 630 s. Extended outages end at
+900 s. Standard aiding still includes noisy external measurements even for
+an ideal IMU. During this window, 10 Hz HG1700 position RMS grew from
+1.01 m to 10.84 m without external fixes.
+
+Each JSON navigation report includes the flight, phases and entry window.
+RMS, NEES and upper 95% chi-square coverage use elapsed time. NIS is per
+available measurement and is null without observations. Reference means
+are 15 for joint NEES, 6 for position and velocity, and 3 for attitude.
+IMU acceleration error uses reconstructed net world acceleration. Prediction
+error uses the prior velocity change per second. The integration plot shows
+per-block increments and process uncertainty before updates. New traces save
+`delta_rotation_wxyz`, start-frame `delta_velocity` and `delta_position`,
+and `integration_variance` in navigation error order. Displacement and
+variance require profile noise. Older archives omit the integration page.
+
+### Compare entry eligibility
+
+```sh
+python -m qualification.canopy_ensemble artifacts/entry-control --seed 129 --blocks 8 --case combined --stratified-canopy --coupled-canopy --workers 4 > artifacts/entry-control.json
+python -m qualification.canopy_ensemble artifacts/early-entry --seed 129 --blocks 8 --case combined --stratified-canopy --coupled-canopy --workers 4 --early-entry > artifacts/early-entry.json
+```
+
+The control admits atmospheric models below 150 km. With `--early-entry`,
+a descending two-body estimate that crosses that radius can also admit
+CSAC and CVAC alongside coast after burn priority clears. This uses the
+estimated state alone. On eight matched flights the average of time-weighted
+entry NEES fell from 42.46 to 15.05. Coverage rose from 62.6% to 89.8%.
+Worst joint NEES fell from 416.1 to 172.5. Velocity RMS rose slightly from
+0.153 to 0.154 m/s. The gate remains opt-in because later entry spikes
+persist. Correlated time samples and IMM mixtures limit interpretation of
+chi-square reference levels.
+
 ## Check tracker calibration
 
 After the quick setup above, run the [paired comparison](attitude_ensemble.py).

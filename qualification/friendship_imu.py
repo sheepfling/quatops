@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from itertools import groupby
 from json import dumps
 from math import ceil, degrees, pi, sin, sqrt
@@ -21,7 +22,7 @@ from qualification.friendship import CanopyStress, Conditions, Phase
 from quatops.python import hamilton
 from quatops_estimation import eskf
 
-__all__ = ["Mission", "Sample", "Score", "run", "samples"]
+__all__ = ["Aiding", "Mission", "Sample", "Score", "run", "samples"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -230,10 +231,27 @@ class _Fix:
     velocity: np.ndarray
 
 
+class Aiding(StrEnum):
+    """External measurement availability in the entry phase."""
+
+    STANDARD = "standard"
+    TRACKER_GAP = "tracker-gap"
+    UNAIDED = "unaided"
+
+    def withheld(self, sample: Sample, *, tracker: bool) -> bool:
+        """Keep the usual 30 s tracker gap or extend the blackout to 300 s."""
+        if sample.phase != Phase.ENTRY:
+            return False
+        if not tracker and self != Aiding.UNAIDED:
+            return False
+        return 600 <= sample.phase_seconds < (630 if self == Aiding.STANDARD else 900)
+
+
 class _Aiding:
     """Draw scheduled fixes at the first estimator epoch reaching each deadline."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, schedule: Aiding = Aiding.STANDARD) -> None:
+        self.schedule = Aiding(schedule)
         self._fix = default_rng(SeedSequence(seed, spawn_key=(2,)))
         self._star = default_rng(SeedSequence(seed, spawn_key=(3,)))
         self._next_fix = 1.0
@@ -245,7 +263,7 @@ class _Aiding:
         self._next_fix += 1.0
         position = sample.position + self._fix.normal(0.0, 3.0, 3)
         velocity = sample.velocity + self._fix.normal(0.0, 0.15, 3)
-        if (
+        if self.schedule.withheld(sample, tracker=False) or (
             sample.phase is Phase.COAST
             and 600 <= sample.phase_seconds % flight._PERIOD < 660
         ):
@@ -259,7 +277,7 @@ class _Aiding:
         reading = sample.attitude * Rotation.from_rotvec(
             self._star.normal(0.0, 0.005, 3)
         )
-        if sample.phase is Phase.ENTRY and 600 <= sample.phase_seconds < 630:
+        if self.schedule.withheld(sample, tracker=True):
             return None
         return hamilton.from_xyzw(reading.as_quat())
 

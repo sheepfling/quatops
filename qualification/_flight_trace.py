@@ -7,8 +7,9 @@ import numpy as np
 
 from qualification._canopy import SWING, TREND, WIND, CanopySwitching
 from qualification._imu_study import score
+from qualification._preintegration import Integration
 from qualification.friendship import EntryModels
-from qualification.friendship_imu import Mission, Sample
+from qualification.friendship_imu import Aiding, Mission, Sample
 from quatops.python import hamilton
 from quatops_estimation.eskf import State
 from quatops_estimation.imm import Bank, Mode
@@ -19,6 +20,11 @@ from quatops_estimation.inference import Update
 class _Epoch:
     seconds: float
     phase: str
+    phase_seconds: float
+    delta_rotation_wxyz: np.ndarray
+    delta_velocity: np.ndarray
+    delta_position: np.ndarray
+    integration_variance: np.ndarray
     swing_support_s: float
     attitude_xyzw: np.ndarray
     body_rate: np.ndarray
@@ -85,6 +91,9 @@ class Recorder:
         state: State,
         start: State,
         dt: float,
+        rotation: hamilton.Quaternion,
+        impulse: np.ndarray,
+        integration: Integration | None,
         acceleration: np.ndarray,
         reconstructed: np.ndarray,
         pv_error: np.ndarray,
@@ -124,6 +133,15 @@ class Recorder:
             _Epoch(
                 seconds=sample.seconds,
                 phase=sample.phase.value,
+                phase_seconds=sample.phase_seconds,
+                delta_rotation_wxyz=np.asarray(rotation),
+                delta_velocity=impulse,
+                delta_position=integration.displacement
+                if integration
+                else np.full(3, np.nan),
+                integration_variance=np.diag(integration.covariance)
+                if integration
+                else np.full(15, np.nan),
                 swing_support_s=self.prediction.switching.support_s
                 if isinstance(self.prediction.switching, CanopySwitching)
                 else 0.0,
@@ -171,6 +189,9 @@ class Recorder:
         canopy_force_floor: float | None,
         adaptive_canopy: bool = False,
         coupled_canopy: bool = False,
+        early_entry: bool = False,
+        schedule: Aiding = Aiding.STANDARD,
+        noise_profile: str | None = None,
     ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         columns = {
@@ -198,6 +219,9 @@ class Recorder:
                 adaptive_intervals=adaptive_intervals,
                 adaptive_canopy=adaptive_canopy,
                 coupled_canopy=coupled_canopy,
+                early_entry=early_entry,
+                schedule=schedule.value,
+                noise_profile=noise_profile or "",
                 canopy_noise=canopy_noise,
                 canopy_force_floor=canopy_force_floor or 0.0,
                 lifting=mission.lifting,

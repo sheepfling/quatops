@@ -52,6 +52,9 @@ _CONFIG = (
     "algorithm",
     "square_root",
     "profile_noise",
+    "early_entry",
+    "schedule",
+    "noise_profile",
     "entry_models",
     "lifting",
     "inflation_s",
@@ -87,6 +90,9 @@ def _load(path: Path) -> _Archive:
         data.setdefault("canopy_force_floor", np.asarray(0.0))
         data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))
         data.setdefault("canopy_profile", np.asarray(""))
+        data.setdefault("early_entry", np.asarray(False))
+        data.setdefault("schedule", np.asarray("standard"))
+        data.setdefault("noise_profile", np.asarray(""))
         data.setdefault("powered", np.asarray(False))
         return data
 
@@ -177,6 +183,12 @@ class _Report:
         d = self.data
         tuning = "profile" if d["profile_noise"] else "fixed"
         eligibility = "sensor gates" if d["blind"] else "scheduled"
+        if d["noise_profile"]:
+            tuning = str(d["noise_profile"])
+        if d["early_entry"]:
+            eligibility = "early"
+        if d["schedule"] != "standard":
+            eligibility += f" / {d['schedule']}"
         truth = "lift" if d["lifting"] else "drag"
         if d["canopy_stress"] != flight.CanopyStress.NONE:
             truth += f" / {d['canopy_stress']}"
@@ -372,6 +384,44 @@ class _Report:
                 ax.set_title(["IMU", "Prediction"][i] + "   /   " + "XYZ"[j])
                 self.timeline(ax, "m/s²", bottom=i == 1)
         self.save(fig, "acceleration")
+
+    def integration(self) -> None:
+        d = self.data
+        if "integration_variance" not in d or not d["profile_noise"]:
+            return
+        fig = self.page(
+            "IMU integration by navigation block",
+            "Bias-corrected increments in starting axes. Right panels show process uncertainty accumulated within each block before aiding.",
+        )
+        axes = fig.subplots(3, 2)
+        t = d["seconds"] / 60
+        angle = 2 * np.arctan2(
+            np.linalg.norm(d["delta_rotation_wxyz"][:, 1:], axis=1),
+            np.abs(d["delta_rotation_wxyz"][:, 0]),
+        )
+        for i, values in enumerate(
+            [
+                np.linalg.norm(d["delta_position"], axis=1),
+                np.linalg.norm(d["delta_velocity"], axis=1),
+                angle,
+            ]
+        ):
+            unit = ["m", "m/s", "rad"][i]
+            left, right = axes[i]
+            left.plot(t, values, color=_INK, lw=0.8)
+            left.set_title(
+                [
+                    "Specific force displacement",
+                    "Specific force velocity increment",
+                    "Rotation magnitude",
+                ][i]
+            )
+            sigma = np.sqrt(d["integration_variance"][:, 3 * i : 3 * i + 3].sum(axis=1))
+            right.plot(t, sigma, color=_TEAL, lw=0.8)
+            right.set_title("Root sum of axis variances")
+            for ax in (left, right):
+                self.timeline(ax, unit, bottom=i == 2)
+        self.save(fig, "integration")
 
     def errors(self) -> None:
         d = self.data
@@ -1027,6 +1077,7 @@ def render(
         report.trajectory()
         report.powered()
         report.reconstruction()
+        report.integration()
         report.errors()
         report.modes()
         report.competition()

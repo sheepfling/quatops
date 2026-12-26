@@ -17,6 +17,7 @@ from qualification.canopy_truth import CanopyProfile
 from qualification.friendship import CanopyStress, EntryModels, Phase
 from qualification.friendship_bank import run
 from qualification.friendship_imu import Mission
+from qualification.navigation_scores import evaluate
 
 __all__ = ["FlightScore", "design", "score"]
 
@@ -157,6 +158,7 @@ class _Trial:
     mission: Mission
     directory: Path
     adaptive: bool
+    early_entry: bool
     coupled: bool
     noise: float
     floor: float
@@ -192,6 +194,9 @@ def _existing(trial: _Trial) -> FlightScore:
         if (
             bool(trace.get("adaptive_canopy", False)) != trial.adaptive
             or bool(trace.get("coupled_canopy", False)) != trial.coupled
+            or bool(trace.get("early_entry", False)) != trial.early_entry
+            or str(trace.get("schedule", "standard")) != "standard"
+            or str(trace.get("noise_profile", "")) != ""
             or "chute/inflating" not in trace["modes"]
         ):
             raise ValueError(f"{trial.path} has a different canopy policy")
@@ -204,6 +209,7 @@ def _replay(trial: _Trial) -> FlightScore:
         trace=trial.path,
         entry_models=EntryModels.BOTH,
         blind=True,
+        early_entry=trial.early_entry,
         profile_noise=True,
         adaptive_intervals=True,
         estimate_inflation=True,
@@ -262,6 +268,8 @@ def _main() -> None:
         action="store_true",
         help="Draw a shared wind spectrum and damped swing per block",
     )
+    parser.add_argument("--early-entry", action="store_true")
+    parser.add_argument("--case", type=CanopyStress, choices=list(CanopyStress))
     parser.add_argument("--adaptive-canopy", action="store_true")
     parser.add_argument(
         "--coupled-canopy",
@@ -281,6 +289,7 @@ def _main() -> None:
             mission=m,
             directory=args.directory,
             adaptive=args.adaptive_canopy or args.coupled_canopy,
+            early_entry=args.early_entry,
             coupled=args.coupled_canopy,
             noise=args.canopy_noise,
             floor=args.canopy_force_floor,
@@ -291,6 +300,7 @@ def _main() -> None:
             randomize_canopy=args.randomize_canopy,
             stratified=args.stratified_canopy,
         )
+        if args.case is None or m.canopy_stress == args.case
     ]
     if args.score_only:
         rows = list(map(_existing, trials))
@@ -307,18 +317,21 @@ def _main() -> None:
                     str(t.mission.seed): asdict(t.mission.canopy_profile)
                     for t in trials
                     if t.mission.canopy_profile
-                    and t.mission.canopy_stress == CanopyStress.COMBINED
                 },
                 "stratified_canopy": args.stratified_canopy,
                 "adaptive_canopy": args.adaptive_canopy or args.coupled_canopy,
                 "coupled_canopy": args.coupled_canopy,
                 "canopy_noise": args.canopy_noise,
                 "canopy_force_floor": args.canopy_force_floor,
-                "flights": [asdict(r) for r in rows],
+                "early_entry": args.early_entry,
+                "flights": [
+                    {**asdict(r), "navigation": asdict(evaluate(t.path))}
+                    for r, t in zip(rows, trials, strict=True)
+                ],
                 "overall": asdict(_summarize(rows)),
                 "summary": {
                     s: asdict(_summarize([r for r in rows if r.stress == s]))
-                    for s in CanopyStress
+                    for s in dict.fromkeys(r.stress for r in rows)
                 },
             },
             indent=2,
