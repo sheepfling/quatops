@@ -19,6 +19,7 @@ from qualification import friendship as flight
 from qualification import friendship_imu as replay
 from qualification._flight_trace import Recorder
 from qualification._preintegration import Integration, statistics
+from qualification.canopy_truth import CanopyProfile
 from qualification.friendship import (
     CanopyStress,
     DragModel,
@@ -819,6 +820,11 @@ def _main() -> None:
         help="Scale load uncertainty from gravity balance with this minimum standard deviation in m/s²",
     )
     parser.add_argument(
+        "--canopy-seed",
+        type=int,
+        help="Draw wind and swing truth independently of the IMU seed",
+    )
+    parser.add_argument(
         "--canopy-stress",
         type=CanopyStress,
         choices=list(CanopyStress),
@@ -877,6 +883,9 @@ def _main() -> None:
             powered=args.powered,
             inflation_s=args.inflation_s,
             canopy_stress=args.canopy_stress,
+            canopy_profile=CanopyProfile.draw(args.canopy_seed)
+            if args.canopy_seed is not None
+            else None,
         )
     except ValueError as exc:
         parser.error(str(exc))

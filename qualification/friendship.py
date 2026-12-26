@@ -15,6 +15,7 @@ from numpy.typing import ArrayLike
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
+from qualification.canopy_truth import CanopyProfile
 from quatops_estimation import eskf
 from quatops_estimation.aerodynamics import (
     Aerodynamics,
@@ -226,6 +227,7 @@ class Conditions:
     lifting: bool = False
     inflation_s: float = 0.0
     canopy_stress: CanopyStress = CanopyStress.NONE
+    canopy_profile: CanopyProfile | None = None
 
     def __post_init__(self) -> None:
         CanopyStress(self.canopy_stress).check_duration(self.inflation_s)

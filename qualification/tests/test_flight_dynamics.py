@@ -8,6 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from qualification import _flight_dynamics as dynamics
 from qualification import friendship as flight
+from qualification.canopy_truth import CanopyProfile
 from qualification.friendship import Conditions, Phase
 from qualification.friendship_bank import _split_burn_edges
 from qualification.friendship_imu import Mission, samples
@@ -162,3 +163,55 @@ def test_canopy_disturbances_are_transverse_and_drive_imu() -> None:
         expected @ air_velocity
     )
     assert combined[15] > 0
+
+
+def test_profile_forces_are_local_and_only_affect_selected_truth() -> None:
+    profile = replace(
+        CanopyProfile.draw(23),
+        gusts=(),
+        speed_m_s=5,
+        direction_rad=np.pi / 2,
+        swing_fraction=0.04,
+        swing_hz=0.25,
+        swing_phase_rad=0,
+        decay_per_s=0.003,
+    )
+    with pytest.raises(ValueError, match="powered"):
+        Mission(canopy_profile=profile)
+    y = dynamics.initial()
+    radius = flight._R + 2500
+    y[:3] = (radius, 0, 0)
+    y[3:6] = (-20, flight._SPIN * radius, 0)
+    stress = flight.CanopyStress
+    for case in stress:
+        original = Conditions(canopy_stress=case, inflation_s=4)
+        sampled = replace(original, canopy_profile=profile)
+        np.testing.assert_array_equal(
+            dynamics._rhs(2, y, Phase.ENTRY, sampled, None),
+            dynamics._rhs(2, y, Phase.ENTRY, original, None),
+        )
+        if case in (stress.NONE, stress.ASYMMETRIC):
+            np.testing.assert_array_equal(
+                dynamics._rhs(2, y, Phase.CHUTE, sampled, None),
+                dynamics._rhs(2, y, Phase.CHUTE, original, None),
+            )
+
+    def force(case: flight.CanopyStress) -> np.ndarray:
+        conditions = Conditions(
+            canopy_stress=case, inflation_s=4, canopy_profile=profile
+        )
+        return dynamics._rhs(5, y, Phase.CHUTE, conditions, None)[dynamics._DV]
+
+    wind = force(stress.WIND)
+    air = np.array([-20.0, 0.0, -5.0])
+    np.testing.assert_allclose(
+        wind,
+        -flight.CANOPY_DRAG * flight._CAPSULE.density(2500) * np.linalg.norm(air) * air,
+        atol=1e-12,
+    )
+    assert force(stress.SWING)[2] == pytest.approx(
+        force(stress.NONE)[0] * 0.04 * np.exp(-0.015)
+    )
+    lateral = force(stress.COMBINED) - wind
+    assert np.linalg.norm(lateral) > 0
+    assert lateral @ air == pytest.approx(0, abs=1e-10)

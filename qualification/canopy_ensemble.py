@@ -12,6 +12,7 @@ from statistics import fmean
 import numpy as np
 from scipy.stats import chi2
 
+from qualification.canopy_truth import CanopyProfile
 from qualification.friendship import CanopyStress, EntryModels, Phase
 from qualification.friendship_bank import run
 from qualification.friendship_imu import Mission
@@ -29,11 +30,14 @@ _HANDOFF_S = 15.0
 _LIMIT = float(chi2.ppf(0.95, 6))
 
 
-def design(*, seed: int, blocks: int) -> Iterator[Mission]:
+def design(
+    *, seed: int, blocks: int, randomize_canopy: bool = False
+) -> Iterator[Mission]:
     """Pair all disturbances on each independent IMU seed and opening duration."""
     if not 1 <= blocks <= 90000:
         raise ValueError("expected 1 to 90000 independent seeds")
     rng = Random(seed)
+    weather = Random(f"canopy:{seed}")
     used: set[int] = set()
     while len(used) < blocks:
         sensor = rng.randrange(10000, 100000)
@@ -41,6 +45,9 @@ def design(*, seed: int, blocks: int) -> Iterator[Mission]:
             continue
         used.add(sensor)
         duration = round(rng.uniform(2, 9), 2)
+        profile = (
+            CanopyProfile.draw(weather.getrandbits(32)) if randomize_canopy else None
+        )
         for stress in CanopyStress:
             yield Mission(
                 powered=True,
@@ -48,6 +55,7 @@ def design(*, seed: int, blocks: int) -> Iterator[Mission]:
                 seed=sensor,
                 inflation_s=duration,
                 canopy_stress=stress,
+                canopy_profile=profile,
             )
 
 
@@ -150,6 +158,12 @@ def _existing(trial: _Trial) -> FlightScore:
             "algorithm": "ekf",
             "square_root": False,
         }
+        expected.pop("canopy_profile")
+        profile = trial.mission.canopy_profile
+        if str(trace.get("canopy_profile", "")) != (
+            profile.to_json() if profile else ""
+        ):
+            raise ValueError(f"{trial.path} has a different canopy profile")
         for key, value in expected.items():
             if trace[key].item() != value:
                 raise ValueError(f"{trial.path} has unexpected {key}")
@@ -213,6 +227,11 @@ def _main() -> None:
     parser.add_argument("--seed", type=int, default=127)
     parser.add_argument("--blocks", type=int, default=4)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument(
+        "--randomize-canopy",
+        action="store_true",
+        help="Draw a shared wind spectrum and damped swing per block",
+    )
     parser.add_argument("--adaptive-canopy", action="store_true")
     parser.add_argument(
         "--score-only",
@@ -230,7 +249,9 @@ def _main() -> None:
             noise=args.canopy_noise,
             floor=args.canopy_force_floor,
         )
-        for m in design(seed=args.seed, blocks=args.blocks)
+        for m in design(
+            seed=args.seed, blocks=args.blocks, randomize_canopy=args.randomize_canopy
+        )
     ]
     if args.score_only:
         rows = list(map(_existing, trials))
@@ -243,6 +264,12 @@ def _main() -> None:
         dumps(
             {
                 "seed": args.seed,
+                "canopy_profiles": {
+                    str(t.mission.seed): asdict(t.mission.canopy_profile)
+                    for t in trials
+                    if t.mission.canopy_profile
+                    and t.mission.canopy_stress == CanopyStress.COMBINED
+                },
                 "adaptive_canopy": args.adaptive_canopy,
                 "canopy_noise": args.canopy_noise,
                 "canopy_force_floor": args.canopy_force_floor,

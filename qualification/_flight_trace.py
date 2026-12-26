@@ -197,4 +197,7 @@ class Recorder:
                 lifting=mission.lifting,
                 inflation_s=mission.inflation_s,
                 canopy_stress=str(mission.canopy_stress),
+                canopy_profile=mission.canopy_profile.to_json()
+                if mission.canopy_profile
+                else "",
             )

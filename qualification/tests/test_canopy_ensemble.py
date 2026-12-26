@@ -1,11 +1,14 @@
 """Paired sampling and time-weighted statistical diagnostics."""
 
+from dataclasses import replace
+from math import exp, pi
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from qualification.canopy_ensemble import design, score
+from qualification.canopy_truth import CanopyProfile, Gust
 from qualification.friendship import CanopyStress
 
 
@@ -47,3 +50,63 @@ def test_diagnostics_split_the_crossing_interval_and_count_only_fixes(
     assert result.nis == pytest.approx(15)
     assert result.winner == "chute/oscillating"
     assert result.expected_mass == pytest.approx(5 / 7)
+
+
+def test_randomized_profiles_preserve_the_paired_design() -> None:
+    baseline = list(design(seed=128, blocks=8))
+    flights = list(design(seed=128, blocks=8, randomize_canopy=True))
+    assert [replace(m, canopy_profile=None) for m in flights] == baseline
+    assert flights == list(design(seed=128, blocks=8, randomize_canopy=True))
+    assert len({m.canopy_profile for m in flights}) == 8
+    for seed in {m.seed for m in flights}:
+        profiles = {m.canopy_profile for m in flights if m.seed == seed}
+        assert len(profiles) == 1
+        profile = profiles.pop()
+        assert profile is not None
+        assert profile == CanopyProfile.from_json(profile.to_json())
+        assert profile == CanopyProfile.draw(profile.seed)
+        low, mid, high = profile.gusts
+        assert (
+            0.015
+            <= low.frequency_hz
+            <= 0.05
+            <= mid.frequency_hz
+            <= 0.12
+            <= high.frequency_hz
+            <= 0.3
+        )
+        assert 0.12 <= profile.swing_hz <= 0.25
+        assert 0.035 <= profile.swing_fraction <= 0.09
+        assert 0.001 <= profile.decay_per_s <= 0.006
+
+
+def test_gust_superposition_and_swing_envelope() -> None:
+    profile = replace(
+        CanopyProfile.draw(7),
+        direction_rad=pi / 2,
+        speed_m_s=4,
+        gusts=(
+            Gust(direction_rad=0, amplitude_m_s=2, frequency_hz=0.25, phase_rad=0),
+            Gust(
+                direction_rad=pi / 2,
+                amplitude_m_s=1,
+                frequency_hz=0.5,
+                phase_rad=pi / 2,
+            ),
+        ),
+        swing_hz=0.25,
+        swing_phase_rad=0,
+        swing_fraction=0.08,
+        decay_per_s=0.005,
+    )
+    initial = profile.wind(1.0)
+    assert initial.east == pytest.approx(2)
+    assert initial.north == pytest.approx(3)
+    assert profile.wind(3.0).east == pytest.approx(-2)
+    assert profile.swing(1.0) == pytest.approx(0.08 * exp(-0.005))
+    assert profile.swing(201.0) == pytest.approx(profile.swing(1.0) * exp(-1))
+    assert initial == profile.wind(1.0)
+    with pytest.raises(ValueError):
+        replace(profile, decay_per_s=-0.01)
+    with pytest.raises(ValueError):
+        replace(profile.gusts[0], frequency_hz=float("nan"))

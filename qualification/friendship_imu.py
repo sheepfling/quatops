@@ -16,6 +16,7 @@ from scipy.spatial.transform import Rotation
 from qualification import _imu_study as imu
 from qualification import friendship as flight
 from qualification._flight_dynamics import Truth, powered
+from qualification.canopy_truth import CanopyProfile
 from qualification.friendship import CanopyStress, Conditions, Phase
 from quatops.python import hamilton
 from quatops_estimation import eskf
@@ -35,10 +36,13 @@ class Mission:
     inflation_s: float = 0.0
     powered: bool = False
     canopy_stress: CanopyStress = CanopyStress.NONE
+    canopy_profile: CanopyProfile | None = None
 
     def __post_init__(self) -> None:
         stress = CanopyStress(self.canopy_stress)
-        if stress != CanopyStress.NONE and not self.powered:
+        if (
+            stress != CanopyStress.NONE or self.canopy_profile is not None
+        ) and not self.powered:
             raise ValueError("canopy stress requires powered flight")
         stress.check_duration(self.inflation_s)
         if self.orbits not in flight.ORBIT_COUNTS:
@@ -169,6 +173,7 @@ def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]
         lifting=mission.lifting,
         inflation_s=mission.inflation_s,
         canopy_stress=mission.canopy_stress,
+        canopy_profile=mission.canopy_profile,
     )
     generate = powered if mission.powered else _baseline
     cfg = load_example_profile(mission.profile).config

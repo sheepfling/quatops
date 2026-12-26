@@ -1416,6 +1416,89 @@ share eight seed blocks. Wind and oscillation waveforms are prescribed.
 These descriptive results do not establish statistical calibration for
 other waveforms, sensors or real flights.
 
+#### Randomize wind, gusts and swing
+
+Add `--randomize-canopy` to the ensemble command to vary the forcing.
+Without it the original eastward wind and undamped sinusoid remain
+available for controlled comparisons. The profile generator uses a
+separate random stream. Keeping the design seed and block count fixed
+preserves the sensor and aiding seeds and deployment durations. Each
+block shares one profile across its five synthetic flights. Wind alone
+uses only the wind components, swing alone uses only the oscillator,
+and combined uses both with asymmetric opening. Still and asymmetric
+controls ignore the sampled profile.
+
+These are synthetic stress ranges chosen to span both sides of the
+filter's 5.5 s oscillator period. They have no flight-data calibration.
+All draws are uniform within each range.
+
+| Truth parameter | Range |
+|---|---|
+| Mean wind speed | 3–7 m/s |
+| Direction of mean flow and each gust | Independently 0–360°, measured from east toward north |
+| Slow gust | 0.015–0.05 Hz, 0.5–1.5 m/s peak |
+| Intermediate gust | 0.05–0.12 Hz, 0.2–0.6 m/s peak |
+| Fast gust | 0.12–0.30 Hz, 0.075–0.225 m/s peak |
+| Swing frequency | 0.12–0.25 Hz |
+| Initial swing amplitude | 3.5–9% of drag before area scaling and transverse projection |
+| Swing envelope decay rate | 0.001–0.006 per second |
+| Phase of each gust and swing | Independently 0–360° |
+
+The wind is the vector sum of mean flow and three sinusoids, with the
+same four-second smooth onset as the control. Swing uses a northward
+reference projected normal to the airflow and an exponential envelope
+`exp(-decay_per_s * t)` where `t` is canopy age. The solver evaluates
+a continuous waveform at each stage. It never draws noise inside a step.
+The estimator receives no profile information.
+
+```sh
+mkdir -p artifacts
+.venv-qualification/bin/python -m qualification.canopy_ensemble \
+  artifacts/can-weather --seed 128 --blocks 8 --workers 4 \
+  --adaptive-canopy --randomize-canopy > artifacts/can-weather.json
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/can-weather/41017-combined.npz --output artifacts/can-weather/plots
+```
+
+The report's `canopy_profiles` maps each flight seed to the exact
+draws. Each trace stores the profile as JSON in `canopy_profile`.
+The dashed lines in `canopy-models.png` show the simulated wind.
+Use `--score-only` with the same settings to check the stored profiles
+and regenerate the scores. To replay a single case, take the profile's
+`seed` as `--canopy-seed` and retain the flight's own `--seed`.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --powered --lifting --entry-models both --profile-noise --blind \
+  --estimate-inflation --adaptive-intervals --inflation-s 4.84 \
+  --canopy-noise 1e-5 --canopy-force-floor 0.003 \
+  --competing-canopy --adaptive-canopy --canopy-stress combined \
+  --seed 41017 --canopy-seed 2618301775 --trace artifacts/can-weather/replayed.npz
+```
+
+With the same adaptive bank and eight seed blocks as above, the 40
+randomized flights gave the following canopy scores.
+
+| Case | Expected mode wins | Velocity RMS (m/s) | PV NEES | Peak PV NEES | PV NIS |
+|---|---:|---:|---:|---:|---:|
+| Still | 8/8 | 0.035 | 3.85 | 50.75 | 5.92 |
+| Asymmetric | 8/8 | 0.034 | 3.72 | 12.80 | 5.88 |
+| Wind | 8/8 | 0.076 | 5.38 | 23.03 | 5.86 |
+| Swing | 5/8 | 0.075 | 5.48 | 157.21 | 5.86 |
+| Combined | 8/8 | 0.076 | 5.89 | 27.93 | 5.86 |
+
+The wind mode won swing-only seeds 13771, 51761 and 42979. Seed 51761
+had the largest NEES excursion. Mean velocity RMS stayed at 0.059 m/s
+across both designs, but the worst instantaneous NEES rose from 50.75 to
+157.21. Nominal 95% coverage was 97.25%. Check transient uncertainty
+and the separation of drift from decaying swing before retuning.
+
+These eight draws happened to put all mean flow directions in the
+western half-plane (90.6° to 246.0° from east). Direction has full-circle
+support in the generator. More blocks are needed for directional coverage.
+The gust model is a finite sum of sinusoids and the swing axis remains
+prescribed. Treat these runs as sensitivity tests.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains

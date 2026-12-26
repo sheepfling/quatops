@@ -64,6 +64,10 @@ def _smooth(u: float) -> float:
     return u * u * (3 - 2 * u)
 
 
+def _wind_ramp(seconds: float) -> float:
+    return _smooth(seconds / 4)
+
+
 def _east(up: np.ndarray) -> np.ndarray:
     east = np.array([-up[1], up[0], 0.0])
     return _unit(east) if np.linalg.norm(east) > 1e-12 else np.array([0.0, 1.0, 0.0])
@@ -79,7 +83,14 @@ def _rhs(
     relative = v - flight._SPIN * np.array([-p[1], p[0], 0.0])
     stress = conditions.canopy_stress if phase == Phase.CHUTE else CanopyStress.NONE
     if stress in (CanopyStress.WIND, CanopyStress.COMBINED):
-        relative -= _east(up) * _smooth(t / 4) * (5 + 1.5 * sin(2 * pi * t / 30))
+        if conditions.canopy_profile is None:
+            relative -= _east(up) * _wind_ramp(t) * (5 + 1.5 * sin(2 * pi * t / 30))
+        else:
+            wind = conditions.canopy_profile.wind(t)
+            east = _east(up)
+            relative -= _wind_ramp(t) * (
+                wind.east * east + wind.north * _cross(up, east)
+            )
     speed = float(np.linalg.norm(relative))
     height = radius - flight._R
     inertia = np.array([620.0, 850.0, 740.0])
@@ -131,7 +142,10 @@ def _rhs(
                 area = 0.5 * (left + right)
                 side = 0.12 * (left - right)
             if stress in (CanopyStress.SWING, CanopyStress.COMBINED):
-                side += 0.06 * area * sin(2 * pi * t / 6)
+                if conditions.canopy_profile is None:
+                    side += 0.06 * area * sin(2 * pi * t / 6)
+                else:
+                    side += area * conditions.canopy_profile.swing(t)
             coefficient += (flight.CANOPY_DRAG - coefficient) * area
         force = (
             -coefficient

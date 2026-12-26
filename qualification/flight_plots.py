@@ -15,7 +15,8 @@ from matplotlib.patches import Patch
 from scipy.stats import chi2
 
 from qualification import friendship as flight
-from qualification._flight_dynamics import _east
+from qualification._flight_dynamics import _east, _wind_ramp
+from qualification.canopy_truth import CanopyProfile
 
 __all__ = ["render"]
 
@@ -61,6 +62,7 @@ _CONFIG = (
     "canopy_noise",
     "canopy_force_floor",
     "canopy_stress",
+    "canopy_profile",
 )
 type _Archive = dict[str, np.ndarray]
 
@@ -82,6 +84,7 @@ def _load(path: Path) -> _Archive:
         data.setdefault("canopy_noise", np.asarray(flight._AIR_NOISE))
         data.setdefault("canopy_force_floor", np.asarray(0.0))
         data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))
+        data.setdefault("canopy_profile", np.asarray(""))
         data.setdefault("powered", np.asarray(False))
         return data
 
@@ -675,6 +678,23 @@ class _Report:
                 swing.plot(
                     t, series[:, names.index("accel_n")], color=_ORANGE, label="North"
                 )
+        if d["canopy_profile"] and d["canopy_stress"] in (
+            flight.CanopyStress.WIND,
+            flight.CanopyStress.COMBINED,
+        ):
+            profile = CanopyProfile.from_json(str(d["canopy_profile"]))
+            age = d["seconds"][rows] - d["seconds"][np.flatnonzero(rows)[0] - 1]
+            vectors = [profile.wind(float(x)) for x in age]
+            ramp = np.array([_wind_ramp(float(x)) for x in age])
+            wind_e.plot(
+                t,
+                ramp * [v.east for v in vectors],
+                color=_INK,
+                ls="--",
+                label="Simulated wind",
+            )
+            wind_n.plot(t, ramp * [v.north for v in vectors], color=_INK, ls="--")
+            wind_e.legend(loc="upper right")
         mass.legend(ncols=4, loc="center right")
         mass.set_ylim(-0.03, 1.03)
         swing.legend(ncols=2, loc="upper right")
