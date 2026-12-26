@@ -57,6 +57,7 @@ _CONFIG = (
     "blind",
     "powered",
     "adaptive_intervals",
+    "adaptive_canopy",
     "canopy_noise",
     "canopy_force_floor",
     "canopy_stress",
@@ -77,6 +78,7 @@ def _load(path: Path) -> _Archive:
                 blind=np.asarray(False),
             )
         data.setdefault("adaptive_intervals", np.asarray(False))
+        data.setdefault("adaptive_canopy", np.asarray(False))
         data.setdefault("canopy_noise", np.asarray(flight._AIR_NOISE))
         data.setdefault("canopy_force_floor", np.asarray(0.0))
         data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))

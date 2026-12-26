@@ -235,3 +235,61 @@ def test_steady_drift_selects_wind() -> None:
     assert bank.dominant.name == "chute/wind"
     p = bank.dominant.state.parameters
     np.testing.assert_allclose([p["wind_e"], p["wind_n"]], [4.0, -1.0], atol=0.2)
+
+
+def test_adaptive_release_preserves_phase_mass_and_respects_evidence() -> None:
+    bank = _terminal_bank()
+    nav = bank.estimate()
+    modes = tuple(
+        replace(m, state=m.enter(nav), probability=0.5)
+        if m.name in ("chute/wind", "chute/oscillating") and m.enter
+        else replace(m, probability=0.0)
+        for m in bank.modes
+    )
+    policy = _canopy.CanopySwitching(
+        available=(Phase.ENTRY, Phase.CHUTE), rates=friendship.FlightRates()
+    )
+    fixed = friendship._FlightSwitching(available=policy.available, rates=policy.rates)
+    expected = fixed.matrix(modes, dt=0.5)
+    actual = policy.matrix(modes, dt=0.5)
+    np.testing.assert_allclose(actual.sum(axis=1), 1)
+    np.testing.assert_allclose(actual[:, :-3], expected[:, :-3])
+    assert np.min(actual) >= 0
+    assert actual[-2, -3] > expected[-2, -3]
+    assert actual[-1, -2] > expected[-1, -2]
+    # A large rate alone supports swing even at its zero crossing.
+    swing = modes[-1]
+    params = dict(swing.state.parameters, jerk_e=10.0)
+    active = (
+        *modes[:-1],
+        replace(swing, state=replace(swing.state, parameters=params)),
+    )
+    np.testing.assert_allclose(policy.matrix(active, dt=0.5)[-1], expected[-1])
+    np.testing.assert_allclose(policy.matrix(modes, dt=0), fixed.matrix(modes, dt=0))
+
+
+def test_opening_brake_uses_previous_state() -> None:
+    nav = _terminal_bank().estimate()
+    bank = study._initial(
+        Mission(), "ekf", False, competing_canopy=True, estimate_inflation=True
+    )
+    state = _canopy.opening(nav)
+    state = replace(
+        state, parameters=dict(state.parameters, drag=friendship.CANOPY_DRAG)
+    )
+    modes = tuple(
+        replace(m, state=state, probability=1.0)
+        if m.name == "chute/inflating"
+        else replace(m, probability=0.0)
+        for m in bank.modes
+    )
+    policy = _canopy.CanopySwitching(
+        available=(Phase.ENTRY, Phase.CHUTE), rates=friendship.FlightRates()
+    )
+    settled = policy.matrix(modes, dt=0.1)
+    assert settled[-1, -4] > 0
+    braking = replace(state, velocity=(-30.0, *state.velocity[1:]))
+    held = policy.matrix((*modes[:-1], replace(modes[-1], state=braking)), dt=0.1)
+    np.testing.assert_allclose(held[:, -4:-1], 0)
+    np.testing.assert_allclose(held[:, -1], settled[:, -4:].sum(axis=1))
+    np.testing.assert_allclose(held[:, :-4], settled[:, :-4])

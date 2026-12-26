@@ -1327,6 +1327,95 @@ Six further flights used wind, swing and combined disturbances with
 case. These spot checks vary both seed and duration and cannot isolate
 a duration effect. All scenarios are synthetic.
 
+#### Calibrate opening and check model discrimination
+
+A premature transfer from the opening mode to stable drag can collapse
+the estimated lateral uncertainty while the canopy is still braking.
+On swing seed 44 (5 s opening), the original bank reached PV NEES 778
+near opening. The adaptive bank peaked at 20.4 and reduced the canopy
+mean from 19.0 to 5.4. This flight was used for development.
+
+Use `--adaptive-canopy` with `--competing-canopy` in the flight CLI, or
+pass `adaptive_canopy=True, competing_canopy=True` to the bank replay.
+The option changes the transition probabilities using the **previous**
+estimate. The regular phase switching law still sets the total probability
+of canopy flight in each row. Two experimental rules redistribute it.
+
+1. With `--estimate-inflation`, if the opening mode has over half of the
+   posterior and predicts outward radial acceleration above 0.8 m/s²,
+   keep the canopy allocation on opening for the next step. Recheck at
+   every prediction. This avoids a fixed timer tied to truth.
+2. Otherwise, an oscillating mode can release probability to wind and
+   wind can release probability to scalar drag. For each source, compute
+   the squared Mahalanobis distance D² of its four additional states from
+   zero using their joint marginal. Include rates so that a zero crossing
+   alone does not imply a stationary canopy. Transfer the fraction
+   `1 - exp(-rate * dt)` of the self-transition with
+   `rate = 4 exp(-D² / 2)` per second. This is a heuristic switching
+   intensity. It is separate from the measurement likelihood.
+
+Run matched, full one-orbit synthetic flights from the repository root.
+Each block draws a unique IMU and aiding seed plus a uniform 2–9 s
+opening duration rounded to 0.01 s. All five stress cases share those
+draws within a block. The default four blocks (design seed 127) are for
+development. The following eight blocks (128) use disjoint flight seeds.
+Allow about 1 GB per 40-flight directory. Adjust workers for your CPU.
+
+```sh
+mkdir -p artifacts
+.venv-qualification/bin/python -m qualification.canopy_ensemble \
+  artifacts/can-holdbase --seed 128 --blocks 8 --workers 4 \
+  > artifacts/can-holdbase.json
+.venv-qualification/bin/python -m qualification.canopy_ensemble \
+  artifacts/can-holdadaptive --seed 128 --blocks 8 --workers 4 --adaptive-canopy \
+  > artifacts/can-holdadaptive.json
+```
+
+Use fresh directories or append `--score-only` to the Python command to
+check settings and rescore existing traces. The same competing models,
+adaptive integration, opening hypothesis, sensor gates, and profile noise
+apply to both runs. The default steady acceleration density is 1e-5 m²/s³
+and the force floor is 0.003 m/s² in this study. Both are CLI options.
+
+NEES and velocity RMS use elapsed time. Handoff covers the first 15 s of
+canopy records, with crossing intervals apportioned to each window. NIS
+counts each PV fix once. Coverage measures time inside the nominal 95%
+six-dimensional PV ellipsoid. Each flight has equal weight in its group.
+A win means the highest time-averaged posterior after handoff was scalar
+for still or asymmetric descent, wind for wind alone, and oscillating for
+swing or combined disturbances. The report also gives the probability
+assigned to that expected mode, including misclassifications.
+
+On the 20 development flights, raising density to 0.0005 and force floor
+to 0.007 reduced the peak NEES only from 75.4 to 73.0, lowered settled
+NEES from 4.55 to 3.67 and raised velocity RMS from 0.065 to 0.070 m/s.
+We kept the original noise for the held-out comparison.
+
+| Held-out metric | Fixed switching | Adaptive switching |
+|---|---:|---:|
+| Expected settled mode wins | 40/40 | 40/40 |
+| Velocity RMS (m/s) | 0.0622 | 0.0590 |
+| Handoff PV NEES | 17.07 | 4.77 |
+| Settled PV NEES | 5.49 | 4.75 |
+| Overall PV NEES | 6.27 | 4.75 |
+| Worst instantaneous PV NEES | 2168.65 | 50.75 |
+| PV NIS | 5.92 | 5.88 |
+| Nominal 95% coverage | 96.54% | 97.90% |
+| Swing-only PV NEES | 12.07 | 5.53 |
+| Swing-only coverage | 92.34% | 96.64% |
+
+Swing seed 82729 drove much of the difference. Its 4.10 s opening led
+to nearly all posterior mass on scalar drag at 5.2 s under fixed switching.
+Peak NEES fell from 2168.65 to 9.02 on that flight. Adaptive switching
+still had a still-air peak of 50.75 on seed 85482 (fixed 44.4). Both
+policies chose the expected settled mode on all held-out cases, so these
+flights do not establish better discrimination. The new policy remains
+opt-in. Coverage suggests conservative covariance in still air and after
+asymmetric opening. Repeated epochs are correlated and the 40 flights
+share eight seed blocks. Wind and oscillation waveforms are prescribed.
+These descriptive results do not establish statistical calibration for
+other waveforms, sensors or real flights.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains

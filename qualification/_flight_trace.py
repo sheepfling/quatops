@@ -165,6 +165,7 @@ class Recorder:
         adaptive_intervals: bool,
         canopy_noise: float,
         canopy_force_floor: float | None,
+        adaptive_canopy: bool = False,
     ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         columns = {
@@ -190,6 +191,7 @@ class Recorder:
                 entry_models=entry_models.value,
                 blind=blind,
                 adaptive_intervals=adaptive_intervals,
+                adaptive_canopy=adaptive_canopy,
                 canopy_noise=canopy_noise,
                 canopy_force_floor=canopy_force_floor or 0.0,
                 lifting=mission.lifting,

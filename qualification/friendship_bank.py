@@ -76,6 +76,7 @@ class Report:
     canopy_noise: float = flight._AIR_NOISE
     canopy_force_floor: float | None = None
     competing_canopy: bool = False
+    adaptive_canopy: bool = False
 
 
 class _Launch(eskf.SpecificForce):
@@ -433,6 +434,7 @@ def _advance(
     recorder: Recorder | None = None,
     *,
     canopy_force_floor: float | None = None,
+    adaptive_canopy: bool = False,
 ) -> Bank:
     dt = block.dt
     burn = Phase.RETRO in allowed
@@ -444,7 +446,8 @@ def _advance(
                 for m in bank.modes
             ),
         )
-    switching = flight._FlightSwitching(available=allowed, rates=FlightRates())
+    policy = _canopy.CanopySwitching if adaptive_canopy else flight._FlightSwitching
+    switching = policy(available=allowed, rates=FlightRates())
     gyro = np.asarray(hamilton.to_rotvec(block.rotation)) / dt + block.start.gyro_bias
     integration = block.integration
     bank = replace(bank, switching=switching).predict(
@@ -541,6 +544,7 @@ def run(
     canopy_noise: float = flight._AIR_NOISE,
     canopy_force_floor: float | None = None,
     competing_canopy: bool = False,
+    adaptive_canopy: bool = False,
 ) -> Report:
     """Compare predictions with common EKF corrections.
 
@@ -549,6 +553,8 @@ def run(
 
     Set competing_canopy to replace the three scalar drag laws with scalar,
     wind and oscillating modes. The latter estimates wind and lateral swing.
+    Set adaptive_canopy to adjust competing transitions using the previous
+    estimate of vertical braking and lateral state uncertainty.
     Set estimate_inflation to let uncertain exposed area compete with steady
     drag. The mission inflation duration is used only to generate truth.
 
@@ -561,6 +567,8 @@ def run(
     Set trace to write a compressed NumPy archive of block diagnostics on
     completion. An existing file at that path is replaced.
     """
+    if adaptive_canopy and not competing_canopy:
+        raise ValueError("adaptive canopy requires competing canopy models")
     if canopy_force_floor is not None and (
         not isfinite(canopy_force_floor) or canopy_force_floor <= 0
     ):
@@ -619,6 +627,7 @@ def run(
                 model,
                 recorder,
                 canopy_force_floor=canopy_force_floor,
+                adaptive_canopy=adaptive_canopy,
             )
             air = Phase.ENTRY in allowed
             fix = aiding.fix(sample) if interval.aid else None
@@ -741,6 +750,7 @@ def run(
             entry_models=entry_models,
             blind=blind,
             adaptive_intervals=adaptive_intervals,
+            adaptive_canopy=adaptive_canopy,
             canopy_noise=canopy_noise,
             canopy_force_floor=canopy_force_floor,
         )
@@ -762,6 +772,7 @@ def run(
         canopy_noise=canopy_noise,
         canopy_force_floor=canopy_force_floor,
         competing_canopy=competing_canopy,
+        adaptive_canopy=adaptive_canopy,
     )
 
 
@@ -785,6 +796,11 @@ def _main() -> None:
         "--estimate-inflation",
         action="store_true",
         help="Compete an opening canopy against steady drag models",
+    )
+    parser.add_argument(
+        "--adaptive-canopy",
+        action="store_true",
+        help="Use load and lateral state evidence for canopy transitions",
     )
     parser.add_argument(
         "--adaptive-intervals",
@@ -881,6 +897,7 @@ def _main() -> None:
                 adaptive_intervals=args.adaptive_intervals,
                 canopy_noise=args.canopy_noise,
                 competing_canopy=args.competing_canopy,
+                adaptive_canopy=args.adaptive_canopy,
                 canopy_force_floor=args.canopy_force_floor,
                 estimate_inflation=args.estimate_inflation,
                 profile_noise=args.profile_noise,

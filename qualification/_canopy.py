@@ -185,3 +185,52 @@ def competitors(scalar: Mode, nav: eskf.State) -> Iterator[Mode]:
             state=enter(nav),
             enter=enter,
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CanopySwitching(flight._FlightSwitching):
+    """Retain opening under load and release unsupported lateral states."""
+
+    def matrix(
+        self, modes: tuple[Mode, ...], *, dt: float, start: float | None = None
+    ) -> np.ndarray:
+        matrix = flight._FlightSwitching.matrix(self, modes, dt=dt, start=start)
+        if flight.Phase.CHUTE not in self.available or dt == 0:
+            return matrix
+        indices = {mode.name: i for i, mode in enumerate(modes)}
+        opening_index = indices.get("chute/inflating")
+        if opening_index is not None:
+            inflating = modes[opening_index]
+            if inflating.probability > 0.5:
+                state = inflating.state
+                acceleration = (
+                    LOAD.evaluate(state, 0).acceleration
+                    + flight._GRAVITY.evaluate(state, 0).acceleration
+                )
+                up = np.asarray(state.position) / np.linalg.norm(state.position)
+                if acceleration @ up > 0.8:
+                    # A canopy still braking rapidly has not established
+                    # terminal descent. Keep the phase prior unchanged.
+                    for name in ("chute/scalar", "chute/wind", "chute/oscillating"):
+                        col = indices[name]
+                        matrix[:, opening_index] += matrix[:, col]
+                        matrix[:, col] = 0
+                    return matrix
+        for source, target in (
+            ("chute/oscillating", "chute/wind"),
+            ("chute/wind", "chute/scalar"),
+        ):
+            i = indices[source]
+            mode = modes[i]
+            if not mode.probability:
+                continue
+            # The last four states are the extra coordinates relative to
+            # the nested model. Use their full joint marginal, including rates.
+            state = mode.state
+            feature = np.array(list(state.parameters.values())[-4:])
+            covariance = state.covariance[-4:, -4:]
+            distance = float(feature @ np.linalg.solve(covariance, feature))
+            release = matrix[i, i] * (1 - exp(-dt * 4 * exp(-distance / 2)))
+            matrix[i, i] -= release
+            matrix[i, indices[target]] += release
+        return matrix
