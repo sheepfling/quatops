@@ -1,4 +1,4 @@
-"""Synthetic three-orbit mission with a scheduled, measurement-updated IMM."""
+"""Synthetic orbital mission with a scheduled, measurement-updated IMM."""
 
 from argparse import ArgumentParser
 from collections.abc import Iterator
@@ -31,6 +31,7 @@ __all__ = [
     "CANOPY_DRAG",
     "CHANGE_START",
     "DRAG_BAND",
+    "ORBIT_COUNTS",
     "PULSE_END",
     "BurnEstimate",
     "Conditions",
@@ -53,6 +54,7 @@ _BOOST = 400.0
 _TURN = _BOOST * (_SPIN + _RATE) / 2
 _RETRO = BodyThrust(thrust=(0.0, -4950.0, 0.0), mass=1510.0, mass_flow=1.0)
 _PERIOD = 2 * pi / _RATE
+ORBIT_COUNTS = range(1, 4)
 
 
 class Profile(StrEnum):
@@ -183,6 +185,11 @@ class Conditions:
     thrust_n: float = 5000.0
     mass_kg: float = 1500.0
     profile: Profile = Profile.STEADY
+    orbits: int = 3
+
+    def __post_init__(self) -> None:
+        if self.orbits not in ORBIT_COUNTS:
+            raise ValueError("expected one to three orbits")
 
 
 def _return_step(
@@ -243,7 +250,7 @@ def _history(conditions: Conditions = Conditions()) -> Iterator[_Epoch]:
             available=(Phase.ASCENT, Phase.COAST),
         )
     point = _ascent(_BOOST)
-    for k in range(1, 271):
+    for k in range(1, 90 * conditions.orbits + 1):
         point = _polar(_RADIUS, 0.0, _RADIUS * _RATE, _TURN + 2 * pi * k / 90)
         yield _Epoch(
             phase=Phase.COAST,
@@ -531,13 +538,15 @@ def _predict(
     )
 
 
-def run(*, seed: int = 41) -> list[Score]:
+def run(*, seed: int = 41, orbits: int = 3) -> list[Score]:
     """Replay noisy fixes through a continuous bank with scheduled mode availability."""
     rng = default_rng(seed)
     bank = _initial()
     scores: list[Score] = []
     seconds = 0.0
-    for phase, events in groupby(_history(), key=lambda e: e.phase):
+    for phase, events in groupby(
+        _history(Conditions(orbits=orbits)), key=lambda e: e.phase
+    ):
         count = missing = 0
         pos = vel = altitude = 0.0
         for epoch in events:
@@ -599,9 +608,14 @@ def run(*, seed: int = 41) -> list[Score]:
 def _main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=41)
+    parser.add_argument("--orbits", type=int, choices=ORBIT_COUNTS, default=3)
     args = parser.parse_args()
     print(
-        dumps([asdict(row) for row in run(seed=args.seed)], allow_nan=False, indent=2)
+        dumps(
+            [asdict(row) for row in run(seed=args.seed, orbits=args.orbits)],
+            allow_nan=False,
+            indent=2,
+        )
     )
 
 

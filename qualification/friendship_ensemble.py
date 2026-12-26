@@ -209,18 +209,20 @@ def _trial(
     drag: DragModel,
     profile: Profile = Profile.STEADY,
     *,
+    orbits: int = 3,
     case: Case = Case.DISCRETE,
 ) -> Trial:
     sensor, fix, density, thrust, mass = SeedSequence(seed, spawn_key=(index,)).spawn(5)
     conditions = (
         Conditions(
             profile=profile,
+            orbits=orbits,
             density_scale=float(default_rng(density).uniform(0.95, 1.05)),
             thrust_n=float(default_rng(thrust).uniform(4950, 5050)),
             mass_kg=float(default_rng(mass).uniform(1490, 1510)),
         )
         if varied
-        else Conditions(profile=profile)
+        else Conditions(profile=profile, orbits=orbits)
     )
     rng = default_rng(fix)
     imu = ImuModel(_IMU, rng=default_rng(sensor))
@@ -429,6 +431,7 @@ def compare(
     seed: int = 41,
     trials: int = 4,
     first_trial: int = 0,
+    orbits: int = 3,
     drag: DragModel = DragModel.FIXED,
 ) -> dict[str, Study]:
     """Pair nominal and independently perturbed returns by trial index."""
@@ -438,7 +441,7 @@ def compare(
     return {
         name: _study(
             [
-                _trial(seed, i, varied, drag)
+                _trial(seed, i, varied, drag, orbits=orbits)
                 for i in range(first_trial, first_trial + trials)
             ]
         )
@@ -447,7 +450,12 @@ def compare(
 
 
 def compare_drag(
-    *, profile: Profile, seed: int = 41, trials: int = 4, first_trial: int = 0
+    *,
+    profile: Profile,
+    orbits: int = 3,
+    seed: int = 41,
+    trials: int = 4,
+    first_trial: int = 0,
 ) -> dict[DragModel, Study]:
     """Replay each perturbed flight under each drag assumption."""
     profile = Profile(profile)
@@ -456,7 +464,7 @@ def compare_drag(
     return {
         model: _study(
             [
-                _trial(seed, i, True, model, profile)
+                _trial(seed, i, True, model, profile, orbits=orbits)
                 for i in range(first_trial, first_trial + trials)
             ]
         )
@@ -465,7 +473,12 @@ def compare_drag(
 
 
 def run_case(
-    *, case: Case, seed: int = 1907, first_trial: int = 0, trials: int = 24
+    *,
+    case: Case,
+    orbits: int = 3,
+    seed: int = 1907,
+    first_trial: int = 0,
+    trials: int = 24,
 ) -> Study:
     """Score the full IMM on independent pulse flights with paired noise streams."""
     if trials < 1 or first_trial < 0:
@@ -473,7 +486,9 @@ def run_case(
     case = Case(case)
     return _study(
         [
-            _trial(seed, i, True, DragModel.IMM, Profile.PULSE, case=case)
+            _trial(
+                seed, i, True, DragModel.IMM, Profile.PULSE, case=case, orbits=orbits
+            )
             for i in range(first_trial, first_trial + trials)
         ]
     )
@@ -490,12 +505,14 @@ def _main() -> None:
     group.add_argument(
         "--drag", type=DragModel, choices=list(DragModel), default=DragModel.FIXED
     )
+    parser.add_argument("--orbits", type=int, choices=flight.ORBIT_COUNTS, default=3)
     args = parser.parse_args()
     if args.case is not None:
         suite = run_case(
             case=args.case,
             seed=args.seed,
             first_trial=args.first_trial,
+            orbits=args.orbits,
             trials=args.trials,
         )
         print(
@@ -510,6 +527,7 @@ def _main() -> None:
         reports = compare(
             seed=args.seed,
             first_trial=args.first_trial,
+            orbits=args.orbits,
             trials=args.trials,
             drag=args.drag,
         )
@@ -521,6 +539,7 @@ def _main() -> None:
         models = compare_drag(
             seed=args.seed,
             first_trial=args.first_trial,
+            orbits=args.orbits,
             trials=args.trials,
             profile=args.profile,
         )

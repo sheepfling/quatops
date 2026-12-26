@@ -919,6 +919,74 @@ observed error. A model can fit the aided segment and extrapolate poorly.
 These synthetic cases exercise fixed assumptions during each trial. They
 do not qualify automatic model switching or establish field performance.
 
+## Continuous Friendship 7 IMU reconstruction
+
+After [quick setup](#everyday-development), start with the
+[one-orbit replay](friendship_imu.py). It includes the entire ascent,
+retrofire, entry and parachute descent. Use three orbits for endurance.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_imu
+.venv-qualification/bin/python -m qualification.friendship_imu --orbits 3 --hz 10 --profile hg1700ag58 --seed 41
+```
+
+The default samples the packaged HG1700AG58 estimate at 10 Hz with
+seed 41. Choose any [packaged profile](#packaged-imu-profiles) and an
+integer frequency of at least 2 Hz. Rate selection is independent of
+the profile's nominal bandwidth. For a faster smoke test use `--hz 2`.
+The IMU and 15-state ESKF advance together at every sample. There is
+no preintegration or filter restart. On one local run, shortening the
+coast from three orbits to one reduced the interval count from 178,918
+to 72,725 and elapsed time from 30.4 to 12.7 seconds.
+
+To consume measurements without running the estimator, iterate over
+`samples(Mission())` from `qualification.friendship_imu`. The stream
+retains only coarse phase knots and the current interval. A phase can
+end with a partial interval. Use each sample's `dt` in seconds.
+`gyro` (rad/s) and `force` (m/s²) are expressed in the starting body
+axes. Truth position, velocity and body-to-inertial rotation refer to
+the end of the interval. The inertial acceleration reference is the
+velocity change divided by elapsed time.
+
+- The synthetic ascent includes a 500 m cross-track excursion. Circular
+  coast is analytic. During the return, cubic Hermite interpolation joins
+  the reference solver's position and velocity knots within each phase.
+  Prescribed multi-axis rotations include ascent oscillations, orbital
+  slews, roll about the braking axis, entry motion and canopy swing.
+  This is a kinematic stress study without rigid-body torque integration.
+- One sensor realization spans the flight. The simulator receives velocity
+  increments with trapezoidal gravity removed. Ideal coast specific force
+  is zero despite substantial gravitational acceleration. The estimator
+  computes central gravity from its own predicted midpoint position.
+  Filter tuning stays fixed across profiles.
+- Synthetic position and velocity fixes arrive at 1 Hz with a 60 s gap
+  per orbit starting 600 s into each lap. Independent absolute attitude
+  fixes arrive every 2 s with a 30 s gap starting 600 s into entry.
+  Each fix is generated at the first sample reaching its scheduled time.
+  These are synthetic aids, not historical sensor records.
+
+Time-weighted RMS errors for the default flight with imu-error-model 0.1.4.
+Acceleration is reconstructed before correction. Other errors use the
+estimate after available updates.
+
+| Phase | Samples | Attitude | Acceleration (m/s²) | Position (m) | Velocity (m/s) |
+|---|---:|---:|---:|---:|---:|
+| Ascent | 4,000 | 0.264° | 0.062 | 1.233 | 0.153 |
+| Coast | 53,097 | 0.303° | 0.007 | 1.370 | 0.087 |
+| Retrofire | 360 | 0.296° | 0.014 | 0.965 | 0.097 |
+| Entry | 12,975 | 0.331° | 0.029 | 1.189 | 0.108 |
+| Chute | 2,293 | 0.266° | 0.031 | 1.285 | 0.141 |
+
+The scheduled IMM studies below use separate coarse measurements.
+They retain three orbits by default for historical comparisons. Both
+accept `--orbits 1` or `--orbits 2` to shorten the coast. Shorter runs
+truncate the scheduled orbital outages and change subsequent sensor draws.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship --orbits 1
+.venv-qualification/bin/python -m qualification.friendship_ensemble --orbits 1 --case continuous --trials 1
+```
+
 ## Synthetic Friendship 7 replay
 
 After [quick setup](#everyday-development), run the [mission](friendship.py).

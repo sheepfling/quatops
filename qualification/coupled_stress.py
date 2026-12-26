@@ -90,12 +90,7 @@ def _trial(
         if profile is None
         else ImuModel(profile.config, rng=default_rng(sensor_seed))
     )
-    # Profiles may encode increments as counts, independently per channel.
-    cfg = sensor.config
-    accel_scale = cfg.accelerometer.output_scale * cfg.output_scale_accelerometer
-    gyro_scale = cfg.gyroscope.output_scale * cfg.output_scale_gyroscope
-    if not accel_scale or not gyro_scale:
-        raise ValueError("profile output scales must be nonzero")
+    scale = imu.OutputScale.from_config(sensor.config)
     dt = _DT / substeps
     rng = default_rng(scenario_seed)
     truth = Rotation.random(random_state=rng)
@@ -119,7 +114,7 @@ def _trial(
             tick * dt, velocity + tick * dt * imu.UP, next_truth.as_matrix()
         )
         force = eskf.SpecificForce(
-            accel=tuple(sample.acceleration / accel_scale),
+            accel=tuple(sample.acceleration / scale.accel),
             gravity=tuple(-imu.UP),
             accel_std=imu.ACCEL_DENSITY / sqrt(dt),
         )
@@ -136,7 +131,7 @@ def _trial(
         state = eskf.predict(
             state,
             accel=force.accel,
-            gyro=sample.angular_rate / gyro_scale,
+            gyro=sample.angular_rate / scale.gyro,
             gravity=force.gravity,
             dt=dt,
             accel_std=force.accel_std,
