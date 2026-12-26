@@ -15,6 +15,7 @@ from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as imu
 from qualification import friendship as flight
+from qualification._flight_dynamics import Truth, powered
 from qualification.friendship import Conditions, Phase
 from quatops.python import hamilton
 from quatops_estimation import eskf
@@ -32,6 +33,7 @@ class Mission:
     seed: int = 41
     lifting: bool = False
     inflation_s: float = 0.0
+    powered: bool = False
 
     def __post_init__(self) -> None:
         if self.orbits not in flight.ORBIT_COUNTS:
@@ -55,6 +57,7 @@ class Sample:
     acceleration: np.ndarray
     phase_seconds: float
     bias: np.ndarray | None = None
+    body_rate: np.ndarray | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -100,20 +103,9 @@ def _gravity(position: np.ndarray) -> np.ndarray:
     return -flight._MU * position / np.linalg.norm(position) ** 3
 
 
-def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]:
-    """Stream SI measurements with one sensor realization from launch to landing."""
-    history = flight._history(
-        Conditions(
-            orbits=mission.orbits,
-            lifting=mission.lifting,
-            inflation_s=mission.inflation_s,
-        )
-    )
-    cfg = load_example_profile(mission.profile).config
-    scale = imu.OutputScale.from_config(cfg)
-    sensor = ImuModel(cfg, rng=default_rng(SeedSequence(mission.seed, spawn_key=(0,))))
+def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth]:
+    history = flight._history(conditions)
     impulse = np.zeros(3)
-    sensor.measure(0.0, impulse, np.eye(3))
     start = flight._ascent(0.0)
     p, v = start.position, start.velocity
     elapsed = 0.0
@@ -129,8 +121,8 @@ def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]
             [v, *[e.truth.velocity for e in knots]],
         )
         previous = 0.0
-        for i in range(1, ceil(duration * mission.hz) + 1):
-            t = min(i / mission.hz, duration)
+        for i in range(1, ceil(duration * hz) + 1):
+            t = min(i / hz, duration)
             dt = t - previous
             if phase is Phase.ASCENT:
                 point = flight._ascent(t)
@@ -150,40 +142,66 @@ def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]
             acceleration = (vel - v) / dt
             if phase is not Phase.COAST:
                 impulse = impulse + (vel - v) - 0.5 * dt * (_gravity(p) + _gravity(pos))
-            reading = sensor.measure(elapsed + t, impulse, attitude.as_matrix())
-            bias = None
-            if capture_bias:
-                snapshot = sensor.snapshot()
-                bias = np.concatenate(
-                    [
-                        np.add(
-                            snapshot.accelerometer_turn_on_bias,
-                            snapshot.accelerometer_bias,
-                        ),
-                        np.add(
-                            snapshot.gyroscope_turn_on_bias, snapshot.gyroscope_bias
-                        ),
-                    ]
-                )
-                for component in snapshot.accelerometer_flicker_states:
-                    bias[:3] += component
-                for component in snapshot.gyroscope_flicker_states:
-                    bias[3:] += component
-            yield Sample(
-                bias=bias,
+            yield Truth(
                 phase=phase,
                 seconds=elapsed + t,
                 phase_seconds=t,
                 dt=dt,
-                gyro=reading.angular_rate / scale.gyro,
-                force=reading.acceleration / scale.accel,
                 position=pos,
                 velocity=vel,
                 attitude=attitude,
                 acceleration=acceleration,
+                impulse=impulse,
             )
             p, v, previous = pos, vel, t
         elapsed += duration
+
+
+def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]:
+    """Drive one sensor realization from prescribed or integrated flight truth."""
+    conditions = Conditions(
+        orbits=mission.orbits, lifting=mission.lifting, inflation_s=mission.inflation_s
+    )
+    generate = powered if mission.powered else _baseline
+    cfg = load_example_profile(mission.profile).config
+    scale = imu.OutputScale.from_config(cfg)
+    sensor = ImuModel(cfg, rng=default_rng(SeedSequence(mission.seed, spawn_key=(0,))))
+    impulse = np.zeros(3)
+    sensor.measure(0.0, impulse, np.eye(3))
+    for truth in generate(conditions, mission.hz):
+        reading = sensor.measure(
+            truth.seconds, truth.impulse, truth.attitude.as_matrix()
+        )
+        bias = None
+        if capture_bias:
+            snapshot = sensor.snapshot()
+            bias = np.concatenate(
+                [
+                    np.add(
+                        snapshot.accelerometer_turn_on_bias,
+                        snapshot.accelerometer_bias,
+                    ),
+                    np.add(snapshot.gyroscope_turn_on_bias, snapshot.gyroscope_bias),
+                ]
+            )
+            for component in snapshot.accelerometer_flicker_states:
+                bias[:3] += component
+            for component in snapshot.gyroscope_flicker_states:
+                bias[3:] += component
+        yield Sample(
+            bias=bias,
+            phase=truth.phase,
+            seconds=truth.seconds,
+            phase_seconds=truth.phase_seconds,
+            dt=truth.dt,
+            gyro=reading.angular_rate / scale.gyro,
+            force=reading.acceleration / scale.accel,
+            position=truth.position,
+            velocity=truth.velocity,
+            attitude=truth.attitude,
+            acceleration=truth.acceleration,
+            body_rate=truth.body_rate,
+        )
 
 
 def _initial_state(seed: int) -> eskf.State:
@@ -305,9 +323,14 @@ def _main() -> None:
     parser.add_argument("--hz", type=int, default=defaults.hz)
     parser.add_argument("--profile", default=defaults.profile)
     parser.add_argument("--seed", type=int, default=defaults.seed)
+    parser.add_argument("--powered", action="store_true")
     args = parser.parse_args()
     mission = Mission(
-        orbits=args.orbits, hz=args.hz, profile=args.profile, seed=args.seed
+        orbits=args.orbits,
+        hz=args.hz,
+        profile=args.profile,
+        seed=args.seed,
+        powered=args.powered,
     )
     print(
         dumps(

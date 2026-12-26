@@ -53,13 +53,14 @@ _CONFIG = (
     "lifting",
     "inflation_s",
     "blind",
+    "powered",
 )
 type _Archive = dict[str, np.ndarray]
 
 
 def _load(path: Path) -> _Archive:
     with np.load(path, allow_pickle=False) as archive:
-        if int(archive["version"]) not in (1, 2):
+        if int(archive["version"]) not in (1, 2, 3):
             raise ValueError("unsupported flight trace version")
         data = dict(archive)
         if int(archive["version"]) == 1:
@@ -69,6 +70,7 @@ def _load(path: Path) -> _Archive:
                 inflation_s=np.asarray(0.0),
                 blind=np.asarray(False),
             )
+        data.setdefault("powered", np.asarray(False))
         return data
 
 
@@ -142,7 +144,9 @@ class _Report:
         fig.text(
             0.045,
             0.947,
-            "FRIENDSHIP 7     /     SYNTHETIC FLIGHT     •     NAVIGATION IMM",
+            "POWERED FLIGHT     /     SYNTHETIC 6-DOF     •     NAVIGATION IMM"
+            if self.data["powered"]
+            else "FRIENDSHIP 7     /     SYNTHETIC FLIGHT     •     NAVIGATION IMM",
             fontsize=10,
             color=_TEAL,
             weight="bold",
@@ -238,11 +242,15 @@ class _Report:
         orbit = fig.add_subplot(121, projection="3d")
         orbit.plot(*xyz.T, color=_TEAL)
         orbit.scatter(*xyz[[0, -1]].T, c=[_INK, _ORANGE], s=38)
+        if d["powered"]:
+            orbit.set_box_aspect(np.ptp(xyz, axis=0))
         orbit.set(
             xlabel="X",
             ylabel="Y",
             zlabel="Z",
-            title="Trajectory   /   vertical scale exaggerated",
+            title="Inertial flight path"
+            if d["powered"]
+            else "Trajectory   /   vertical scale exaggerated",
         )
         alt = fig.add_subplot(222)
         alt.plot(t, np.linalg.norm(xyz, axis=1) - flight._R / 1000, color=_TEAL)
@@ -260,6 +268,41 @@ class _Report:
             title="Ground track   /   purple to yellow in time order",
         )
         self.save(fig, "trajectory")
+
+    def powered(self) -> None:
+        d = self.data
+        if not d["powered"]:
+            return
+        fig = self.page(
+            "Powered ascent and body motion",
+            "Truth at navigation block endpoints. Body rates are resolved in spacecraft axes. Dashed lines separate stages or flight phases.",
+        )
+        axes = fig.subplots(3, 2)
+        launch = d["phase"] == "ascent"
+        seconds = d["seconds"][launch]
+        speed = np.linalg.norm(d["velocity"][launch], axis=1)
+        altitude = np.linalg.norm(d["position"][launch], axis=1) - flight._R
+        omega = np.rad2deg(d["body_rate"])
+        for i, (label, y) in enumerate(
+            [
+                ("Altitude · km", altitude / 1000),
+                ("Speed · km/s", speed / 1000),
+                ("Angular speed · °/s", np.linalg.norm(omega[launch], axis=1)),
+            ]
+        ):
+            ax = axes[i, 0]
+            ax.plot(seconds, y, color=_TEAL)
+            ax.axvline(150, ls="--", color=_INK, lw=0.9)
+            ax.set_ylabel(label)
+            ax.grid(axis="y", alpha=0.25)
+            ax.set_xlim(0, seconds[-1])
+            other = axes[i, 1]
+            other.plot(d["seconds"] / 60, omega[:, i], color=_INK, lw=0.9)
+            self.timeline(other, "XYZ"[i] + " rate · °/s", bottom=i == 2)
+        axes[0, 0].set_title("Launch to cutoff")
+        axes[0, 1].set_title("Angular velocity through splashdown")
+        axes[2, 0].set_xlabel("Seconds from launch")
+        self.save(fig, "powered")
 
     def reconstruction(self) -> None:
         d = self.data
@@ -724,6 +767,7 @@ def render(
         report = _Report(data, output, pdf, formats)
         report.overview()
         report.trajectory()
+        report.powered()
         report.reconstruction()
         report.errors()
         report.modes()

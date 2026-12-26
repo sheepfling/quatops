@@ -1,0 +1,290 @@
+"""Coupled synthetic launch vehicle and capsule dynamics in inertial SI axes."""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from math import ceil, cos, pi, sin, sqrt
+from typing import ClassVar
+
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.spatial.transform import Rotation
+
+from qualification import friendship as flight
+from qualification.friendship import Conditions, Phase
+from quatops.numpy.hamilton.wxyz import to_xyzw
+from quatops.python import hamilton
+
+# Integrator layout: inertial position, velocity, Hamilton body-to-world
+# quaternion, body rate and accumulated non-gravitational inertial impulse.
+_P = slice(0, 3)
+_V = slice(3, 6)
+_Q = slice(6, 10)
+_W = slice(10, 13)
+_DV = slice(13, 16)
+_NORMAL = np.array([0.0, -sin(0.61), cos(0.61)])
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Stage:
+    mass: float
+    flow: float
+    exhaust: float
+    duration: float
+    pitch_start: float
+    pitch_end: float
+    inertia: hamilton.Vector
+
+
+def initial() -> np.ndarray:
+    launch = flight._ascent(0.0)
+    return np.concatenate(
+        [launch.position, launch.velocity, [1.0, 0.0, 0.0, 0.0], np.zeros(6)]
+    )
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    norm = float(np.linalg.norm(v))
+    if norm < 1e-12:
+        raise ArithmeticError("degenerate flight guidance axis")
+    return v / norm
+
+
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.asarray(hamilton.skew_matrix(a)) @ b
+
+
+def _body_rate(
+    omega: np.ndarray, inertia: np.ndarray, torque: np.ndarray
+) -> np.ndarray:
+    return (torque - _cross(omega, inertia * omega)) / inertia
+
+
+def _rhs(
+    t: float, y: np.ndarray, phase: Phase, conditions: Conditions, stage: Stage | None
+) -> np.ndarray:
+    p, v, q, omega = y[_P], y[_V], y[_Q], y[_W]
+    radius = float(np.linalg.norm(p))
+    up = p / radius
+    rotation = np.asarray(hamilton.to_rotation_matrix(hamilton.normalize(q)))
+    relative = v - flight._SPIN * np.array([-p[1], p[0], 0.0])
+    speed = float(np.linalg.norm(relative))
+    height = radius - flight._R
+    inertia = np.array([620.0, 850.0, 740.0])
+    gain = 0.35
+    target = None
+    if stage is not None:
+        inertia = np.asarray(stage.inertia)
+        gain = 0.8
+        mass = stage.mass - stage.flow * t
+        pitch = (
+            stage.pitch_start
+            + (stage.pitch_end - stage.pitch_start) * t / stage.duration
+        )
+        heading = _unit(_cross(_NORMAL, up))
+        target = np.column_stack(
+            [
+                cos(pitch) * up + sin(pitch) * heading,
+                cos(pitch) * heading - sin(pitch) * up,
+                _cross(up, heading),
+            ]
+        )
+        force = (
+            rotation[:, 0] * stage.exhaust * stage.flow / mass
+            - 2.0
+            * conditions.density_scale
+            * flight._ASCENT.density(height)
+            * speed
+            * relative
+            / mass
+        )
+    elif phase in (Phase.COAST, Phase.RETRO):
+        tangent = _unit(v - up * (up @ v))
+        target = np.column_stack([up, tangent, _cross(up, tangent)])
+        gain = 0.08
+        force = (
+            -rotation[:, 1] * conditions.thrust_n / (conditions.mass_kg - t)
+            if phase == Phase.RETRO
+            else np.zeros(3)
+        )
+    else:
+        coefficient = flight._DRAG
+        if phase == Phase.CHUTE:
+            u = min(1.0, t / conditions.inflation_s) if conditions.inflation_s else 1.0
+            coefficient += (flight.CANOPY_DRAG - coefficient) * u * u * (3 - 2 * u)
+        force = (
+            -coefficient
+            * conditions.density_scale
+            * flight._CAPSULE.density(height)
+            * speed
+            * relative
+        )
+        if phase == Phase.ENTRY and speed > 800:
+            flow = relative / speed
+            normal = _unit(up - flow * (up @ flow))
+            bank = flight._bank_angle(speed) if conditions.lifting else 0.0
+            axis = cos(bank) * normal + sin(bank) * _cross(flow, normal)
+            target = np.column_stack([axis, flow, _cross(axis, flow)])
+            if conditions.lifting:
+                body = rotation[:, 0]
+                force += (
+                    flight._lift_ratio(speed)
+                    * np.linalg.norm(force)
+                    * _unit(body - flow * (body @ flow))
+                )
+    # A torque servo follows the commanded frame. No attitude reset at staging.
+    torque = -2.0 * gain * omega * inertia
+    if target is not None:
+        error = hamilton.to_rotvec(hamilton.from_rotation_matrix(rotation.T @ target))
+        torque += gain**2 * inertia * error
+    return np.concatenate(
+        [
+            v,
+            force - flight._MU * p / radius**3,
+            hamilton.quaternion_derivative(q, omega),
+            _body_rate(omega, inertia, torque),
+            force,
+        ]
+    )
+
+
+# Fixed pitch endpoints and second-stage flow were fitted offline to a
+# 200 x 300 km target orbit. No online fit or state replacement at cutoff.
+_STAGES = (
+    Stage(
+        mass=130000,
+        flow=600,
+        exhaust=2850,
+        duration=150,
+        pitch_start=0.0,
+        pitch_end=1.11335225,
+        inertia=(2e5, 9e6, 9e6),
+    ),
+    Stage(
+        mass=31000,
+        flow=95.1237316,
+        exhaust=3260,
+        duration=270,
+        pitch_start=1.11335225,
+        pitch_end=1.65503823,
+        inertia=(5e4, 8e5, 8e5),
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Arc:
+    phase: Phase
+    duration: float
+    evaluate: Callable[[np.ndarray], np.ndarray]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Descent:
+    """Terminal descending altitude crossing for solve_ivp."""
+
+    altitude: float
+    terminal: ClassVar[bool] = True
+    direction: ClassVar[int] = -1
+
+    def __call__(self, t: float, y: np.ndarray) -> float:
+        return float(np.linalg.norm(y[_P]) - flight._R - self.altitude)
+
+
+def _arc(
+    start: np.ndarray,
+    phase: Phase,
+    conditions: Conditions,
+    duration: float,
+    stage: Stage | None = None,
+) -> Arc:
+    def rhs(t: float, y: np.ndarray) -> np.ndarray:
+        return _rhs(t, y, phase, conditions, stage)
+
+    threshold = 3000.0 if phase == Phase.ENTRY else 0.0
+
+    landing = phase in (Phase.ENTRY, Phase.CHUTE)
+    solution = solve_ivp(
+        rhs,
+        (0.0, duration),
+        start,
+        method="DOP853",
+        rtol=1e-9,
+        atol=1e-10,
+        dense_output=True,
+        events=_Descent(altitude=threshold) if landing else None,
+        max_step=2.0 if landing else np.inf,
+    )
+    if not solution.success or (landing and solution.status != 1):
+        raise ArithmeticError(f"{phase} failed to reach endpoint: {solution.message}")
+    return Arc(phase=phase, duration=float(solution.t[-1]), evaluate=solution.sol)
+
+
+def arcs(conditions: Conditions) -> Iterator[Arc]:
+    """Propagate each arc from the preceding solution without resetting navigation."""
+    y = initial()
+    for stage in _STAGES:
+        segment = _arc(y, Phase.ASCENT, conditions, stage.duration, stage)
+        yield segment
+        y = segment.evaluate(np.array([segment.duration]))[:, 0]
+    r = np.linalg.norm(y[_P])
+    a = 1.0 / (2.0 / r - y[_V] @ y[_V] / flight._MU)
+    if a <= 0:
+        raise ArithmeticError("insertion did not yield a bound orbit")
+    period = 2 * pi * sqrt(a**3 / flight._MU)
+    for phase in (Phase.COAST, Phase.RETRO, Phase.ENTRY, Phase.CHUTE):
+        if phase == Phase.COAST:
+            duration = period * conditions.orbits
+        elif phase == Phase.RETRO:
+            duration = 36.0
+        else:
+            duration = 4000.0  # Safety limit for the terminal altitude events.
+        segment = _arc(y, phase, conditions, duration)
+        yield segment
+        y = segment.evaluate(np.array([segment.duration]))[:, 0]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Truth:
+    phase: Phase
+    seconds: float
+    phase_seconds: float
+    dt: float
+    position: np.ndarray
+    velocity: np.ndarray
+    attitude: Rotation
+    acceleration: np.ndarray
+    impulse: np.ndarray
+    body_rate: np.ndarray | None = None
+
+
+def powered(conditions: Conditions, hz: int) -> Iterator[Truth]:
+    elapsed = age = 0.0
+    phase = Phase.ASCENT
+    velocity = flight._ascent(0.0).velocity
+    for arc in arcs(conditions):
+        if phase != arc.phase:
+            phase = arc.phase
+            age = 0.0
+        times = np.arange(1, ceil(arc.duration * hz) + 1) / hz
+        times[-1] = arc.duration
+        previous = 0.0
+        states = arc.evaluate(times).T
+        rotations = Rotation.from_quat(to_xyzw(states[:, _Q]))
+        for t, state, attitude in zip(times, states, rotations, strict=True):
+            dt = float(t) - previous
+            yield Truth(
+                phase=phase,
+                seconds=elapsed + float(t),
+                phase_seconds=age + float(t),
+                dt=dt,
+                position=state[_P],
+                velocity=state[_V],
+                attitude=attitude,
+                body_rate=state[_W],
+                acceleration=(state[_V] - velocity) / dt,
+                impulse=state[_DV],
+            )
+            velocity = state[_V]
+            previous = float(t)
+        elapsed += arc.duration
+        age += arc.duration

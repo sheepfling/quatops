@@ -18,6 +18,8 @@ from quatops_estimation.inference import Update
 class _Epoch:
     seconds: float
     phase: str
+    attitude_xyzw: np.ndarray
+    body_rate: np.ndarray
     position: np.ndarray
     velocity: np.ndarray
     acceleration: np.ndarray
@@ -118,6 +120,10 @@ class Recorder:
                 seconds=sample.seconds,
                 phase=sample.phase.value,
                 position=sample.position,
+                attitude_xyzw=sample.attitude.as_quat(),
+                body_rate=sample.body_rate
+                if sample.body_rate is not None
+                else np.full(3, np.nan),
                 velocity=sample.velocity,
                 acceleration=acceleration,
                 imu_acceleration=reconstructed,
@@ -171,7 +177,8 @@ class Recorder:
                 algorithm=algorithm,
                 square_root=square_root,
                 profile_noise=profile_noise,
-                version=2,
+                version=3,
+                powered=mission.powered,
                 entry_models=entry_models.value,
                 blind=blind,
                 lifting=mission.lifting,

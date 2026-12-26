@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 from itertools import batched, groupby
 from json import dumps
-from math import degrees, sqrt
+from math import degrees, hypot, sqrt
 from pathlib import Path
 from typing import get_args
 
@@ -258,12 +258,26 @@ def _observed(bank: Bank, block: _Block) -> tuple[Phase, ...]:
     return flight._eligible(bank, None)
 
 
+def _split_burn_edges(batch: tuple[Sample, ...]) -> Iterator[tuple[Sample, ...]]:
+    """Keep partial burns from corrupting the held-thrust and bias estimates."""
+    start = 0
+    last = hypot(*batch[0].force)
+    for i in range(1, len(batch)):
+        load = hypot(*batch[i].force)
+        if min(load, last) < 0.5 and abs(load - last) > 1.0:
+            yield batch[start:i]
+            start = i
+        last = load
+    yield batch[start:]
+
+
 def _batches(
     mission: Mission, *, capture_bias: bool, blind: bool
 ) -> Iterator[tuple[Sample, ...]]:
     stream = replay.samples(mission, capture_bias=capture_bias)
     if blind:
-        yield from batched(stream, max(1, mission.hz // 2))
+        for batch in batched(stream, max(1, mission.hz // 2)):
+            yield from _split_burn_edges(batch)
         return
     for phase, history in groupby(stream, key=lambda s: s.phase):
         stride = max(1, mission.hz // 2) if phase == Phase.CHUTE else mission.hz
@@ -607,6 +621,11 @@ def _main() -> None:
         action="store_true",
         help="Select eligibility from estimated altitude and measured load without phase labels",
     )
+    parser.add_argument(
+        "--powered",
+        action="store_true",
+        help="Integrate two-stage ascent, elliptical orbit and rigid-body attitude",
+    )
     args = parser.parse_args()
     if args.matrix and args.trace:
         parser.error("--trace needs one prediction configuration per file")
@@ -616,6 +635,7 @@ def _main() -> None:
         profile=args.profile,
         seed=args.seed,
         lifting=args.lifting,
+        powered=args.powered,
         inflation_s=args.inflation_s,
     )
     if args.matrix and (args.algorithm or args.square_root):

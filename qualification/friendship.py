@@ -212,6 +212,15 @@ class Conditions:
             raise ValueError("expected one to three orbits")
 
 
+def _bank_angle(speed: float) -> float:
+    return 1.05 * sin(2 * pi * (7600 - speed) / 3500)
+
+
+def _lift_ratio(speed: float) -> float:
+    fraction = min(1.0, max(0.0, (speed - 800) / 1200))
+    return 0.22 * fraction**2 * (3 - 2 * fraction)
+
+
 def _lift(
     position: np.ndarray, relative: np.ndarray, drag_magnitude: float
 ) -> np.ndarray:
@@ -226,9 +235,8 @@ def _lift(
         return np.zeros(3)
     up /= length
     # Synthetic speed guidance. Smoothly unload below 2 km/s.
-    fraction = min(1.0, (speed - 800) / 1200)
-    ratio = 0.22 * fraction**2 * (3 - 2 * fraction)
-    bank = 1.05 * sin(2 * pi * (7600 - speed) / 3500)
+    ratio = _lift_ratio(speed)
+    bank = _bank_angle(speed)
     return drag_magnitude * ratio * (cos(bank) * up + sin(bank) * np.cross(flow, up))
 
 

@@ -940,6 +940,79 @@ Root modes factor each mixed prior and materialize the predicted covariance
 before correction. All modes use the same EKF measurement rule. Changing
 the seed changes sensor errors. By default, changing the profile keeps tuning fixed.
 
+### Fly a powered mission from launch through splashdown
+
+Use `--powered` for the coupled six-degree-of-freedom simulation. The
+[flight integrator](_flight_dynamics.py) drives the same IMU, estimator
+and reports as the prescribed baseline. These are synthetic vehicle and
+guidance parameters. The experiment does not reproduce Mercury telemetry.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_bank --powered --lifting --inflation-s 5 --entry-models both --profile-noise --blind --trace artifacts/powered/41.npz
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/powered/41.npz --output artifacts/powered/plots
+```
+
+Start with `trajectory.png`, `powered.png` and `competition.png`. To compare
+against ballistic entry, omit `--lifting`. To give the bank scheduled
+eligibility, omit `--blind`. Use separate trace paths and output directories.
+Omit `--powered` to return to the original ascent and circular orbit.
+
+#### What drives the simulation
+
+- **Launch.** Start on a rotating spherical Earth. Integrate position,
+  velocity, body-to-world Hamilton attitude, body angular velocity and
+  non-gravitational velocity increments together with DOP853. Two burns
+  apply body +X thrust at constant mass flow with rotating-atmosphere
+  drag. The pitch schedule and second-stage flow were fitted offline
+  for a 200 km perigee, zero radial speed and 300 km target apogee.
+  Stage one starts at 130,000 kg and burns 600 kg/s for 150 s. Stage
+  two starts at 31,000 kg and burns about 95.12 kg/s for 270 s.
+  Staging changes mass and inertia without a separation impulse.
+- **Coast.** Continue from actual cutoff. Compute the period from the
+  achieved specific energy and coast for the selected orbit count.
+  The default powered trajectory reaches 7.814 km/s at cutoff, then
+  flies a 200 × 300 km orbit inclined 32.99° with an 89.50 minute period.
+  Only central gravity acts during coast. The IMU sees zero ideal
+  specific force despite the changing inertial velocity.
+- **Attitude.** Euler rigid-body dynamics use stage-specific diagonal
+  inertias and an ideal proportional and damping torque controller.
+  The capsule tracks the local orbital frame for coast and braking.
+  The 36 s burn acts along actual body −Y. During lifting entry, the
+  speed schedule commands bank. The projection of actual body +X normal
+  to the relative airflow determines lift direction. Below 800 m/s the
+  controller damps rates. Descending altitude events begin canopy
+  deployment at 3 km and stop integration at sea level.
+- **Limits.** The model omits J2, winds, continuous inertia changes,
+  actuator saturation, aerodynamic torques, structural dynamics and
+  parachute swing. The truth model ramps canopy drag when requested.
+  The estimator still assumes fully developed drag. Sensor outages are
+  synthetic and the sensor-gated bank still assumes a launch prior.
+
+The [dynamics tests](tests/test_flight_dynamics.py) check state continuity
+at every handoff, orbital energy and angular momentum conservation,
+attitude rates, thrust direction, staging and altitude events.
+
+#### Powered qualification results
+
+With the command above, seeds 41–44 all reached sea level without
+premature canopy selection. Each run processed 76,597 sensor intervals.
+Between 80 and 30 km on descent the mean CVAC posterior mass was
+99.58–99.87% across lifting runs and 0.028% on the seed-41 ballistic
+control. These are repeated sensor draws on the same vehicle trajectory.
+
+| Phase | Position RMS (m) | Velocity RMS (m/s) | Attitude RMS (°) | Acceleration RMS (m/s²) |
+|---|---:|---:|---:|---:|
+| Ascent | 1.216 | 0.129 | 0.134 | 0.017 |
+| Coast | 0.445 | 0.0045 | 0.078 | 0.0014 |
+| Retrofire | 0.963 | 0.127 | 0.061 | 0.0047 |
+| Entry | 1.221 | 0.155 | 0.069 | 0.018 |
+| Canopy | 2.508 | 1.794 | 0.066 | 0.022 |
+
+The table uses seed 41. The first retrofire block straddled ignition.
+Averaging free fall and thrust in that block drove the estimated mass
+and bias off course. Splitting at the measured load change reduced
+retrofire velocity RMS from 1.747 to 0.127 m/s on that replay.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains
@@ -970,11 +1043,13 @@ trace path. To compare families on the same sensor history, vary only
   speed schedule of amplitude 1.05 rad. Lift/drag reaches 0.22 above
   2 km/s and fades smoothly to zero at 800 m/s. `--inflation-s` ramps
   drag from capsule to canopy with a cubic smoothstep. Neither schedule
-  is supplied to the filter. These are synthetic loads. The attitude
+  is supplied to the filter. These are synthetic loads. Without `--powered`, the attitude
   remains scripted independently of the bank command, ascent prescribed
   and orbit circular and equatorial.
-- **Sensor gates.** With `--blind`, blocks span phase boundaries and use
-  a fixed sample count (five at 10 Hz). The estimator starts in ascent
+- **Sensor gates.** With `--blind`, blocks may span phase boundaries.
+  Start with five samples at 10 Hz. Split between consecutive readings
+  if their force magnitudes differ by more than 1 m/s² and the smaller
+  is below 0.5 m/s². This uses sensor readings alone. The estimator starts in ascent
   and leaves it at or above 150 km with measured specific force at most
   1 m/s². Above 150 km, retro competes with coast when load exceeds
   0.5 m/s² or retro was dominant. Below that altitude after ascent,
@@ -1049,8 +1124,10 @@ done
 #### Reading the trace
 
 Open the compressed archive with `np.load(path, allow_pickle=False)`.
-Version 2 stores one row per completed navigation block in elapsed seconds.
-The plotter also reads version 1 traces with the original scalar settings.
+Version 3 stores one row per completed navigation block in elapsed seconds.
+The plotter also reads versions 1 and 2. Version 3 adds the powered flag,
+truth Hamilton attitude in XYZW order and body rates in rad/s for powered
+trajectories. The scripted trajectory leaves body rates as NaN.
 The default mission has 7,503 blocks. Sensor truth and estimates use SI
 units in the archive. All generated files under `artifacts/` are ignored.
 
@@ -1068,7 +1145,7 @@ units in the archive. All generated files under `artifacts/` are ignored.
   all corrections. `force_log_likelihood` and `force_nis` describe the
   specific-force observation alone. `parameters` and `parameter_std` use
   axes of time, mode and parameter (drag, body thrust X/Y/Z, mass,
-  and in version 2 the V/T/C coefficients).
+  and since version 2 the V/T/C coefficients).
   Missing observations and inactive parameter values use NaN.
 - `pv_white` and `star_white` are Cholesky-whitened pre-update innovations.
   Their squared lengths give NIS. The star prior includes any same-epoch
