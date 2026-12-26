@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from qualification._imu_study import score
+from qualification.friendship import EntryModels
 from qualification.friendship_imu import Mission, Sample
 from quatops.python import hamilton
 from quatops_estimation.eskf import State
@@ -91,8 +92,8 @@ class Recorder:
             i = self.names.index(result.state.name)
             loglike[i] = result.log_likelihood
             nis[i] = result.nis
-        # One drag coefficient per hypothesis. Thrust and mass belong to retro only.
-        params = np.full((len(self.names), 5), np.nan)
+        # Scalar drag, retro thrust and mass, then the three VTC coefficients.
+        params = np.full((len(self.names), 8), np.nan)
         std = params.copy()
         for i, m in enumerate(bank.modes):
             if m.probability:
@@ -100,9 +101,16 @@ class Recorder:
                     m.state.parameters.items(),
                     start=m.state.dimension - len(m.state.parameters),
                 ):
-                    col = ("drag", "thrust_x", "thrust_y", "thrust_z", "mass_kg").index(
-                        name
-                    )
+                    col = (
+                        "drag",
+                        "thrust_x",
+                        "thrust_y",
+                        "thrust_z",
+                        "mass_kg",
+                        "vtc_v",
+                        "vtc_t",
+                        "vtc_c",
+                    ).index(name)
                     params[i, col] = value
                     std[i, col] = np.sqrt(m.state.covariance[k, k])
         self.rows.append(
@@ -142,6 +150,8 @@ class Recorder:
         algorithm: str,
         square_root: bool,
         profile_noise: bool,
+        entry_models: EntryModels,
+        blind: bool,
     ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         columns = {
@@ -161,5 +171,9 @@ class Recorder:
                 algorithm=algorithm,
                 square_root=square_root,
                 profile_noise=profile_noise,
-                version=1,
+                version=2,
+                entry_models=entry_models.value,
+                blind=blind,
+                lifting=mission.lifting,
+                inflation_s=mission.inflation_s,
             )

@@ -940,6 +940,75 @@ Root modes factor each mixed prior and materialize the predicted covariance
 before correction. All modes use the same EKF measurement rule. Changing
 the seed changes sensor errors. By default, changing the profile keeps tuning fixed.
 
+### Compete CSAC and CVAC through lifting entry
+
+Start with a continuous one-orbit replay. The original default remains
+scheduled CSAC with ballistic entry and instantaneous canopy deployment.
+
+```sh
+.venv-qualification/bin/python -m qualification.friendship_bank --entry-models both --lifting --inflation-s 5 --blind --profile-noise --trace artifacts/lift.npz
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/lift.npz --output artifacts/lifting
+```
+
+Open `competition.png` for family probabilities and the three estimated
+flow-relative coefficients. `switching.png` separates the individual
+hypotheses. For a ballistic control omit only `--lifting` and use a new
+trace path. To compare families on the same sensor history, vary only
+`--entry-models` among `csac`, `cvac` and `both`.
+
+- **Aerodynamics.** The mixed bank has 12 hypotheses. Each family has
+  constant, restoring and adaptive coefficient dynamics. The transition
+  policy allocates probability by phase first and splits new entry mass
+  equally between families. CSAC estimates positive drag. CVAC estimates
+  a signed axial coefficient (negative for drag), transverse and cross
+  coefficients in the rotating atmosphere's relative flow frame. Both
+  start with axial magnitude 0.002 ± 0.0001 m²/kg. The lateral priors
+  are zero ± 0.0005 m²/kg. Only same-family transfers retain coefficient
+  states and their cross covariance. Canopy hypotheses remain scalar.
+- **Truth.** An independent inertial integrator projects local up normal
+  to the airflow, then banks lift about the flow direction with a sinusoidal
+  speed schedule of amplitude 1.05 rad. Lift/drag reaches 0.22 above
+  2 km/s and fades smoothly to zero at 800 m/s. `--inflation-s` ramps
+  drag from capsule to canopy with a cubic smoothstep. Neither schedule
+  is supplied to the filter. These are synthetic loads. The attitude
+  remains scripted independently of the bank command, ascent prescribed
+  and orbit circular and equatorial.
+- **Sensor gates.** With `--blind`, blocks span phase boundaries and use
+  a fixed sample count (five at 10 Hz). The estimator starts in ascent
+  and leaves it at or above 150 km with measured specific force at most
+  1 m/s². Above 150 km, retro competes with coast when load exceeds
+  0.5 m/s² or retro was dominant. Below that altitude after ascent,
+  coast competes with entry, changing to entry versus canopy at 5 km.
+  These are scenario-specific heuristics. The force reading helps select
+  eligibility and also contributes to the update. The bank never receives
+  the truth phase or event clock. The simulator still schedules sensor
+  outages, and scoring assigns each block to its endpoint phase. Blind
+  drag delay starts at cutoff. Scheduled delay excludes the five-second
+  cutoff window. Cadence and aiding epochs also differ between runs.
+- **Physical gate.** The flight study discards posterior hypotheses
+  whose mean passive drag would add energy relative to the air and
+  renormalizes survivors. If all fail it retains the estimate before
+  that correction. This gate does not constrain every sigma point or
+  model the canopy inflation transient.
+
+With seed 41, HG1700AG58 at 10 Hz, profile tuning, five-second inflation
+and scheduled EKF predictions, the lifting replay gave these entry RMS
+errors from cutoff through deployment.
+
+| Entry family | Position (m) | Velocity (m/s) | Attitude (°) |
+|---|---:|---:|---:|
+| CSAC | 7.483 | 3.756 | 0.097 |
+| CVAC | 1.113 | 0.128 | 0.065 |
+| Both | 1.109 | 0.127 | 0.065 |
+
+In four mixed sensor-gated runs (seeds 41–44) the mean posterior CVAC
+mass over entry blocks between 80 and 30 km ranged from 99.2% to 99.8%.
+The seed-41 ballistic control averaged 0.027% there. All four lifting
+runs reached sea level without premature canopy selection. Velocity RMS
+was 0.174–0.185 m/s in entry and 1.64–1.65 m/s under canopy. The latter
+includes deployment, when the estimator still assumes fully developed drag.
+These trials exercise model discrimination on one synthetic trajectory.
+
 ### Plot a flight
 
 After [quick setup](#everyday-development), record a single configuration
@@ -980,7 +1049,8 @@ done
 #### Reading the trace
 
 Open the compressed archive with `np.load(path, allow_pickle=False)`.
-Version 1 stores one row per completed navigation block in elapsed seconds.
+Version 2 stores one row per completed navigation block in elapsed seconds.
+The plotter also reads version 1 traces with the original scalar settings.
 The default mission has 7,503 blocks. Sensor truth and estimates use SI
 units in the archive. All generated files under `artifacts/` are ignored.
 
@@ -997,7 +1067,8 @@ units in the archive. All generated files under `artifacts/` are ignored.
 - `prior` and `posterior` follow `modes` in archive order before and after
   all corrections. `force_log_likelihood` and `force_nis` describe the
   specific-force observation alone. `parameters` and `parameter_std` use
-  axes of time, mode and parameter (drag, body thrust X/Y/Z, mass).
+  axes of time, mode and parameter (drag, body thrust X/Y/Z, mass,
+  and in version 2 the V/T/C coefficients).
   Missing observations and inactive parameter values use NaN.
 - `pv_white` and `star_white` are Cholesky-whitened pre-update innovations.
   Their squared lengths give NIS. The star prior includes any same-epoch
@@ -1015,8 +1086,8 @@ The bank shares initialization, sensor streams and outage rules with
 the [single ESKF](#continuous-friendship-7-imu-reconstruction). Each method
 uses the same seeded history. The bank composes bias-corrected body rotations
 in order and rotates each accelerometer increment into the block's starting
-axes. It predicts once per second and in half-second blocks under canopy
-at the default rate. Partial blocks are flushed at every phase boundary.
+axes. The scheduled bank predicts once per second and in half-second blocks under canopy
+at the default rate. In scheduled runs partial blocks are flushed at every phase boundary.
 Aiding uses the first block endpoint reaching each deadline, so fix times
 can differ from the single ESKF. By default the equivalent held rate and force
 approximate the block dynamics. Noise uses the block duration and omits
@@ -1027,12 +1098,12 @@ preintegration cross-correlations.
   measured specific force against the bias.
 - Coast and retrofire compete during braking and for five seconds after
   cutoff. The burn mode estimates body thrust and changing mass.
-- During descent, three capsule and three canopy drag hypotheses use
+- By default, three capsule and three canopy drag hypotheses use
   constant, restoring and adaptive coefficients. The body-frame force
   residual uses each mode's drag estimate. An additional standard deviation
   of 0.03 m/s² plus 5% of measured magnitude allows for comparing a block
   mean with an endpoint load. The canopy models use four RK4 substeps.
-- Phase windows and sampling cadence are scheduled. Within return windows
+- By default, phase windows and sampling cadence are scheduled. Within return windows
   the bank uses estimated altitude to select competing models. Elapsed-time
   switching rates are 0.02/s for phases and 0.04/s for drag. A detection
   requires at least 90% posterior mass across the target phase's modes.

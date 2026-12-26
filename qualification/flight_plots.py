@@ -49,15 +49,27 @@ _CONFIG = (
     "algorithm",
     "square_root",
     "profile_noise",
+    "entry_models",
+    "lifting",
+    "inflation_s",
+    "blind",
 )
 type _Archive = dict[str, np.ndarray]
 
 
 def _load(path: Path) -> _Archive:
     with np.load(path, allow_pickle=False) as archive:
-        if int(archive["version"]) != 1:
+        if int(archive["version"]) not in (1, 2):
             raise ValueError("unsupported flight trace version")
-        return dict(archive)
+        data = dict(archive)
+        if int(archive["version"]) == 1:
+            data.update(
+                entry_models=np.asarray("csac"),
+                lifting=np.asarray(False),
+                inflation_s=np.asarray(0.0),
+                blind=np.asarray(False),
+            )
+        return data
 
 
 def _scores(d: _Archive) -> np.ndarray:
@@ -105,6 +117,22 @@ class _Report:
     formats: Sequence[str]
     number: int = 0
 
+    def colors(self) -> list[str]:
+        colors = []
+        vector = iter(["#bd5326", "#e08c39", "#f5bf63"])
+        base = iter(_COLORS[3:6])
+        canopy = iter(_COLORS[6:])
+        for name in self.data["modes"]:
+            if name.startswith("entry/cvac/"):
+                colors.append(next(vector))
+            elif name.startswith("entry/"):
+                colors.append(next(base))
+            elif name.startswith("chute/"):
+                colors.append(next(canopy))
+            else:
+                colors.append(_COLORS[len(colors)])
+        return colors
+
     def page(self, title: str, note: str, *, trials: int = 1) -> Figure:
         self.number += 1
         fig = Figure(figsize=(13, 8))
@@ -121,12 +149,14 @@ class _Report:
         )
         d = self.data
         tuning = "profile" if d["profile_noise"] else "fixed"
+        eligibility = "sensor gates" if d["blind"] else "scheduled"
+        truth = "lift" if d["lifting"] else "drag"
         history = f"seed {d['seed']}" if trials == 1 else f"{trials} seeds"
         method = str(d["algorithm"]).upper() + (" · root" if d["square_root"] else "")
         fig.text(
             0.96,
             0.947,
-            f"{d['profile']}    /    {d['hz']} Hz    /    {method}    /    {tuning}    /    {history}      •      {self.number:02}",
+            f"{d['profile']}    /    {d['hz']} Hz    /    {method}  /  {tuning}  /  {truth}  /  {eligibility}  /  {history}      •      {self.number:02}",
             ha="right",
             fontsize=10,
         )
@@ -315,6 +345,13 @@ class _Report:
         d = self.data
         time = d["seconds"]
         names = d["modes"]
+        colors = self.colors()
+        display = [
+            name.replace("entry/", "CSAC/")
+            if name.startswith("entry/") and "cvac" not in name
+            else name.replace("entry/cvac/", "CVAC/")
+            for name in names
+        ]
         phase = d["phase"]
 
         def start(label: str) -> float:
@@ -324,7 +361,7 @@ class _Report:
         deployment = start("chute")
         fig = self.page(
             "How the IMM redistributes probability",
-            "Top row after prediction. Bottom row after all observations. Time is relative to the scheduled events. Eligibility windows constrain switching.",
+            "Top row after prediction. Bottom row after all observations. Event times use the last block before a phase change.",
         )
         axes = fig.subplots(2, 3)
         fig.subplots_adjust(bottom=0.205)
@@ -337,7 +374,7 @@ class _Report:
         ):
             for i, key in enumerate(["prior", "posterior"]):
                 ax = axes[i, j]
-                ax.stackplot(time - epoch, *d[key].T, step="post", colors=_COLORS)
+                ax.stackplot(time - epoch, *d[key].T, step="post", colors=colors)
                 ax.set(xlim=(lower, upper), ylim=(0, 1))
                 ax.axvline(0, color=_INK, ls="--")
                 if j == 0:
@@ -349,16 +386,16 @@ class _Report:
                     ax.set_xlabel("Relative seconds")
         fig.legend(
             handles=[
-                Patch(color=c, label=n) for c, n in zip(_COLORS, names, strict=True)
+                Patch(color=c, label=n) for c, n in zip(colors, display, strict=True)
             ],
-            ncols=5,
+            ncols=6,
             loc="lower center",
             bbox_to_anchor=(0.5, 0.025),
         )
         self.save(fig, "switching")
         fig = self.page(
             "Reconstruction at regime changes",
-            "Errors are vector magnitudes. The teal curve uses the model prior and the orange curve uses the IMU. Dashed lines mark scheduled changes.",
+            "Errors are vector magnitudes. The teal curve uses the model prior and the orange curve uses the IMU. Dashed lines mark the last block before each change.",
         )
         axes = fig.subplots(3, 3)
         fig.subplots_adjust(hspace=0.28, wspace=0.23)
@@ -423,7 +460,7 @@ class _Report:
                 norm=SymLogNorm(linthresh=1) if i == 2 else None,
                 shading="nearest",
             )
-            ax.set_yticks(np.arange(len(names)), names, fontsize=7)
+            ax.set_yticks(np.arange(len(names)), display, fontsize=6)
             ax.set_title(title, fontsize=10, loc="left")
             ax.invert_yaxis()
             bar = fig.colorbar(mesh, ax=ax, pad=0.018, aspect=12)
@@ -441,6 +478,7 @@ class _Report:
             "Estimated motion parameters",
             "Each curve is conditional on its model being active. Shading spans ±3σ. Compare with posterior weights before interpreting weak hypotheses.",
         )
+        colors = self.colors()
         axes = fig.subplots(2, 3).flat
         for ax, (prefix, k, label) in zip(
             axes,
@@ -458,16 +496,73 @@ class _Report:
                 if not name.startswith(prefix):
                     continue
                 t = d["seconds"]
-                y = d["parameters"][:, j, k]
-                b = 3 * d["parameter_std"][:, j, k]
-                ax.plot(t, y, color=_COLORS[j], label=name.split("/")[-1])
-                ax.fill_between(t, y - b, y + b, color=_COLORS[j], alpha=0.16)
+                if k == 0 and "cvac" in name:
+                    if d["entry_models"] != "cvac":
+                        continue
+                    y = -d["parameters"][:, j, 5]
+                    b = 3 * d["parameter_std"][:, j, 5]
+                else:
+                    y = d["parameters"][:, j, k]
+                    b = 3 * d["parameter_std"][:, j, k]
+                ax.plot(t, y, color=colors[j], label=name.split("/")[-1])
+                ax.fill_between(t, y - b, y + b, color=colors[j], alpha=0.16)
             ax.set(title=label, xlabel="Elapsed seconds")
             ax.ticklabel_format(useOffset=False)
             ax.grid(axis="y", alpha=0.2)
             if k == 0:
                 ax.legend(fontsize=8, ncols=3)
         self.save(fig, "parameters")
+
+    def competition(self) -> None:
+        d = self.data
+        vector = np.char.startswith(d["modes"], "entry/cvac/")
+        if not vector.any():
+            return
+        scalar = np.char.startswith(d["modes"], "entry/") & ~vector
+        entry = d["phase"] == "entry"
+        t = d["seconds"][entry]
+        t = t - t[0]
+        fig = self.page(
+            "Scalar and vector aerodynamics",
+            "Entry probabilities are unconditional. VTC coefficients are conditional on CVAC. Shading spans ±3σ including between-model spread.",
+        )
+        axes = fig.subplots(4, 1)
+        fig.subplots_adjust(hspace=0.26)
+        for mask, color, label in [(scalar, _TEAL, "CSAC"), (vector, _ORANGE, "CVAC")]:
+            if not mask.any():
+                continue
+            for key, style in [("prior", "--"), ("posterior", "-")]:
+                axes[0].plot(
+                    t,
+                    d[key][entry][:, mask].sum(axis=1),
+                    style,
+                    color=color,
+                    label=f"{label} {key}",
+                )
+        axes[0].set_ylabel("Probability")
+        axes[0].legend(ncols=4, fontsize=9, loc="upper left")
+        w = d["posterior"][entry][:, vector]
+        total = w.sum(axis=1, keepdims=True)
+        w = np.divide(w, total, out=np.zeros_like(w), where=total > 0)
+        for k, (ax, label) in enumerate(
+            zip(axes[1:], ["V · axial", "T · transverse", "C · cross"], strict=True),
+            start=5,
+        ):
+            values = np.nan_to_num(d["parameters"][entry][:, vector, k])
+            spread = np.nan_to_num(d["parameter_std"][entry][:, vector, k])
+            mean = (w * values).sum(axis=1)
+            sigma = np.sqrt(
+                (w * (spread**2 + (values - mean[:, None]) ** 2)).sum(axis=1)
+            )
+            mean[total[:, 0] == 0] = np.nan
+            ax.fill_between(t, mean - 3 * sigma, mean + 3 * sigma, color="#f9dfc1")
+            ax.plot(t, mean, color=_ORANGE)
+            ax.set_ylabel(label + "\nm²/kg")
+        for ax in axes:
+            ax.set_xlim(0, t[-1])
+            ax.grid(axis="y", alpha=0.2)
+        axes[-1].set_xlabel("Seconds since first entry estimate")
+        self.save(fig, "competition")
 
     def consistency(
         self, scores: np.ndarray, n: int, *, marginal: bool = False
@@ -632,6 +727,7 @@ def render(
         report.reconstruction()
         report.errors()
         report.modes()
+        report.competition()
         report.parameters()
         single = _scores(data)
         report.consistency(single, 1)

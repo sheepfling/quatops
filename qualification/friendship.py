@@ -36,6 +36,7 @@ __all__ = [
     "BurnEstimate",
     "Conditions",
     "DragModel",
+    "EntryModels",
     "FlightRates",
     "Phase",
     "Profile",
@@ -92,6 +93,14 @@ class DragModel(StrEnum):
     IMM = "imm"
 
 
+class EntryModels(StrEnum):
+    """Coefficient families eligible during atmospheric entry."""
+
+    CSAC = "csac"
+    CVAC = "cvac"
+    BOTH = "both"
+
+
 class Phase(StrEnum):
     """Ordered truth labels and corresponding filter hypotheses."""
 
@@ -113,7 +122,14 @@ def _air(coefficient: float) -> LayeredAtmosphere:
     )
 
 
-_CAPSULE = _air(0.002)
+_DRAG = 0.002
+_CAPSULE = _air(_DRAG)
+_VECTOR = replace(
+    _CAPSULE,
+    air=Aerodynamics.cvac(
+        frame="vtc", coefficient=(-_DRAG, 0.0, 0.0), density=_CAPSULE.air.density
+    ),
+)
 _CANOPY = _air(CANOPY_DRAG)
 _ASCENT = _air(0.00008)
 
@@ -186,10 +202,34 @@ class Conditions:
     mass_kg: float = 1500.0
     profile: Profile = Profile.STEADY
     orbits: int = 3
+    lifting: bool = False
+    inflation_s: float = 0.0
 
     def __post_init__(self) -> None:
+        if not isfinite(self.inflation_s) or self.inflation_s < 0:
+            raise ValueError("invalid inflation duration")
         if self.orbits not in ORBIT_COUNTS:
             raise ValueError("expected one to three orbits")
+
+
+def _lift(
+    position: np.ndarray, relative: np.ndarray, drag_magnitude: float
+) -> np.ndarray:
+    """Bank the outward lift direction across the flight path as speed falls."""
+    speed = float(np.linalg.norm(relative))
+    if speed <= 800:
+        return np.zeros(3)
+    flow = relative / speed
+    up = position - flow * (position @ flow)
+    length = float(np.linalg.norm(up))
+    if length < 1e-8:
+        return np.zeros(3)
+    up /= length
+    # Synthetic speed guidance. Smoothly unload below 2 km/s.
+    fraction = min(1.0, (speed - 800) / 1200)
+    ratio = 0.22 * fraction**2 * (3 - 2 * fraction)
+    bank = 1.05 * sin(2 * pi * (7600 - speed) / 3500)
+    return drag_magnitude * ratio * (cos(bank) * up + sin(bank) * np.cross(flow, up))
 
 
 def _return_step(
@@ -213,13 +253,19 @@ def _return_step(
                 if phase == Phase.CHUTE
                 else 0.002
             )
-            a -= (
+            if phase == Phase.CHUTE and conditions.inflation_s:
+                u = min(1.0, (t + elapsed) / conditions.inflation_s)
+                drag = 0.002 + (drag - 0.002) * u * u * (3 - 2 * u)
+            load = (
                 conditions.density_scale
                 * drag
                 * _CAPSULE.density(r - _R)
                 * np.linalg.norm(relative)
                 * relative
             )
+            a -= load
+            if phase == Phase.ENTRY and conditions.lifting:
+                a += _lift(p, relative, float(np.linalg.norm(load)))
         return np.concatenate([v, a])
 
     solution = solve_ivp(
@@ -341,7 +387,28 @@ _HYPOTHESES = (DragModel.CONSTANT, DragModel.OU, DragModel.ADAPTIVE)
 
 
 def _phase(mode: Mode) -> Phase:
-    return Phase(mode.state_group or mode.name)
+    return Phase(mode.name.partition("/")[0])
+
+
+def _coefficient_dynamics(choice: DragModel, center: float) -> PiecewiseOU:
+    """Use the same longitudinal prior in both scalar and vector models."""
+    adaptive = choice == DragModel.ADAPTIVE
+    band = DRAG_BAND * abs(center) if center else 8e-4
+    rate = 0.002 if adaptive else 0.2
+    diffusion = (
+        (0.03 if adaptive else 0.0005) * abs(center)
+        if center
+        else (1.2e-4 if adaptive else 1e-6)
+    )
+    return PiecewiseOU(
+        lower=center - band,
+        upper=center + band,
+        equilibrium=center,
+        interior_rate=0.0 if adaptive else 1 / 3600,
+        lower_rate=rate,
+        upper_rate=rate,
+        spectral_density=diffusion**2,
+    )
 
 
 def _air_modes(
@@ -360,18 +427,7 @@ def _air_modes(
     for choice in _HYPOTHESES if grouped else (drag,):
         models = {}
         if choice in (DragModel.OU, DragModel.ADAPTIVE):
-            adaptive = choice == DragModel.ADAPTIVE
-            rate = 0.002 if adaptive else 0.2
-            diffusion = 0.03 if adaptive else 0.0005
-            models["drag"] = PiecewiseOU(
-                lower=(1 - DRAG_BAND) * nominal,
-                upper=(1 + DRAG_BAND) * nominal,
-                equilibrium=nominal,
-                interior_rate=0.0 if adaptive else 1 / 3600,
-                lower_rate=rate,
-                upper_rate=rate,
-                spectral_density=(diffusion * nominal) ** 2,
-            )
+            models["drag"] = _coefficient_dynamics(choice, nominal)
         yield Mode(
             name=f"{phase}/{choice}" if grouped else phase,
             state_group=phase if grouped else None,
@@ -385,13 +441,43 @@ def _air_modes(
         )
 
 
+def _vector_modes(nav: eskf.State, density: float) -> Iterator[Mode]:
+    # A new VTC hypothesis starts with no lateral preference. Transfers within
+    # this family retain all three coefficients and their cross covariance.
+    enter = partial(
+        _VECTOR.air.initialize, prior=np.diag([(0.05 * _DRAG) ** 2, 5e-4**2, 5e-4**2])
+    )
+    for choice in _HYPOTHESES:
+        models = {}
+        if choice != DragModel.CONSTANT:
+            models = {
+                axis: _coefficient_dynamics(choice, center)
+                for axis, center in zip(
+                    ("vtc_v", "vtc_t", "vtc_c"), (-_DRAG, 0.0, 0.0), strict=True
+                )
+            }
+        yield Mode(
+            name=f"entry/cvac/{choice}",
+            state_group="entry/cvac",
+            model=TranslationalDynamics(
+                forces=[_GRAVITY, _VECTOR], parameter_models=models
+            ),
+            probability=0.0,
+            state=enter(nav),
+            enter=enter,
+            process_noise=WhiteNoise(driver="CWCA", spectral_density=density),
+        )
+
+
 def _initial(
     *,
     drag: DragModel = DragModel.FIXED,
+    entry_models: EntryModels = EntryModels.CSAC,
     air_noise: float = 0.005,
     accel_std: float = 0.0,
     gyro_std: float = 0.0,
 ) -> Bank:
+    entry_models = EntryModels(entry_models)
     start = _ascent(0.0)
     nav = eskf.State(
         position=tuple(start.position),
@@ -418,7 +504,10 @@ def _initial(
             model = retro
             enter = burn
         elif phase in (Phase.ENTRY, Phase.CHUTE):
-            modes.extend(_air_modes(phase, nav, drag, air_noise))
+            if phase == Phase.CHUTE or entry_models != EntryModels.CVAC:
+                modes.extend(_air_modes(phase, nav, drag, air_noise))
+            if phase == Phase.ENTRY and entry_models != EntryModels.CSAC:
+                modes.extend(_vector_modes(nav, air_noise))
             continue
         modes.append(
             Mode(

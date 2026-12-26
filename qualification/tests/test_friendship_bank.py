@@ -7,10 +7,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from qualification import flight_plots
+from qualification import flight_plots, friendship
 from qualification import friendship_bank as study
 from qualification._preintegration import Integration
-from qualification.friendship import Phase
+from qualification.friendship import EntryModels, Phase
 from qualification.friendship_imu import Mission, samples
 from quatops.python import hamilton
 from quatops_estimation.filtering import MotionAlgorithm
@@ -80,9 +80,12 @@ def test_launch_predictions(algorithm: MotionAlgorithm, profile_noise: bool) -> 
     for sample in batch:
         block.add(sample)
     model = block.model()
-    normal = study._advance(bank, block, batch[-1], model)
+    normal = study._advance(bank, block, (Phase.ASCENT,), model)
     root = study._advance(
-        study._initial(mission, algorithm, True, profile_noise), block, batch[-1], model
+        study._initial(mission, algorithm, True, profile_noise),
+        block,
+        (Phase.ASCENT,),
+        model,
     )
     for prediction in [normal, root]:
         assert prediction.dominant.name == Phase.ASCENT
@@ -95,9 +98,10 @@ def test_launch_predictions(algorithm: MotionAlgorithm, profile_noise: bool) -> 
     )
 
 
-def test_body_drag_jacobian() -> None:
-    bank = study._initial(Mission(), "ekf", False)
-    capsule = next(m for m in bank.modes if m.state_group == Phase.ENTRY)
+@pytest.mark.parametrize("family", [EntryModels.CSAC, EntryModels.CVAC])
+def test_body_drag_jacobian(family: EntryModels) -> None:
+    bank = study._initial(Mission(), "ekf", False, entry_models=family)
+    capsule = next(m for m in bank.modes if friendship._phase(m) == Phase.ENTRY)
     state = replace(
         capsule.state,
         position=(6381000.0, 0.0, 0.0),
@@ -117,3 +121,105 @@ def test_body_drag_jacobian() -> None:
 def test_noiseless_profile_requires_fixed_observation_noise() -> None:
     with pytest.raises(ValueError, match="nonzero accelerometer"):
         study.run(Mission(profile="ideal"), profile_noise=True)
+
+
+def test_lifting_truth_is_transverse_and_reverses_bank() -> None:
+    p = np.array([6440000.0, 0.0, 0.0])
+    forces = []
+    for speed in [6800.0, 4800.0]:
+        flow = np.array([-200.0, speed, 0.0])
+        lift = friendship._lift(p, flow, 20.0)
+        assert lift @ flow == pytest.approx(0.0, abs=1e-8)
+        assert np.linalg.norm(lift) == pytest.approx(4.4)
+        forces.append(lift)
+    assert forces[0][2] * forces[1][2] < 0
+    assert not np.any(friendship._lift(p, np.array([0.0, 700.0, 0.0]), 20.0))
+    with pytest.raises(ValueError, match="inflation"):
+        friendship.Conditions(inflation_s=-1)
+
+
+def test_family_mass_and_drag_rejection() -> None:
+    bank = study._initial(Mission(), "ekf", False, entry_models=EntryModels.BOTH)
+    switching = friendship._FlightSwitching(
+        available=(Phase.COAST, Phase.ENTRY), rates=friendship.FlightRates()
+    )
+    matrix = switching.matrix(bank.modes, dt=1.0)
+    np.testing.assert_allclose(matrix.sum(axis=1), 1.0)
+    # Ascent has left the active set. The entry family split is symmetric.
+    assert matrix[0, 1] == pytest.approx(0.5)
+    for key in ["drag", "vtc_v"]:
+        members = [
+            i
+            for i, m in enumerate(bank.modes)
+            if key in m.state.parameters and friendship._phase(m) == Phase.ENTRY
+        ]
+        assert matrix[0, members].sum() == pytest.approx(0.25)
+        m = bank.modes[members[0]]
+        bad = replace(
+            m,
+            state=replace(
+                m.state,
+                parameters={**m.state.parameters, key: -m.state.parameters[key]},
+            ),
+            probability=1.0,
+        )
+        assert study._dissipative(bank, replace(bank, modes=(bad,))) is bank
+        mixed = replace(
+            bank,
+            modes=(
+                replace(bad, probability=0.9),
+                replace(m, probability=0.1, name="valid"),
+            ),
+        )
+        assert study._dissipative(bank, mixed).modes[1].probability == 1.0
+
+
+def test_sensor_gates_use_estimate_and_block_load() -> None:
+    bank = study._initial(Mission(), "ekf", False, entry_models=EntryModels.BOTH)
+    block = study._Block(start=bank.estimate(), dt=1.0)
+    assert study._observed(bank, block) == (Phase.ASCENT,)
+    block.start = replace(block.start, position=(friendship._R + 200000.0, 0.0, 0.0))
+    assert study._observed(bank, block) == (Phase.COAST,)
+    coast = replace(bank, modes=(replace(bank.modes[1], probability=1.0),))
+    block.impulse[1] = -3.0
+    assert study._observed(coast, block) == (Phase.COAST, Phase.RETRO)
+
+
+@pytest.mark.parametrize("lifting", [False, True])
+@pytest.mark.parametrize("algorithm", ["ekf", "ckf", "ukf", "hybrid"])
+@pytest.mark.parametrize("root", [False, True])
+def test_entry_competition_on_independent_force(
+    lifting: bool, algorithm: MotionAlgorithm, root: bool
+) -> None:
+    bank = study._initial(Mission(), algorithm, root, entry_models=EntryModels.BOTH)
+    altitude = 55_000.0
+    v = np.array([-200.0, 5400.0, 0.0])
+    position = np.array([friendship._R + altitude, 0.0, 0.0])
+    velocity = v + np.cross([0.0, 0.0, friendship._SPIN], position)
+    coast = bank.modes[1]
+    state = replace(
+        coast.state,
+        position=tuple(position),
+        velocity=tuple(velocity),
+        attitude=(1.0, 0.0, 0.0, 0.0),
+        covariance=np.eye(15) * 1e-9,
+    )
+    bank = replace(
+        bank,
+        modes=tuple(
+            replace(
+                m, probability=float(m is coast), state=state if m is coast else m.state
+            )
+            for m in bank.modes
+        ),
+    )
+    drag = -0.002 * friendship._CAPSULE.density(altitude) * np.linalg.norm(v) * v
+    force = (
+        drag + friendship._lift(position, v, float(np.linalg.norm(drag)))
+        if lifting
+        else drag
+    )
+    block = study._Block(start=state, dt=0.1, impulse=force * 0.1)
+    post = study._advance(bank, block, study._observed(bank, block), block.model())
+    mass = sum(m.probability for m in post.modes if "vtc_v" in m.state.parameters)
+    assert mass > 0.9 if lifting else mass < 0.1

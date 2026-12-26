@@ -30,6 +30,8 @@ class Mission:
     hz: int = 10
     profile: str = "hg1700ag58"
     seed: int = 41
+    lifting: bool = False
+    inflation_s: float = 0.0
 
     def __post_init__(self) -> None:
         if self.orbits not in flight.ORBIT_COUNTS:
@@ -100,7 +102,13 @@ def _gravity(position: np.ndarray) -> np.ndarray:
 
 def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]:
     """Stream SI measurements with one sensor realization from launch to landing."""
-    history = flight._history(Conditions(orbits=mission.orbits))
+    history = flight._history(
+        Conditions(
+            orbits=mission.orbits,
+            lifting=mission.lifting,
+            inflation_s=mission.inflation_s,
+        )
+    )
     cfg = load_example_profile(mission.profile).config
     scale = imu.OutputScale.from_config(cfg)
     sensor = ImuModel(cfg, rng=default_rng(SeedSequence(mission.seed, spawn_key=(0,))))

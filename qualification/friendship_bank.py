@@ -1,6 +1,7 @@
 """Paired IMU-driven navigation IMM predictions for a complete synthetic flight."""
 
 from argparse import ArgumentParser
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 from itertools import batched, groupby
 from json import dumps
@@ -16,13 +17,13 @@ from qualification import friendship as flight
 from qualification import friendship_imu as replay
 from qualification._flight_trace import Recorder
 from qualification._preintegration import Integration, statistics
-from qualification.friendship import DragModel, FlightRates, Phase
+from qualification.friendship import DragModel, EntryModels, FlightRates, Phase
 from qualification.friendship_ensemble import _SpecificForce
 from qualification.friendship_imu import Mission, Sample, Score
 from quatops.python import hamilton
 from quatops_estimation import eskf
 from quatops_estimation.filtering import Algorithm, MotionAlgorithm
-from quatops_estimation.forces import TranslationalDynamics
+from quatops_estimation.forces import ForceEvaluation, TranslationalDynamics
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.inference import Partition
 from quatops_estimation.measurements import MeasurementModel
@@ -48,6 +49,8 @@ class Report:
     algorithm: MotionAlgorithm
     square_root: bool
     profile_noise: bool
+    entry_models: EntryModels
+    blind: bool
     scores: list[PhaseScore]
     ignition_s: float | None
     cutoff_s: float | None
@@ -118,10 +121,18 @@ class _ConditionalReading(MeasurementModel):
 class _AirReading(MeasurementModel):
     reading: np.ndarray
 
+    @staticmethod
+    def _load(point: eskf.Nominal) -> ForceEvaluation | None:
+        if "vtc_v" in point.parameters:
+            return flight._VECTOR.evaluate(point, 0.0)
+        if "drag" in point.parameters:
+            return flight._CAPSULE.evaluate(point, 0.0)
+        return None
+
     def residual(self, point: eskf.Nominal) -> np.ndarray:
         result = self.reading - point.accel_bias
-        if "drag" in point.parameters:
-            load = flight._CAPSULE.evaluate(point, 0.0)
+        load = self._load(point)
+        if load is not None:
             result -= hamilton.rotate(
                 hamilton.conjugate(point.attitude), load.acceleration
             )
@@ -129,8 +140,8 @@ class _AirReading(MeasurementModel):
 
     def jacobian(self, point: eskf.Nominal) -> np.ndarray:
         h = np.eye(3, point.dimension, k=9)
-        if "drag" in point.parameters:
-            load = flight._CAPSULE.evaluate(point, 0.0)
+        load = self._load(point)
+        if load is not None:
             to_body = np.asarray(hamilton.to_rotation_matrix(point.attitude)).T
             h += to_body @ load.jacobian
             h[:, 6:9] += hamilton.skew_matrix(to_body @ load.acceleration)
@@ -142,6 +153,7 @@ def _initial(
     algorithm: MotionAlgorithm,
     root: bool,
     profile_noise: bool = False,
+    entry_models: EntryModels = EntryModels.CSAC,
 ) -> Bank:
     nav = replay._initial_state(mission.seed)
     if profile_noise:
@@ -151,11 +163,14 @@ def _initial(
         p = nav.covariance.copy()
         p[9:15, 9:15] = stats.initial_bias
         nav = replace(nav, covariance=p)
-    bank = flight._initial(drag=DragModel.IMM)
+    bank = flight._initial(drag=DragModel.IMM, entry_models=entry_models)
     modes = []
     for mode in bank.modes:
         model = mode.model
-        if isinstance(model, TranslationalDynamics) and mode.state_group == Phase.ENTRY:
+        if (
+            isinstance(model, TranslationalDynamics)
+            and flight._phase(mode) == Phase.ENTRY
+        ):
             model = replace(model, substeps=1)
         modes.append(
             replace(
@@ -219,19 +234,73 @@ class _Block:
         )
 
 
+def _scheduled(bank: Bank, s: Sample) -> tuple[Phase, ...]:
+    if s.phase == Phase.ASCENT:
+        return (Phase.ASCENT,)
+    if s.phase == Phase.COAST:
+        return (Phase.COAST,)
+    if s.phase == Phase.RETRO or (s.phase == Phase.ENTRY and s.phase_seconds <= 5):
+        return (Phase.COAST, Phase.RETRO)
+    return flight._eligible(bank, None)
+
+
+def _observed(bank: Bank, block: _Block) -> tuple[Phase, ...]:
+    """Use a launch prior, estimated altitude and measured non-gravitational load."""
+    altitude = np.linalg.norm(block.start.position) - flight._R
+    load = np.linalg.norm(block.impulse) / block.dt
+    previous = flight._phase(bank.dominant)
+    if previous == Phase.ASCENT and (altitude < 150000 or load > 1.0):
+        return (Phase.ASCENT,)
+    if altitude > 150000:
+        if load > 0.5 or previous == Phase.RETRO:
+            return (Phase.COAST, Phase.RETRO)
+        return (Phase.COAST,)
+    return flight._eligible(bank, None)
+
+
+def _batches(
+    mission: Mission, *, capture_bias: bool, blind: bool
+) -> Iterator[tuple[Sample, ...]]:
+    stream = replay.samples(mission, capture_bias=capture_bias)
+    if blind:
+        yield from batched(stream, max(1, mission.hz // 2))
+        return
+    for phase, history in groupby(stream, key=lambda s: s.phase):
+        stride = max(1, mission.hz // 2) if phase == Phase.CHUTE else mission.hz
+        yield from batched(history, stride)
+
+
+def _dissipative(prior: Bank, posterior: Bank) -> Bank:
+    """Reject updates implying propulsion by passive drag before the next prediction."""
+
+    def valid(mode: Mode) -> bool:
+        p = mode.state.parameters
+        return p.get("drag", 0.0) >= 0 and p.get("vtc_v", 0.0) <= 0
+
+    if all(not m.probability or valid(m) for m in posterior.modes):
+        return posterior
+    mass = sum(m.probability for m in posterior.modes if valid(m))
+    if not mass:
+        return prior
+    return replace(
+        posterior,
+        modes=tuple(
+            replace(m, probability=m.probability / mass if valid(m) else 0.0)
+            for m in posterior.modes
+        ),
+    )
+
+
 def _advance(
     bank: Bank,
     block: _Block,
-    s: Sample,
+    allowed: tuple[Phase, ...],
     model: _Launch,
     recorder: Recorder | None = None,
 ) -> Bank:
-    phase = s.phase
     dt = block.dt
-    burn = phase is Phase.RETRO or (phase is Phase.ENTRY and s.phase_seconds <= 5.0)
-    allowed: tuple[Phase, ...]
-    if phase is Phase.ASCENT:
-        allowed = (Phase.ASCENT,)
+    burn = Phase.RETRO in allowed
+    if Phase.ASCENT in allowed:
         bank = replace(
             bank,
             modes=tuple(
@@ -239,12 +308,6 @@ def _advance(
                 for m in bank.modes
             ),
         )
-    elif phase is Phase.COAST:
-        allowed = (Phase.COAST,)
-    elif burn:
-        allowed = (Phase.COAST, Phase.RETRO)
-    else:
-        allowed = flight._eligible(bank, None)
     switching = flight._FlightSwitching(available=allowed, rates=FlightRates())
     gyro = np.asarray(hamilton.to_rotvec(block.rotation)) / dt + block.start.gyro_bias
     integration = block.integration
@@ -257,7 +320,7 @@ def _advance(
     )
     if integration is not None:
         q = integration.world_noise(block.start.attitude)
-        axes = slice(0 if phase is Phase.ASCENT else 6, 15)
+        axes = slice(0 if Phase.ASCENT in allowed else 6, 15)
 
         def inject(mode: Mode) -> Mode:
             if not mode.probability:
@@ -269,7 +332,7 @@ def _advance(
         bank = replace(bank, modes=tuple(map(inject, bank.modes)))
     if recorder:
         recorder.predict(bank)
-    if phase is Phase.ASCENT:
+    if Phase.ASCENT in allowed:
         return bank
     reading = np.asarray(
         hamilton.rotate(hamilton.conjugate(block.rotation), block.impulse / dt)
@@ -280,7 +343,7 @@ def _advance(
         h = integration.observation(block.rotation, block.impulse, dt)
         shared = integration.covariance @ h.T
         covariance = h @ shared
-    if not burn and phase is not Phase.COAST:
+    if Phase.ENTRY in allowed:
         # Allow for comparing an interval mean to the endpoint air load.
         covariance += np.eye(3) * (0.03 + 0.05 * np.linalg.norm(reading)) ** 2
     source = (
@@ -289,7 +352,10 @@ def _advance(
         else _AirReading(reading=reading, covariance=covariance)
     )
     if integration is None:
-        return bank.update(source, on_mode=recorder.force.append if recorder else None)
+        return _dissipative(
+            bank,
+            bank.update(source, on_mode=recorder.force.append if recorder else None),
+        )
 
     def condition(mode: Mode) -> MeasurementModel:
         state = mode.state
@@ -305,7 +371,10 @@ def _advance(
             covariance=source.covariance - whitened.T @ whitened,
         )
 
-    return bank.update(condition, on_mode=recorder.force.append if recorder else None)
+    return _dissipative(
+        bank,
+        bank.update(condition, on_mode=recorder.force.append if recorder else None),
+    )
 
 
 def run(
@@ -315,29 +384,32 @@ def run(
     square_root: bool = False,
     profile_noise: bool = False,
     trace: Path | None = None,
+    entry_models: EntryModels = EntryModels.CSAC,
+    blind: bool = False,
 ) -> Report:
-    """Compare predictions with common EKF corrections and scheduled eligibility.
+    """Compare predictions with common EKF corrections.
+
+    Choose scalar, vector or competing entry models. With blind=True the
+    bank uses estimated altitude, prior mode and IMU load for eligibility.
 
     Set trace to write a compressed NumPy archive of block diagnostics on
     completion. An existing file at that path is replaced.
     """
-    bank = _initial(mission, algorithm, square_root, profile_noise)
+    entry_models = EntryModels(entry_models)
+    bank = _initial(mission, algorithm, square_root, profile_noise, entry_models)
     recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission.seed)
     results = []
     ignition = cutoff = drag = deployment = None
     premature = False
     state = bank.estimate()
-    for phase, history in groupby(
-        replay.samples(mission, capture_bias=recorder is not None),
-        key=lambda s: s.phase,
-    ):
+    batches = _batches(mission, capture_bias=recorder is not None, blind=blind)
+    for phase, history in groupby(batches, key=lambda batch: batch[-1].phase):
         count = fixes = stars = 0
         peak = 0.0
         nis = None
         duration = angle = accel = position = velocity = 0.0
-        stride = max(1, mission.hz // 2) if phase is Phase.CHUTE else mission.hz
-        for batch in batched(history, stride):
+        for batch in history:
             count += len(batch)
             block = _Block(
                 start=state,
@@ -356,7 +428,9 @@ def run(
             reconstructed = np.asarray(model.acceleration(state))
             delta = reconstructed - truth / dt
             accel += dt * float(delta @ delta)
-            bank = _advance(bank, block, sample, model, recorder)
+            allowed = _observed(bank, block) if blind else _scheduled(bank, sample)
+            bank = _advance(bank, block, allowed, model, recorder)
+            air = Phase.ENTRY in allowed
             fix = aiding.fix(sample)
             if fix is not None:
                 prior = bank.estimate()
@@ -371,15 +445,21 @@ def run(
                     recorder.pv = np.linalg.solve(
                         np.linalg.cholesky(innovation_covariance), innovation
                     )
+                before_fix = bank
                 bank = bank.observe_position(fix.position, std=3.0).observe_velocity(
                     fix.velocity, std=0.15
                 )
+                if air:
+                    bank = _dissipative(before_fix, bank)
                 fixes += 1
             star = aiding.star(sample)
             if star is not None:
                 if recorder:
                     recorder.tracker(bank.estimate(), star, 0.005)
+                before_star = bank
                 bank = bank.observe_attitude(star, std=0.005)
+                if air:
+                    bank = _dissipative(before_star, bank)
                 stars += 1
             state = bank.estimate()
             if recorder:
@@ -406,13 +486,13 @@ def run(
                 if t <= 5 and cutoff is None and weights[Phase.COAST] >= 0.9:
                     cutoff = t
                 if (
-                    t > 5
+                    t > (0 if blind else 5)
                     and drag is None
                     and weights[Phase.ENTRY] >= 0.9
                     and isinstance(bank.switching, flight._FlightSwitching)
                     and Phase.COAST in bank.switching.available
                 ):
-                    drag = t - 5
+                    drag = t if blind else t - 5
                 premature |= weights[Phase.CHUTE] >= 0.9
             if (
                 phase is Phase.CHUTE
@@ -463,8 +543,12 @@ def run(
             algorithm=algorithm,
             square_root=square_root,
             profile_noise=profile_noise,
+            entry_models=entry_models,
+            blind=blind,
         )
     return Report(
+        entry_models=entry_models,
+        blind=blind,
         mission=mission,
         algorithm=algorithm,
         square_root=square_root,
@@ -503,11 +587,36 @@ def _main() -> None:
     parser.add_argument(
         "--trace", type=Path, help="Save block diagnostics to a NumPy archive"
     )
+    parser.add_argument(
+        "--entry-models",
+        choices=list(EntryModels),
+        type=EntryModels,
+        default=EntryModels.CSAC,
+    )
+    parser.add_argument(
+        "--lifting", action="store_true", help="Banked lifting entry truth"
+    )
+    parser.add_argument(
+        "--inflation-s",
+        type=float,
+        default=0.0,
+        help="Canopy inflation duration in seconds",
+    )
+    parser.add_argument(
+        "--blind",
+        action="store_true",
+        help="Select eligibility from estimated altitude and measured load without phase labels",
+    )
     args = parser.parse_args()
     if args.matrix and args.trace:
         parser.error("--trace needs one prediction configuration per file")
     mission = Mission(
-        orbits=args.orbits, hz=args.hz, profile=args.profile, seed=args.seed
+        orbits=args.orbits,
+        hz=args.hz,
+        profile=args.profile,
+        seed=args.seed,
+        lifting=args.lifting,
+        inflation_s=args.inflation_s,
     )
     if args.matrix and (args.algorithm or args.square_root):
         parser.error("--matrix already covers all algorithms and both forms")
@@ -521,6 +630,8 @@ def _main() -> None:
                 algorithm=rule,
                 square_root=root,
                 trace=args.trace,
+                entry_models=args.entry_models,
+                blind=args.blind,
                 profile_noise=args.profile_noise,
             )
             print(dumps(asdict(report), allow_nan=False), flush=True)
