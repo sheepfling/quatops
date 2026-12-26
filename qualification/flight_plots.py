@@ -55,13 +55,16 @@ _CONFIG = (
     "inflation_s",
     "blind",
     "powered",
+    "adaptive_intervals",
+    "canopy_noise",
+    "canopy_force_floor",
 )
 type _Archive = dict[str, np.ndarray]
 
 
 def _load(path: Path) -> _Archive:
     with np.load(path, allow_pickle=False) as archive:
-        if int(archive["version"]) not in (1, 2, 3):
+        if int(archive["version"]) not in (1, 2, 3, 4):
             raise ValueError("unsupported flight trace version")
         data = dict(archive)
         if int(archive["version"]) == 1:
@@ -71,6 +74,9 @@ def _load(path: Path) -> _Archive:
                 inflation_s=np.asarray(0.0),
                 blind=np.asarray(False),
             )
+        data.setdefault("adaptive_intervals", np.asarray(False))
+        data.setdefault("canopy_noise", np.asarray(flight._AIR_NOISE))
+        data.setdefault("canopy_force_floor", np.asarray(0.0))
         data.setdefault("powered", np.asarray(False))
         return data
 
@@ -621,6 +627,52 @@ class _Report:
             ax.set_ylim(bottom=0)
         self.save(fig, "deployment")
 
+    def canopy_consistency(self) -> None:
+        d = self.data
+        if not d["adaptive_intervals"]:
+            return
+        canopy = d["phase"] == "chute"
+        dt = np.diff(d["seconds"], prepend=0.0)[canopy]
+        t = d["seconds"][canopy]
+        t = t - t[0]
+        nees = d["pv_nees"][canopy]
+        nis = np.sum(d["pv_white"][canopy] ** 2, axis=1)
+        fig = self.page(
+            "Adaptive intervals and canopy consistency",
+            f"Steady canopy Q density {float(d['canopy_noise']):g} m²/s³. Time-weighted PV NEES {np.average(nees, weights=dt):.2f}. "
+            f"Mean PV NIS at fixes {np.nanmean(nis):.2f}. Shading shows pointwise 95% Gaussian references.",
+        )
+        axes = fig.subplots(3, 2, sharex="col", sharey="row")
+        fig.subplots_adjust(hspace=0.18, wspace=0.1)
+        low, high = chi2.ppf([0.025, 0.975], 6)
+        for col, title in enumerate(["Opening detail", "Full descent under canopy"]):
+            top = axes[0, col]
+            top.set_title(title)
+            top.step(t, dt, where="pre", color=_INK)
+            top.set_xlim(
+                0,
+                min(t[-1], max(12.0, float(d["inflation_s"]) + 5))
+                if col == 0
+                else t[-1],
+            )
+            top.set_ylim(bottom=0)
+            for ax, values in zip(axes[1:, col], [nees, nis], strict=True):
+                ax.axhspan(low, high, color="#d1eee9")
+                ax.axhline(6, color=_TEAL)
+                ax.scatter(
+                    t,
+                    values,
+                    s=10 if col == 0 else 4,
+                    c=np.where((values < low) | (values > high), _ORANGE, _INK),
+                )
+                ax.set_ylim(bottom=0)
+            axes[2, col].set_xlabel("Seconds from first canopy endpoint")
+        for ax, label in zip(
+            axes[:, 0], ["Interval · s", "PV NEES", "PV NIS"], strict=True
+        ):
+            ax.set_ylabel(label)
+        self.save(fig, "canopy-consistency")
+
     def competition(self) -> None:
         d = self.data
         vector = np.char.startswith(d["modes"], "entry/cvac/")
@@ -838,6 +890,7 @@ def render(
         report.modes()
         report.competition()
         report.deployment()
+        report.canopy_consistency()
         report.parameters()
         single = _scores(data)
         report.consistency(single, 1)

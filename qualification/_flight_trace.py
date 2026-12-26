@@ -73,6 +73,8 @@ class Recorder:
         dt: float,
         acceleration: np.ndarray,
         reconstructed: np.ndarray,
+        pv_error: np.ndarray,
+        pv_nees: float,
     ) -> None:
         assert sample.bias is not None
         angle = hamilton.boxminus(
@@ -80,8 +82,7 @@ class Recorder:
         )
         error = np.concatenate(
             [
-                sample.position - state.position,
-                sample.velocity - state.velocity,
+                pv_error,
                 angle,
                 sample.bias[:3] - state.accel_bias,
                 sample.bias[3:] - state.gyro_bias,
@@ -142,7 +143,7 @@ class Recorder:
                 parameter_std=std,
                 pv_white=self.pv,
                 star_white=self.star,
-                pv_nees=score(error[:6], p[:6, :6]),
+                pv_nees=pv_nees,
                 attitude_nees=score(error[6:9], p[6:9, 6:9]),
                 joint_nees=score(error, p),
             )
@@ -158,6 +159,9 @@ class Recorder:
         profile_noise: bool,
         entry_models: EntryModels,
         blind: bool,
+        adaptive_intervals: bool,
+        canopy_noise: float,
+        canopy_force_floor: float | None,
     ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         columns = {
@@ -177,10 +181,13 @@ class Recorder:
                 algorithm=algorithm,
                 square_root=square_root,
                 profile_noise=profile_noise,
-                version=3,
+                version=4,
                 powered=mission.powered,
                 entry_models=entry_models.value,
                 blind=blind,
+                adaptive_intervals=adaptive_intervals,
+                canopy_noise=canopy_noise,
+                canopy_force_floor=canopy_force_floor or 0.0,
                 lifting=mission.lifting,
                 inflation_s=mission.inflation_s,
             )

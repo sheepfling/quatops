@@ -1,7 +1,7 @@
 """Paired flight regressions for the IMU-driven navigation bank."""
 
 from dataclasses import replace
-from itertools import islice
+from itertools import batched, islice
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +26,10 @@ def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
     )
     if profile_noise:
         with np.load(path, allow_pickle=False) as data:
+            assert data["version"] == 4
+            assert not data["adaptive_intervals"]
+            assert data["canopy_noise"] == report.canopy_noise
+            dt = np.diff(data["seconds"], prepend=0.0)
             assert data["covariance"].shape == (7503, 15, 15)
             for key in ("prior", "posterior"):
                 np.testing.assert_allclose(data[key].sum(axis=1), 1)
@@ -42,7 +46,17 @@ def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
                     score.attitude_nees
                 )
                 fixes = data["pv_white"][rows]
-                last = fixes[np.isfinite(fixes[:, 0])][-1]
+                fixes = fixes[np.isfinite(fixes[:, 0])]
+                assert score.mean_pv_nis == pytest.approx(
+                    np.mean(np.sum(fixes**2, axis=1))
+                )
+                assert score.mean_pv_nees == pytest.approx(
+                    np.average(data["pv_nees"][rows], weights=dt[rows])
+                )
+                assert score.peak_velocity_m_s == pytest.approx(
+                    np.linalg.norm(data["error"][rows, 3:6], axis=1).max()
+                )
+                last = fixes[-1]
                 assert last @ last == pytest.approx(score.pv_nis)
         with pytest.raises(ValueError, match="distinct"):
             flight_plots.render([path, path], tmp_path)
@@ -278,24 +292,85 @@ def test_opening_from_partial_drag(algorithm: MotionAlgorithm, root: bool) -> No
     np.linalg.cholesky(post.estimate().covariance)
 
 
-def test_canopy_handoff_with_interval_impulses() -> None:
+@pytest.mark.parametrize(
+    ("adaptive", "duration"),
+    [(False, 5.0), (True, 0.0), (True, 2.0), (True, 5.0), (True, 9.0)],
+)
+def test_canopy_handoff_with_interval_impulses(adaptive: bool, duration: float) -> None:
     bank = _descending("ekf", False, 3000.0)
     nav = bank.estimate()
     # No angular rate or control torque. World and sensor axes remain aligned.
     start = dynamics.initial()
     start[:3] = nav.position
     start[3:6] = nav.velocity
-    arc = dynamics._arc(start, Phase.CHUTE, friendship.Conditions(inflation_s=5), 500)
-    truth = arc.evaluate(np.arange(0.0, 15.5, 0.5))
-    for i, impulse in enumerate(np.diff(truth[dynamics._DV], axis=1).T, 1):
-        block = study._Block(start=bank.estimate(), dt=0.5, impulse=impulse)
-        bank = study._advance(bank, block, study._observed(bank, block), block.model())
+    arc = dynamics._arc(
+        start, Phase.CHUTE, friendship.Conditions(inflation_s=duration), 500
+    )
+    truth = arc.evaluate(np.arange(151) / 10)
+    base = next(samples(Mission()))
+    stream = (
+        replace(base, force=impulse * 10)
+        for impulse in np.diff(truth[dynamics._DV], axis=1).T
+    )
+    i = 0
+    for interval in study._intervals(batched(stream, 5), adaptive=adaptive):
+        i += len(interval.samples)
+        block = study._Block(
+            start=bank.estimate(),
+            dt=len(interval.samples) / 10,
+            impulse=np.sum([s.force for s in interval.samples], axis=0) / 10,
+        )
+        bank = study._advance(
+            bank,
+            block,
+            study._observed(bank, block),
+            block.model(),
+            canopy_force_floor=0.003 if adaptive else None,
+        )
         velocity = truth[dynamics._V, i]
-        if i % 2 == 0:
+        if interval.aid and i % 10 == 0:
             bank = bank.observe_velocity(velocity, std=0.15)
         error = np.linalg.norm(bank.estimate().velocity - velocity)
-        # Allow one block of capsule prediction before the load is distinguishable.
-        assert error < (1.5 if i == 1 else 0.75)
-        if i == 5:
+        assert error < (1.5 if not adaptive and i == 5 else 0.75)
+        if duration == 5 and i == 25:
             assert bank.dominant.name == "chute/inflating"
+    assert i == 150
     assert bank.dominant.state_group == Phase.CHUTE
+
+
+def test_adaptive_intervals_preserve_samples_and_aiding_grid() -> None:
+    base = next(samples(Mission()))
+    loads = [10.0, 10.0, 10.0, 10.0, 11.0, 13.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0]
+    stream = [
+        replace(base, seconds=(i + 1) / 10, force=np.array([load, 0.0, 0.0]))
+        for i, load in enumerate(loads)
+    ]
+    batches = [tuple(stream[i : i + 3]) for i in range(0, len(stream), 3)]
+    fixed = list(study._intervals(iter(batches), adaptive=False))
+    assert [x.samples for x in fixed] == batches
+    adaptive = list(study._intervals(iter(batches), adaptive=True))
+    # One within-block rise, one at the boundary, then steady again.
+    assert [len(x.samples) for x in adaptive] == [3, 1, 1, 1, 1, 1, 1, 3]
+    assert [s for x in adaptive for s in x.samples] == stream
+    assert [x.samples[-1] for x in adaptive if x.aid] == [b[-1] for b in batches]
+
+
+def test_canopy_noise_is_local_to_steady_modes() -> None:
+    baseline = study._initial(Mission(), "ekf", False, estimate_inflation=True)
+    tuned = study._initial(
+        Mission(), "ekf", False, estimate_inflation=True, canopy_noise=1e-4
+    )
+    for a, b in zip(baseline.modes, tuned.modes, strict=True):
+        if a.process_noise is None:
+            assert b.process_noise is None
+            continue
+        assert b.process_noise is not None
+        if b.state_group == Phase.CHUTE:
+            assert b.process_noise(0.5)[3, 3] == pytest.approx(5e-5)
+        else:
+            np.testing.assert_array_equal(a.process_noise(0.5), b.process_noise(0.5))
+    for invalid in (0.0, -1.0, np.nan, np.inf):
+        with pytest.raises(ValueError):
+            study._initial(Mission(), "ekf", False, canopy_noise=invalid)
+        with pytest.raises(ValueError, match="force floor"):
+            study.run(Mission(), canopy_force_floor=invalid)

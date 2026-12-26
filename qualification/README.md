@@ -1075,6 +1075,98 @@ The instantaneous case reached 13.68 m/s peak error when deployment fell
 inside a half-second block. The model estimates interval drag and cannot
 resolve sub-block deployment timing.
 
+#### Resolve rapid loads and check canopy covariance
+
+Add `--adaptive-intervals` for blockwise replay at variable cadence. It
+works independently of `--estimate-inflation`. The bank buffers the usual
+block and checks the range of measured specific force magnitudes, including
+the preceding sample to catch a jump at a boundary. Above 1 m/s² it replays
+the entire block one IMU sample at a time. Each step uses its actual elapsed
+time for prediction, switching, noise integration and force correction.
+The next quiet block resumes normal batching. This test runs throughout
+flight and uses no phase labels. A direction change at constant magnitude
+does not trigger it. Decisions need a complete block, so the extra sample
+endpoints do not imply reduced online detection latency.
+
+Position/velocity and star fixes remain on the original block endpoints.
+RMS errors and `mean_pv_nees` use elapsed time weights. `mean_pv_nis`
+averages the six-component innovation score once per available fix.
+`peak_velocity_m_s` includes every new endpoint. The existing `pv_nees`
+and `pv_nis` are still the final state and last available fix scores.
+Use the phase summaries to compare runs whose adaptive grids differ.
+
+`--canopy-noise` controls the continuous white acceleration spectral
+density of the three steady canopy modes in m²/s³. It leaves the opening
+mode's drag diffusion and all entry models unchanged. The default remains
+0.005. The study requires positive noise because damping with zero
+excitation led to singular covariance during sensor conditioning.
+
+For a vertical descent, the accelerometer still measures a large support
+force after the canopy settles. With `--canopy-force-floor F`, the extra
+standard deviation for averaging is `F + 0.05 * abs(|reading| - |gravity|)`
+in m/s² while canopy is eligible. Elsewhere, or with this option omitted,
+it remains `0.03 + 0.05 * |reading|`. Its variance adds to the instrument
+covariance. This heuristic assumes nearly vertical terminal descent and
+applies to every competing mode at that gate. It can underestimate model
+error during a turn at constant load.
+
+```sh
+mkdir -p artifacts/canopy-fit
+for seed in 43 44; do
+  for duration in 0 2 5 9; do
+    out="artifacts/canopy-fit/$seed-$duration"
+    .venv-qualification/bin/python -m qualification.friendship_bank \
+      --powered --lifting --entry-models both --profile-noise --blind \
+      --estimate-inflation --adaptive-intervals --inflation-s "$duration" \
+      --canopy-noise 1e-5 --canopy-force-floor 0.003 \
+      --seed "$seed" --trace "$out.npz" > "$out.json"
+  done
+done
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/canopy-fit/43-2.npz --output artifacts/canopy-fit/plots
+```
+
+Open `canopy-consistency.png` for interval lengths and six-component
+position/velocity scores during opening and throughout descent. To isolate
+cadence, omit both noise options and compare with the same run without
+`--adaptive-intervals`. Use separate output directories.
+
+For seed 41, the original opening estimator and adaptive replay had
+identical position/velocity and star fix timestamps at all four durations.
+Peak errors include the extra endpoints. The slower ramp shows a tradeoff.
+
+| Inflation (s) | Original peak (m/s) | Adaptive peak (m/s) | Adaptive velocity RMS (m/s) |
+|---:|---:|---:|---:|
+| 0 | 13.68 | 0.55 | 0.053 |
+| 2 | 4.89 | 0.55 | 0.056 |
+| 5 | 0.52 | 0.34 | 0.057 |
+| 9 | 0.23 | 0.53 | 0.063 |
+
+A five-second sweep on seeds 41–42 tested steady densities 0.005,
+1e-4, 1e-5, 1e-6 and 1e-7. Velocity RMS changed by less than 0.0001 m/s
+below 1e-5. We used 1e-5 for the paired check and tested a 0.003 m/s²
+averaging floor to reduce the steady-load allowance.
+
+The table averages each flight's canopy score equally across the eight
+seed/duration pairs above. All use adaptive intervals with the same sensor
+draws within each pair. The second row changes only the steady density.
+The third also changes the load allowance.
+
+| Canopy settings | Position RMS (m) | Velocity RMS (m/s) | Accel RMS (m/s²) | Mean PV NEES | Mean PV NIS |
+|---|---:|---:|---:|---:|---:|
+| Original noise | 0.691 | 0.053 | 0.0277 | 1.96 | 5.61 |
+| Density 1e-5 | 0.519 | 0.039 | 0.0274 | 1.52 | 6.03 |
+| Density 1e-5 and floor 0.003 | 0.496 | 0.035 | 0.0059 | 2.75 | 6.10 |
+
+The combined setting slightly increased instantaneous-opening peak error
+(up to 0.62 m/s). For six further seeds 45–50 with durations 0, 4, 8, 0,
+4 and 8 seconds, mean velocity RMS was 0.031 m/s, mean NIS 6.21 and mean
+NEES 4.34. No early canopy selections occurred. NIS is close to the
+six-dimensional reference, but NEES ranged from 2.69 to 7.91 on those
+six runs. The posterior remains conservative on average. Reusing seeds
+across durations and sampling consecutive estimates creates dependence.
+These are tuning experiments on synthetic vertical descent, insufficient
+to establish calibration for other vehicles, wind or canopy oscillations.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains
@@ -1186,8 +1278,11 @@ done
 #### Reading the trace
 
 Open the compressed archive with `np.load(path, allow_pickle=False)`.
-Version 3 stores one row per completed navigation block in elapsed seconds.
-The plotter also reads versions 1 and 2. Version 3 adds the powered flag,
+Version 4 stores one row per completed navigation interval. It records
+`adaptive_intervals`, `canopy_noise` and `canopy_force_floor` (zero denotes
+the original load allowance). Adaptive grids can differ across seeds.
+Only combine traces with identical settings and epochs in an ensemble.
+The plotter also reads versions 1–3. Version 3 added the powered flag,
 truth Hamilton attitude in XYZW order and body rates in rad/s for powered
 trajectories. The scripted trajectory leaves body rates as NaN.
 The default mission has 7,503 blocks. Sensor truth and estimates use SI

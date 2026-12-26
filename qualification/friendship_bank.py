@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from itertools import batched, groupby
 from json import dumps
-from math import degrees, hypot, sqrt
+from math import degrees, hypot, isfinite, sqrt
 from pathlib import Path
 from typing import get_args
 
@@ -34,12 +34,18 @@ __all__ = ["PhaseScore", "Report", "run"]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PhaseScore(Score):
-    """Block RMS plus last-fix innovation and phase-end posterior errors."""
+    """Block errors with final and mean position/velocity consistency scores.
+
+    Mean NEES uses elapsed time weights. Mean NIS counts each fix once.
+    """
 
     pv_nis: float | None
     pv_nees: float
     attitude_nees: float
     peak_position_m: float
+    peak_velocity_m_s: float
+    mean_pv_nees: float
+    mean_pv_nis: float | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -59,6 +65,9 @@ class Report:
     deployment_s: float | None
     premature_canopy: bool
     estimate_inflation: bool = False
+    adaptive_intervals: bool = False
+    canopy_noise: float = flight._AIR_NOISE
+    canopy_force_floor: float | None = None
 
 
 class _Launch(eskf.SpecificForce):
@@ -194,7 +203,12 @@ def _initial(
     profile_noise: bool = False,
     entry_models: EntryModels = EntryModels.CSAC,
     estimate_inflation: bool = False,
+    canopy_noise: float = flight._AIR_NOISE,
 ) -> Bank:
+    # Steady drag damps velocity uncertainty. Without process excitation
+    # the profile-noise conditioning solve can lose positive definiteness.
+    if canopy_noise <= 0:
+        raise ValueError("steady canopy noise must be positive")
     nav = replay._initial_state(mission.seed)
     if profile_noise:
         stats = statistics(mission.profile, 1 / mission.hz)
@@ -203,7 +217,9 @@ def _initial(
         p = nav.covariance.copy()
         p[9:15, 9:15] = stats.initial_bias
         nav = replace(nav, covariance=p)
-    bank = flight._initial(drag=DragModel.IMM, entry_models=entry_models)
+    bank = flight._initial(
+        drag=DragModel.IMM, entry_models=entry_models, canopy_noise=canopy_noise
+    )
     modes = []
     for mode in bank.modes:
         model = mode.model
@@ -339,6 +355,30 @@ def _batches(
         yield from batched(history, stride)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Interval:
+    samples: tuple[Sample, ...]
+    aid: bool
+
+
+def _intervals(
+    batches: Iterator[tuple[Sample, ...]], *, adaptive: bool
+) -> Iterator[_Interval]:
+    """Resolve rapid load changes at sensor cadence, retaining aiding epochs."""
+    previous = None
+    for batch in batches:
+        if adaptive:
+            loads = [hypot(*s.force) for s in batch]
+            if previous is not None:
+                loads.insert(0, previous)
+            previous = loads[-1]
+            if max(loads) - min(loads) > 1.0:
+                for sample in batch[:-1]:
+                    yield _Interval(samples=(sample,), aid=False)
+                batch = batch[-1:]
+        yield _Interval(samples=batch, aid=True)
+
+
 def _dissipative(prior: Bank, posterior: Bank) -> Bank:
     """Reject updates implying propulsion by passive drag before the next prediction."""
 
@@ -366,6 +406,8 @@ def _advance(
     allowed: tuple[Phase, ...],
     model: _Launch,
     recorder: Recorder | None = None,
+    *,
+    canopy_force_floor: float | None = None,
 ) -> Bank:
     dt = block.dt
     burn = Phase.RETRO in allowed
@@ -413,8 +455,15 @@ def _advance(
         shared = integration.covariance @ h.T
         covariance = h @ shared
     if Phase.ENTRY in allowed:
-        # Allow for comparing an interval mean to the endpoint air load.
-        covariance += np.eye(3) * (0.03 + 0.05 * np.linalg.norm(reading)) ** 2
+        # At terminal descent a large, nearly constant support force
+        # balances gravity. Scale averaging uncertainty with the departure
+        # from that balance, retaining the instrument covariance above.
+        load = float(np.linalg.norm(reading))
+        if canopy_force_floor is not None and Phase.CHUTE in allowed:
+            allowance = canopy_force_floor + 0.05 * abs(load - hypot(*model.gravity))
+        else:
+            allowance = 0.03 + 0.05 * load
+        covariance += np.eye(3) * allowance**2
     source = (
         _SpecificForce(reading=reading, dt=dt, covariance=covariance)
         if burn
@@ -463,6 +512,9 @@ def run(
     entry_models: EntryModels = EntryModels.CSAC,
     estimate_inflation: bool = False,
     blind: bool = False,
+    adaptive_intervals: bool = False,
+    canopy_noise: float = flight._AIR_NOISE,
+    canopy_force_floor: float | None = None,
 ) -> Report:
     """Compare predictions with common EKF corrections.
 
@@ -472,12 +524,28 @@ def run(
     Set estimate_inflation to let uncertain exposed area compete with steady
     drag. The mission inflation duration is used only to generate truth.
 
+    Adaptive intervals use sensor cadence on blocks spanning more than
+    1 m/s² in specific force magnitude. Aiding stays on the original grid.
+    canopy_noise sets positive steady canopy acceleration noise density in m²/s³.
+    Set canopy_force_floor in m/s² to scale averaging uncertainty with
+    departure from gravity balance when canopy hypotheses are eligible.
+
     Set trace to write a compressed NumPy archive of block diagnostics on
     completion. An existing file at that path is replaced.
     """
+    if canopy_force_floor is not None and (
+        not isfinite(canopy_force_floor) or canopy_force_floor <= 0
+    ):
+        raise ValueError("canopy force floor must be finite and positive")
     entry_models = EntryModels(entry_models)
     bank = _initial(
-        mission, algorithm, square_root, profile_noise, entry_models, estimate_inflation
+        mission,
+        algorithm,
+        square_root,
+        profile_noise=profile_noise,
+        entry_models=entry_models,
+        estimate_inflation=estimate_inflation,
+        canopy_noise=canopy_noise,
     )
     recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission.seed)
@@ -486,12 +554,16 @@ def run(
     premature = False
     state = bank.estimate()
     batches = _batches(mission, capture_bias=recorder is not None, blind=blind)
-    for phase, history in groupby(batches, key=lambda batch: batch[-1].phase):
+    intervals = _intervals(batches, adaptive=adaptive_intervals)
+    for phase, history in groupby(
+        intervals, key=lambda interval: interval.samples[-1].phase
+    ):
         count = fixes = stars = 0
-        peak = 0.0
+        peak = peak_velocity = integrated_nees = total_nis = 0.0
         nis = None
         duration = angle = accel = position = velocity = 0.0
-        for batch in history:
+        for interval in history:
+            batch = interval.samples
             count += len(batch)
             block = _Block(
                 start=state,
@@ -511,9 +583,16 @@ def run(
             delta = reconstructed - truth / dt
             accel += dt * float(delta @ delta)
             allowed = _observed(bank, block) if blind else _scheduled(bank, sample)
-            bank = _advance(bank, block, allowed, model, recorder)
+            bank = _advance(
+                bank,
+                block,
+                allowed,
+                model,
+                recorder,
+                canopy_force_floor=canopy_force_floor,
+            )
             air = Phase.ENTRY in allowed
-            fix = aiding.fix(sample)
+            fix = aiding.fix(sample) if interval.aid else None
             if fix is not None:
                 prior = bank.estimate()
                 innovation = np.concatenate(
@@ -523,6 +602,7 @@ def run(
                     np.repeat([3.0**2, 0.15**2], 3)
                 )
                 nis = imu.score(innovation, innovation_covariance)
+                total_nis += nis
                 if recorder:
                     recorder.pv = np.linalg.solve(
                         np.linalg.cholesky(innovation_covariance), innovation
@@ -534,7 +614,7 @@ def run(
                 if air:
                     bank = _dissipative(before_fix, bank)
                 fixes += 1
-            star = aiding.star(sample)
+            star = aiding.star(sample) if interval.aid else None
             if star is not None:
                 if recorder:
                     recorder.tracker(bank.estimate(), star, 0.005)
@@ -544,6 +624,10 @@ def run(
                     bank = _dissipative(before_star, bank)
                 stars += 1
             state = bank.estimate()
+            pv_error = np.concatenate(
+                [sample.position - state.position, sample.velocity - state.velocity]
+            )
+            nees = imu.score(pv_error, state.covariance[:6, :6])
             if recorder:
                 recorder.record(
                     sample=sample,
@@ -553,6 +637,8 @@ def run(
                     dt=dt,
                     acceleration=truth / dt,
                     reconstructed=reconstructed,
+                    pv_error=pv_error,
+                    pv_nees=nees,
                 )
             weights = dict.fromkeys(Phase, 0.0)
             for mode in bank.modes:
@@ -584,23 +670,21 @@ def run(
                 deployment = t
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
             angle += dt * float((estimate.inv() * sample.attitude).magnitude() ** 2)
-            offset = float(np.linalg.norm(sample.position - state.position))
+            integrated_nees += dt * nees
+            offset = float(np.linalg.norm(pv_error[:3]))
+            speed_error = float(np.linalg.norm(pv_error[3:]))
             peak = max(peak, offset)
+            peak_velocity = max(peak_velocity, speed_error)
             position += dt * offset**2
-            velocity += dt * float(np.sum((sample.velocity - state.velocity) ** 2))
+            velocity += dt * speed_error**2
         np.linalg.cholesky(state.covariance)
         results.append(
             PhaseScore(
                 pv_nis=nis,
-                pv_nees=imu.score(
-                    np.concatenate(
-                        [
-                            sample.position - state.position,
-                            sample.velocity - state.velocity,
-                        ]
-                    ),
-                    state.covariance[:6, :6],
-                ),
+                pv_nees=nees,
+                peak_velocity_m_s=peak_velocity,
+                mean_pv_nees=integrated_nees / duration,
+                mean_pv_nis=total_nis / fixes if fixes else None,
                 attitude_nees=imu.score(
                     (estimate.inv() * sample.attitude).as_rotvec(),
                     state.covariance[6:9, 6:9],
@@ -627,6 +711,9 @@ def run(
             profile_noise=profile_noise,
             entry_models=entry_models,
             blind=blind,
+            adaptive_intervals=adaptive_intervals,
+            canopy_noise=canopy_noise,
+            canopy_force_floor=canopy_force_floor,
         )
     return Report(
         entry_models=entry_models,
@@ -642,6 +729,9 @@ def run(
         deployment_s=deployment,
         premature_canopy=premature,
         estimate_inflation=estimate_inflation,
+        adaptive_intervals=adaptive_intervals,
+        canopy_noise=canopy_noise,
+        canopy_force_floor=canopy_force_floor,
     )
 
 
@@ -665,6 +755,22 @@ def _main() -> None:
         "--estimate-inflation",
         action="store_true",
         help="Compete an opening canopy against steady drag models",
+    )
+    parser.add_argument(
+        "--adaptive-intervals",
+        action="store_true",
+        help="Resolve rapid load changes at IMU cadence",
+    )
+    parser.add_argument(
+        "--canopy-noise",
+        type=float,
+        default=flight._AIR_NOISE,
+        help="Steady canopy CWCA spectral density in m²/s³",
+    )
+    parser.add_argument(
+        "--canopy-force-floor",
+        type=float,
+        help="Scale load uncertainty from gravity balance with this minimum standard deviation in m/s²",
     )
     parser.add_argument("--square-root", action="store_true")
     parser.add_argument(
@@ -726,6 +832,9 @@ def _main() -> None:
                 trace=args.trace,
                 entry_models=args.entry_models,
                 blind=args.blind,
+                adaptive_intervals=args.adaptive_intervals,
+                canopy_noise=args.canopy_noise,
+                canopy_force_floor=args.canopy_force_floor,
                 estimate_inflation=args.estimate_inflation,
                 profile_noise=args.profile_noise,
             )

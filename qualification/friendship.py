@@ -123,6 +123,7 @@ def _air(coefficient: float) -> LayeredAtmosphere:
 
 
 _DRAG = 0.002
+_AIR_NOISE = 0.005
 _CAPSULE = _air(_DRAG)
 _VECTOR = replace(
     _CAPSULE,
@@ -481,7 +482,8 @@ def _initial(
     *,
     drag: DragModel = DragModel.FIXED,
     entry_models: EntryModels = EntryModels.CSAC,
-    air_noise: float = 0.005,
+    air_noise: float = _AIR_NOISE,
+    canopy_noise: float | None = None,
     accel_std: float = 0.0,
     gyro_std: float = 0.0,
 ) -> Bank:
@@ -513,7 +515,12 @@ def _initial(
             enter = burn
         elif phase in (Phase.ENTRY, Phase.CHUTE):
             if phase == Phase.CHUTE or entry_models != EntryModels.CVAC:
-                modes.extend(_air_modes(phase, nav, drag, air_noise))
+                density = (
+                    canopy_noise
+                    if phase == Phase.CHUTE and canopy_noise is not None
+                    else air_noise
+                )
+                modes.extend(_air_modes(phase, nav, drag, density))
             if phase == Phase.ENTRY and entry_models != EntryModels.CSAC:
                 modes.extend(_vector_modes(nav, air_noise))
             continue
