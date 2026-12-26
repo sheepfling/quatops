@@ -31,6 +31,7 @@ _COLORS = [
     "#704490",
     "#a074b9",
     "#deabd2",
+    "#c53872",
 ]
 _GROUPS = [
     "Position · m",
@@ -556,6 +557,70 @@ class _Report:
                 ax.legend(fontsize=8, ncols=3)
         self.save(fig, "parameters")
 
+    def deployment(self) -> None:
+        d = self.data
+        opening = d["modes"] == "chute/inflating"
+        if not opening.any():
+            return
+        fig = self.page(
+            "Canopy opening and handoff",
+            "Time zero is the first block ending under canopy. Drag estimates are conditional on the opening mode while its probability exceeds 1%.",
+        )
+        time = d["seconds"]
+        t = time - time[np.flatnonzero(d["phase"] == "chute")[0]]
+        window = (-2 <= t) & (t <= max(12, float(d["inflation_s"]) + 5))
+        t = t[window]
+        canopy = np.char.startswith(d["modes"], "chute/")
+        mass = d["posterior"][window][:, opening].ravel()
+        steady = d["posterior"][window][:, canopy & ~opening].sum(axis=1)
+        probability, drag, acceleration, velocity = fig.subplots(2, 2).flat
+        probability.stackplot(
+            t,
+            1 - mass - steady,
+            mass,
+            steady,
+            labels=["Entry", "Opening", "Steady canopy"],
+            colors=[_TEAL, _COLORS[-1], _COLORS[6]],
+            step="post",
+        )
+        probability.set(title="Posterior probability", ylim=(0, 1))
+        probability.legend(ncols=3, loc="upper center", bbox_to_anchor=(0.5, -0.12))
+        estimate = np.where(
+            mass > 0.01, d["parameters"][window][:, opening, 0].ravel(), np.nan
+        )
+        band = 3 * d["parameter_std"][window][:, opening, 0].ravel()
+        drag.fill_between(
+            t, estimate - band, estimate + band, color=_COLORS[-1], alpha=0.2
+        )
+        drag.plot(t, estimate, color=_COLORS[-1], marker=".", label="Estimate ±3σ")
+        drag.axhline(
+            flight.CANOPY_DRAG, color=_INK, ls="--", label="Fully open nominal"
+        )
+        drag.set_title("Effective drag · m²/kg")
+        drag.legend(loc="lower right")
+        for key, label, color in [
+            ("acceleration", "Truth", _INK),
+            ("model_acceleration", "IMM prior", _ORANGE),
+            ("imu_acceleration", "IMU", _TEAL),
+        ]:
+            acceleration.plot(
+                t, np.linalg.norm(d[key][window], axis=1), label=label, color=color
+            )
+        acceleration.set(
+            title="Mean net acceleration magnitude · m/s²", xlabel="Relative seconds"
+        )
+        acceleration.legend()
+        velocity.plot(
+            t, np.linalg.norm(d["error"][window, 3:6], axis=1), color=_INK, marker="."
+        )
+        velocity.set(title="Velocity error magnitude · m/s", xlabel="Relative seconds")
+        for ax in fig.axes:
+            ax.set_xlim(t[0], t[-1])
+            ax.grid(axis="y", alpha=0.2)
+        for ax in (acceleration, velocity):
+            ax.set_ylim(bottom=0)
+        self.save(fig, "deployment")
+
     def competition(self) -> None:
         d = self.data
         vector = np.char.startswith(d["modes"], "entry/cvac/")
@@ -772,6 +837,7 @@ def render(
         report.errors()
         report.modes()
         report.competition()
+        report.deployment()
         report.parameters()
         single = _scores(data)
         report.consistency(single, 1)

@@ -985,7 +985,7 @@ Omit `--powered` to return to the original ascent and circular orbit.
 - **Limits.** The model omits J2, winds, continuous inertia changes,
   actuator saturation, aerodynamic torques, structural dynamics and
   parachute swing. The truth model ramps canopy drag when requested.
-  The estimator still assumes fully developed drag. Sensor outages are
+  The default estimator assumes fully developed drag. Sensor outages are
   synthetic and the sensor-gated bank still assumes a launch prior.
 
 The [dynamics tests](tests/test_flight_dynamics.py) check state continuity
@@ -1013,6 +1013,68 @@ Averaging free fall and thrust in that block drove the estimated mass
 and bias off course. Splitting at the measured load change reduced
 retrofire velocity RMS from 1.747 to 0.127 m/s on that replay.
 
+#### Estimate parachute deployment
+
+Add `--estimate-inflation` to let an opening canopy compete with the
+three steady canopy hypotheses. In Python use `run(mission, blind=True,
+estimate_inflation=True)`. The independent `--inflation-s` option sets
+the simulated ramp duration. The estimator receives neither its duration
+nor its onset in the sensor-gated run.
+
+```sh
+mkdir -p artifacts/opening
+for seed in 41 42 43 44; do
+  .venv-qualification/bin/python -m qualification.friendship_bank \
+    --powered --lifting --entry-models both --profile-noise --blind \
+    --inflation-s 5 --estimate-inflation --seed "$seed" \
+    --trace "artifacts/opening/$seed.npz" > "artifacts/opening/$seed.json"
+done
+.venv-qualification/bin/python -m qualification.flight_plots artifacts/opening/4*.npz --output artifacts/opening/plots
+```
+
+Open `deployment.png` to see the handoff, estimated drag, acceleration
+and velocity error. The plot aligns to the first block ending under canopy.
+The JSON `deployment_s` measures time from simulated onset to 90% combined
+canopy probability, including the opening mode. It measures detection,
+not time to full inflation.
+
+The mixed bank gains a thirteenth mode, `chute/inflating`. Phase prior
+mass stays fixed. This mode inherits navigation, starts with capsule drag
+(0.002 ± 0.0005 m²/kg) and retains its own drag history. It estimates
+effective drag with a random walk of 0.01 m²/kg per √s. Each perturbation
+acts over the whole block. The integrator's drag sensitivity propagates
+its covariance into position and velocity so the force update corrects
+the same interval. While canopy is eligible, scalar models approximate
+the interval mean load at the midpoint by stepping back from the predicted
+endpoint. The steady hypotheses regain probability as drag stabilizes.
+This model allows fluctuations in exposed area and imposes no opening curve.
+
+For the control, omit `--estimate-inflation` and change the output directory.
+The powered five-second runs had identical truth and observation epochs
+in each pair. Ranges cover four sensor draws on one trajectory.
+
+| Canopy metric | Steady hypotheses only | With opening mode and midpoint load |
+|---|---:|---:|
+| Velocity RMS (m/s) | 1.791–1.795 | 0.053–0.061 |
+| Velocity RMS over first ten block endpoints (m/s) | 11.93–11.95 | 0.20–0.27 |
+| Peak velocity error (m/s) | 35.17–35.18 | 0.43–0.71 |
+| Position RMS (m) | 2.28–2.62 | 0.69–0.97 |
+| Detection delay (s) | 1.2 | 0.7 |
+| Mean position/velocity NIS at fixes | 17.23–17.56 | 5.54–5.78 |
+| Mean position/velocity NEES at block endpoints | 18.08–22.19 | 2.00–3.15 |
+
+Neither bank selected canopy early. Both statistics have six components.
+The low NEES suggests conservative covariance. These correlated samples
+do not establish statistical calibration. With the opening mode alone
+and the original endpoint load, velocity RMS was 0.297–0.309 m/s.
+
+**Fast openings remain difficult.** Holding the estimator fixed and
+varying only truth duration on seed 41 gave velocity RMS of 0.608, 0.237
+and 0.061 m/s for instantaneous, two-second and nine-second inflation.
+The instantaneous case reached 13.68 m/s peak error when deployment fell
+inside a half-second block. The model estimates interval drag and cannot
+resolve sub-block deployment timing.
+
 ### Compete CSAC and CVAC through lifting entry
 
 Start with a continuous one-orbit replay. The original default remains
@@ -1029,7 +1091,7 @@ hypotheses. For a ballistic control omit only `--lifting` and use a new
 trace path. To compare families on the same sensor history, vary only
 `--entry-models` among `csac`, `cvac` and `both`.
 
-- **Aerodynamics.** The mixed bank has 12 hypotheses. Each family has
+- **Aerodynamics.** The baseline mixed bank has 12 hypotheses. Each family has
   constant, restoring and adaptive coefficient dynamics. The transition
   policy allocates probability by phase first and splits new entry mass
   equally between families. CSAC estimates positive drag. CVAC estimates
@@ -1081,7 +1143,7 @@ mass over entry blocks between 80 and 30 km ranged from 99.2% to 99.8%.
 The seed-41 ballistic control averaged 0.027% there. All four lifting
 runs reached sea level without premature canopy selection. Velocity RMS
 was 0.174–0.185 m/s in entry and 1.64–1.65 m/s under canopy. The latter
-includes deployment, when the estimator still assumes fully developed drag.
+includes deployment, with only steady canopy hypotheses enabled.
 These trials exercise model discrimination on one synthetic trajectory.
 
 ### Plot a flight

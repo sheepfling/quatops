@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from itertools import batched, groupby
 from json import dumps
 from math import degrees, hypot, sqrt
@@ -57,6 +58,7 @@ class Report:
     drag_s: float | None
     deployment_s: float | None
     premature_canopy: bool
+    estimate_inflation: bool = False
 
 
 class _Launch(eskf.SpecificForce):
@@ -121,12 +123,34 @@ class _ConditionalReading(MeasurementModel):
 class _AirReading(MeasurementModel):
     reading: np.ndarray
 
-    @staticmethod
-    def _load(point: eskf.Nominal) -> ForceEvaluation | None:
+    midpoint_s: float = 0.0
+
+    def _load(self, point: eskf.Nominal) -> ForceEvaluation | None:
         if "vtc_v" in point.parameters:
             return flight._VECTOR.evaluate(point, 0.0)
         if "drag" in point.parameters:
-            return flight._CAPSULE.evaluate(point, 0.0)
+            end = flight._CAPSULE.evaluate(point, 0.0)
+            h = self.midpoint_s
+            if not h:
+                return end
+            # Back up half a block using the predicted net acceleration.
+            # Differentiate through the velocity change as drag rises.
+            gravity = flight._GRAVITY.evaluate(point, 0.0)
+            mid = replace(
+                point,
+                position=tuple(
+                    np.asarray(point.position) - h * np.asarray(point.velocity)
+                ),
+                velocity=tuple(
+                    np.asarray(point.velocity)
+                    - h * (end.acceleration + gravity.acceleration)
+                ),
+            )
+            load = flight._CAPSULE.evaluate(mid, 0.0)
+            jacobian = load.jacobian.copy()
+            jacobian[:, 3:6] -= h * load.jacobian[:, :3]
+            jacobian -= h * load.jacobian[:, 3:6] @ (end.jacobian + gravity.jacobian)
+            return ForceEvaluation(acceleration=load.acceleration, jacobian=jacobian)
         return None
 
     def residual(self, point: eskf.Nominal) -> np.ndarray:
@@ -148,12 +172,28 @@ class _AirReading(MeasurementModel):
         return h
 
 
+class _Inflating(TranslationalDynamics):
+    """Estimate effective canopy drag over each IMU interval.
+
+    A random change in exposed area acts throughout the interval. Propagate
+    its uncertainty through the same sensitivity as the drag parameter so
+    the force observation can correct the accompanying velocity change.
+    """
+
+    def __call__(self, state: eskf.Nominal, dt: float) -> eskf.TranslationStep:
+        step = super().__call__(state, dt)
+        sensitivity = step.jacobian[:, -1]
+        variance = 0.01**2 * dt
+        return replace(step, noise=variance * np.outer(sensitivity, sensitivity))
+
+
 def _initial(
     mission: Mission,
     algorithm: MotionAlgorithm,
     root: bool,
     profile_noise: bool = False,
     entry_models: EntryModels = EntryModels.CSAC,
+    estimate_inflation: bool = False,
 ) -> Bank:
     nav = replay._initial_state(mission.seed)
     if profile_noise:
@@ -177,6 +217,21 @@ def _initial(
                 mode,
                 state=mode.enter(nav) if mode.enter else nav,
                 model=model,
+                algorithm=algorithm,
+                square_root=root,
+            )
+        )
+    if estimate_inflation:
+        # Separate group so fully open modes cannot mix their drag into a
+        # newly opening canopy. Carry navigation across the transition.
+        enter = partial(flight._CAPSULE.air.initialize, prior=np.array([[0.0005**2]]))
+        modes.append(
+            Mode(
+                name="chute/inflating",
+                model=_Inflating(forces=[flight._GRAVITY, flight._CANOPY], substeps=4),
+                state=enter(nav),
+                enter=enter,
+                probability=0.0,
                 algorithm=algorithm,
                 square_root=root,
             )
@@ -363,7 +418,14 @@ def _advance(
     source = (
         _SpecificForce(reading=reading, dt=dt, covariance=covariance)
         if burn
-        else _AirReading(reading=reading, covariance=covariance)
+        else _AirReading(
+            reading=reading,
+            covariance=covariance,
+            midpoint_s=dt / 2
+            if Phase.CHUTE in allowed
+            and any(isinstance(m.model, _Inflating) for m in bank.modes)
+            else 0.0,
+        )
     )
     if integration is None:
         return _dissipative(
@@ -399,6 +461,7 @@ def run(
     profile_noise: bool = False,
     trace: Path | None = None,
     entry_models: EntryModels = EntryModels.CSAC,
+    estimate_inflation: bool = False,
     blind: bool = False,
 ) -> Report:
     """Compare predictions with common EKF corrections.
@@ -406,11 +469,16 @@ def run(
     Choose scalar, vector or competing entry models. With blind=True the
     bank uses estimated altitude, prior mode and IMU load for eligibility.
 
+    Set estimate_inflation to let uncertain exposed area compete with steady
+    drag. The mission inflation duration is used only to generate truth.
+
     Set trace to write a compressed NumPy archive of block diagnostics on
     completion. An existing file at that path is replaced.
     """
     entry_models = EntryModels(entry_models)
-    bank = _initial(mission, algorithm, square_root, profile_noise, entry_models)
+    bank = _initial(
+        mission, algorithm, square_root, profile_noise, entry_models, estimate_inflation
+    )
     recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission.seed)
     results = []
@@ -573,6 +641,7 @@ def run(
         drag_s=drag,
         deployment_s=deployment,
         premature_canopy=premature,
+        estimate_inflation=estimate_inflation,
     )
 
 
@@ -591,6 +660,11 @@ def _main() -> None:
         "--matrix",
         action="store_true",
         help="Run every prediction rule in both covariance forms",
+    )
+    parser.add_argument(
+        "--estimate-inflation",
+        action="store_true",
+        help="Compete an opening canopy against steady drag models",
     )
     parser.add_argument("--square-root", action="store_true")
     parser.add_argument(
@@ -652,6 +726,7 @@ def _main() -> None:
                 trace=args.trace,
                 entry_models=args.entry_models,
                 blind=args.blind,
+                estimate_inflation=args.estimate_inflation,
                 profile_noise=args.profile_noise,
             )
             print(dumps(asdict(report), allow_nan=False), flush=True)

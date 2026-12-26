@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from qualification import _flight_dynamics as dynamics
 from qualification import flight_plots, friendship
 from qualification import friendship_bank as study
 from qualification._preintegration import Integration
@@ -14,6 +15,7 @@ from qualification.friendship import EntryModels, Phase
 from qualification.friendship_imu import Mission, samples
 from quatops.python import hamilton
 from quatops_estimation.filtering import MotionAlgorithm
+from quatops_estimation.imm import Bank
 
 
 @pytest.mark.parametrize("profile_noise", [False, True])
@@ -98,8 +100,11 @@ def test_launch_predictions(algorithm: MotionAlgorithm, profile_noise: bool) -> 
     )
 
 
-@pytest.mark.parametrize("family", [EntryModels.CSAC, EntryModels.CVAC])
-def test_body_drag_jacobian(family: EntryModels) -> None:
+@pytest.mark.parametrize(
+    ("family", "midpoint_s"),
+    [(EntryModels.CSAC, 0.0), (EntryModels.CVAC, 0.0), (EntryModels.CSAC, 0.25)],
+)
+def test_body_drag_jacobian(family: EntryModels, midpoint_s: float) -> None:
     bank = study._initial(Mission(), "ekf", False, entry_models=family)
     capsule = next(m for m in bank.modes if friendship._phase(m) == Phase.ENTRY)
     state = replace(
@@ -108,7 +113,9 @@ def test_body_drag_jacobian(family: EntryModels) -> None:
         velocity=(-85.0, 485.0, 2.0),
         attitude=hamilton.from_rotvec([0.2, 0.3, -0.8]),
     )
-    reading = study._AirReading(reading=np.zeros(3), covariance=np.eye(3))
+    reading = study._AirReading(
+        reading=np.zeros(3), covariance=np.eye(3), midpoint_s=midpoint_s
+    )
     jac = reading.jacobian(state)
     for i in range(state.dimension):
         delta = np.eye(state.dimension)[i] * (0.01 if i < 3 else 1e-6)
@@ -223,3 +230,72 @@ def test_entry_competition_on_independent_force(
     post = study._advance(bank, block, study._observed(bank, block), block.model())
     mass = sum(m.probability for m in post.modes if "vtc_v" in m.state.parameters)
     assert mass > 0.9 if lifting else mass < 0.1
+
+
+def _descending(algorithm: MotionAlgorithm, root: bool, altitude: float) -> Bank:
+    bank = study._initial(Mission(), algorithm, root, estimate_inflation=True)
+    capsule = next(m for m in bank.modes if friendship._phase(m) == Phase.ENTRY)
+    radius = friendship._R + altitude
+    state = replace(
+        capsule.state,
+        position=(radius, 0.0, 0.0),
+        velocity=(-70.0, friendship._SPIN * radius, 0.0),
+        attitude=(1.0, 0.0, 0.0, 0.0),
+        covariance=np.diag([1e-8] * 15 + [1e-9]),
+    )
+    return replace(
+        bank,
+        modes=tuple(
+            replace(
+                m,
+                probability=float(m is capsule),
+                state=state if m is capsule else m.state,
+            )
+            for m in bank.modes
+        ),
+    )
+
+
+@pytest.mark.parametrize("algorithm", ["ekf", "ckf", "ukf", "hybrid"])
+@pytest.mark.parametrize("root", [False, True])
+def test_opening_from_partial_drag(algorithm: MotionAlgorithm, root: bool) -> None:
+    # Default mission declares instantaneous deployment. Supply a partial
+    # load independently, without a deployment epoch or a truth ramp.
+    altitude = 3600.0
+    bank = _descending(algorithm, root, altitude)
+    dt = 0.1
+    load = 0.006 * friendship._CAPSULE.density(altitude) * 70**2
+    block = study._Block(
+        start=bank.estimate(), dt=dt, impulse=np.array([load * dt, 0.0, 0.0])
+    )
+    post = study._advance(bank, block, study._observed(bank, block), block.model())
+    assert post.dominant.name == "chute/inflating"
+    assert post.dominant.probability > 0.9
+    assert post.dominant.state.parameters["drag"] == pytest.approx(0.006, rel=0.1)
+    assert post.estimate().velocity[0] == pytest.approx(
+        -70.0 + dt * (load - 9.8), abs=0.15
+    )
+    np.linalg.cholesky(post.estimate().covariance)
+
+
+def test_canopy_handoff_with_interval_impulses() -> None:
+    bank = _descending("ekf", False, 3000.0)
+    nav = bank.estimate()
+    # No angular rate or control torque. World and sensor axes remain aligned.
+    start = dynamics.initial()
+    start[:3] = nav.position
+    start[3:6] = nav.velocity
+    arc = dynamics._arc(start, Phase.CHUTE, friendship.Conditions(inflation_s=5), 500)
+    truth = arc.evaluate(np.arange(0.0, 15.5, 0.5))
+    for i, impulse in enumerate(np.diff(truth[dynamics._DV], axis=1).T, 1):
+        block = study._Block(start=bank.estimate(), dt=0.5, impulse=impulse)
+        bank = study._advance(bank, block, study._observed(bank, block), block.model())
+        velocity = truth[dynamics._V, i]
+        if i % 2 == 0:
+            bank = bank.observe_velocity(velocity, std=0.15)
+        error = np.linalg.norm(bank.estimate().velocity - velocity)
+        # Allow one block of capsule prediction before the load is distinguishable.
+        assert error < (1.5 if i == 1 else 0.75)
+        if i == 5:
+            assert bank.dominant.name == "chute/inflating"
+    assert bank.dominant.state_group == Phase.CHUTE
