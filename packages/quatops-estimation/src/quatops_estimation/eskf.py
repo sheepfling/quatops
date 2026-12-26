@@ -595,11 +595,12 @@ def predict_motion(
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class MotionDynamics:
-    """Propagated nominal point, optional analytic transition and additive step Q."""
+    """Propagated point, transition, additive Q and held gyro input sensitivity."""
 
     point: Nominal
     transition: np.ndarray | None
     noise: np.ndarray
+    gyro_jacobian: np.ndarray | None = None
 
 
 def advance(
@@ -648,13 +649,14 @@ def motion_dynamics(
     size = state.dimension
     step = hamilton.from_rotvec(rotvec)
     point = advance(state, translation, step)
-    rate_map = dt * np.asarray(hamilton.so3_right_jacobian(rotvec))
     start = (
         size - len(state.parameters)
         if translation.residual_acceleration is None
         else _SIZE
     )
     rows = [*range(6), *range(start, size)]
+    response = np.zeros((size, 3))
+    response[_ANGLE] = dt * np.asarray(hamilton.so3_right_jacobian(rotvec))
     phi = None
     if isinstance(translation, TranslationStep):
         if translation.jacobian.shape[1] != size:
@@ -662,27 +664,21 @@ def motion_dynamics(
                 "translation Jacobian must match the state's error dimension"
             )
         phi = np.eye(size)
+        if translation.gyro_jacobian is not None:
+            response[rows] = translation.gyro_jacobian
         phi[rows] = translation.jacobian
         phi[_ANGLE, _ANGLE] = np.asarray(hamilton.to_rotation_matrix(step)).T
-        phi[_ANGLE, _GYRO] = -rate_map
+        phi[_ANGLE, _GYRO] = -response[_ANGLE]
     p = np.zeros((size, size))
-    if (
-        isinstance(translation, TranslationStep)
-        and translation.gyro_jacobian is not None
-    ):
-        joint = np.zeros((size, 3))
-        joint[rows] = translation.gyro_jacobian
-        joint[_ANGLE] = rate_map
-        p += gyro_std**2 * (joint @ joint.T)
-    else:
-        p[_ANGLE, _ANGLE] += gyro_std**2 * (rate_map @ rate_map.T)
+    if gyro_std:
+        p += gyro_std**2 * (response @ response.T)
     p[_ACCEL, _ACCEL] += dt * accel_walk_std**2 * np.eye(3)
     p[_GYRO, _GYRO] += dt * gyro_walk_std**2 * np.eye(3)
     if translation.noise is not None:
         p[np.ix_(rows, rows)] += translation.noise
     if process_noise is not None:
         _add_process_noise(p, process_noise, dt, state)
-    return MotionDynamics(point=point, transition=phi, noise=p)
+    return MotionDynamics(point=point, transition=phi, noise=p, gyro_jacobian=response)
 
 
 def _observe(

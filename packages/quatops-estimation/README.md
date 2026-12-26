@@ -806,6 +806,54 @@ controls or noise strengths change. Before switching to IMU prediction,
 remove model parameters and drop net acceleration unless you have explicitly
 converted it into a residual relative to the IMU.
 
+### Estimate body rates through gyro outages
+
+Use the ordinary gyro-driven predictor when the IMU supplies the rotation
+increment. To predict through gaps, initialize latent body rates and use the
+gyro as a measurement exactly once. This example uses a rotating thrust load
+so angular uncertainty also affects velocity and position.
+
+```python
+from quatops_estimation.angular import BodyRate, ConstantRate, RigidBody
+from quatops_estimation.forces import BodyThrust, TranslationalDynamics
+from quatops_estimation.imm import Bank, Mode
+
+drift = ConstantRate(spectral_density=1e-5)
+turn = RigidBody(inertia=(2., 3., 4.), torque=(0., 0., 2.), spectral_density=1e-5)
+laws = {"drift": drift, "turn": turn}
+load = TranslationalDynamics(forces=[BodyThrust(thrust=(3., 0., 0.), mass=2.)])
+
+def enter_rates(state: eskf.State) -> eskf.State:
+    return drift.initialize(state, rate=(0., 0., 0.), prior=0.01 * np.eye(3))
+
+rates = Bank(modes=tuple(
+    Mode(name=name, state=enter_rates(base), model=load, probability=0.5,
+         enter=enter_rates, state_group="rates")
+    for name in laws
+))
+rates = rates.predict_angular(
+    rotation=lambda mode: laws[mode.name], transition=[[.99, .01], [.01, .99]],
+    dt=.02, gyro_walk_std=.0002, accel_walk_std=.001,
+)
+# Omit this update when the sensor is unavailable.
+rates = rates.update(BodyRate(gyro=(0., 0., .01), covariance=1e-4 * np.eye(3)))
+```
+
+The two modes share `omega_x`, `omega_y`, `omega_z` in rad/s. For
+`ConstantAngularAcceleration`, provide an additional `acceleration` vector
+in rad/s² and a 6×6 rate then acceleration prior. Give that layout its own
+state group and entry rule. Cross-group switches retain the 15-state
+navigation marginal. Initialize any translation parameters before angular
+ones. Reserve `omega_*` and `alpha_*` for the angular law.
+
+This path supports full covariance EKF prediction with analytic translation
+derivatives. Angular noise uses a local white acceleration or jerk chain.
+The predictor holds the midpoint body rate through the translation step.
+Split long intervals and changes in torque. For a custom law subclass
+`AngularModel` and supply acceleration and its local Jacobian. See the
+[rotating thrust and dropout tests](tests/test_angular.py).
+
+
 ### Vehicle motion models
 
 Use `eskf.predict_motion` when a vehicle model owns the position and velocity

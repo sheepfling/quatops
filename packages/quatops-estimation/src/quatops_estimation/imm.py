@@ -1,6 +1,6 @@
 """Interacting multiple models for local-error Hamilton navigation estimates."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from math import isfinite
@@ -15,6 +15,7 @@ from . import eskf, filtering
 from ._filter import components, covariance, vector
 from ._mixing import mix, reweight, transition_mass, validate
 from ._sigma import root
+from .angular import AngularModel
 from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
 from .inference import Estimate, Rule, Update
 from .measurements import GpsPosition, MeasurementModel, StarTracker, WorldVelocity
@@ -260,26 +261,12 @@ class Bank:
         in seconds for schedules and on_transition for a mass snapshot. Use identity
         without switching. Gyro and bias noise units follow eskf.predict_motion.
         """
-        mass = transition_mass(
-            self.modes,
-            transition,
-            self.switching,
-            dt=dt,
-            start=start,
-            on_transition=on_transition,
-        )
         modes: list[Mode] = []
-        for destination, column in zip(self.modes, mass.T, strict=True):
-            total = float(column.sum())
-            if not total:
-                modes.append(replace(destination, probability=0.0))
+        for destination in self._mixed(transition, start, on_transition, dt):
+            if not destination.probability:
+                modes.append(destination)
                 continue
-            states = [
-                _incoming(destination, source)
-                for source, w in zip(self.modes, column, strict=True)
-                if w > 0
-            ]
-            mixed = _mix(states, column[column > 0] / total)
+            mixed = destination.state
             if isinstance(destination.model, eskf.MotionModel):
                 propagate = partial(
                     filtering.predict,
@@ -308,7 +295,76 @@ class Bank:
                     gyro_walk_std=gyro_walk_std,
                     accel_walk_std=accel_walk_std,
                 )
-            modes.append(replace(destination, state=predicted, probability=total))
+            modes.append(replace(destination, state=predicted))
+        return replace(self, modes=tuple(modes))
+
+    def _mixed(
+        self,
+        transition: ArrayLike | None,
+        start: float | None,
+        on_transition: Callable[[TransitionReport], None] | None,
+        dt: float,
+    ) -> Iterator[Mode]:
+        mass = transition_mass(
+            self.modes,
+            transition,
+            self.switching,
+            dt=dt,
+            start=start,
+            on_transition=on_transition,
+        )
+        for destination, column in zip(self.modes, mass.T, strict=True):
+            total = float(column.sum())
+            if not total:
+                yield replace(destination, probability=0.0)
+                continue
+            states = [
+                _incoming(destination, source)
+                for source, w in zip(self.modes, column, strict=True)
+                if w > 0
+            ]
+            mixed = _mix(states, column[column > 0] / total)
+            yield replace(destination, state=mixed, probability=total)
+
+    def predict_angular(
+        self,
+        *,
+        rotation: Callable[[Mode], AngularModel],
+        dt: float,
+        gyro_walk_std: float,
+        accel_walk_std: float,
+        transition: ArrayLike | None = None,
+        start: float | None = None,
+        on_transition: Callable[[TransitionReport], None] | None = None,
+    ) -> Self:
+        """Mix and advance latent-rate EKF modes without a gyro control.
+
+        Select a rotation law for each active mixed mode. Initialize angular
+        parameters in each entry rule or share a compatible state group.
+        Use update with BodyRate for each independent gyro sample.
+        """
+        modes: list[Mode] = []
+        for mode in self._mixed(transition, start, on_transition, dt):
+            if not mode.probability:
+                modes.append(mode)
+                continue
+            if (
+                mode.algorithm != "ekf"
+                or mode.square_root
+                or not isinstance(mode.model, eskf.MotionModel)
+            ):
+                raise ValueError(
+                    "angular prediction requires full covariance EKF motion models"
+                )
+            predicted = rotation(mode).predict(
+                mode.state,
+                model=mode.model,
+                dt=dt,
+                gyro_walk_std=gyro_walk_std,
+                accel_walk_std=accel_walk_std,
+                process_noise=mode.process_noise,
+            )
+            modes.append(replace(mode, state=predicted))
         return replace(self, modes=tuple(modes))
 
     def observe_velocity(self, measured: ArrayLike, *, std: float) -> Self:
