@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from itertools import groupby
 from json import dumps
-from math import ceil, degrees, pi, sin, sqrt
+from math import ceil, degrees, isfinite, pi, sin, sqrt
 
 import numpy as np
 from imu_error_model import ImuModel, load_example_profile
@@ -38,8 +38,11 @@ class Mission:
     powered: bool = False
     canopy_stress: CanopyStress = CanopyStress.NONE
     canopy_profile: CanopyProfile | None = None
+    star_min_altitude_m: float = 80000.0
 
     def __post_init__(self) -> None:
+        if not isfinite(self.star_min_altitude_m) or self.star_min_altitude_m < 0:
+            raise ValueError("star minimum altitude must be finite and nonnegative")
         stress = CanopyStress(self.canopy_stress)
         if (
             stress != CanopyStress.NONE or self.canopy_profile is not None
@@ -250,7 +253,11 @@ class Aiding(StrEnum):
 class _Aiding:
     """Draw scheduled fixes at the first estimator epoch reaching each deadline."""
 
-    def __init__(self, seed: int, schedule: Aiding = Aiding.STANDARD) -> None:
+    star_std = 0.005
+
+    def __init__(self, mission: Mission, schedule: Aiding = Aiding.STANDARD) -> None:
+        seed = mission.seed
+        self.minimum_radius = flight._R + mission.star_min_altitude_m
         self.schedule = Aiding(schedule)
         self._fix = default_rng(SeedSequence(seed, spawn_key=(2,)))
         self._star = default_rng(SeedSequence(seed, spawn_key=(3,)))
@@ -275,8 +282,11 @@ class _Aiding:
             return None
         self._next_star += 2.0
         reading = sample.attitude * Rotation.from_rotvec(
-            self._star.normal(0.0, 0.005, 3)
+            self._star.normal(0.0, self.star_std, 3)
         )
+        # Simulate sensor availability after consuming the scheduled draw.
+        if np.linalg.norm(sample.position) < self.minimum_radius:
+            return None
         if self.schedule.withheld(sample, tracker=True):
             return None
         return hamilton.from_xyzw(reading.as_quat())
@@ -284,7 +294,7 @@ class _Aiding:
 
 def run(mission: Mission = Mission()) -> list[Score]:
     """Propagate one joint ESKF through all phases without truth resets."""
-    aiding = _Aiding(mission.seed)
+    aiding = _Aiding(mission)
     state = _initial_state(mission.seed)
     results = []
     for phase, history in groupby(samples(mission), key=lambda s: s.phase):
@@ -321,7 +331,7 @@ def run(mission: Mission = Mission()) -> list[Score]:
                 fixes += 1
             star = aiding.star(sample)
             if star is not None:
-                state = eskf.observe_attitude(state, star, std=0.005)
+                state = eskf.observe_attitude(state, star, std=aiding.star_std)
                 stars += 1
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
             angle += dt * float((estimate.inv() * sample.attitude).magnitude() ** 2)
@@ -355,12 +365,19 @@ def _main() -> None:
     parser.add_argument("--profile", default=defaults.profile)
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--powered", action="store_true")
+    parser.add_argument(
+        "--star-min-altitude-m",
+        type=float,
+        default=Mission().star_min_altitude_m,
+        help="Minimum altitude for simulated star fixes in meters (default 80000)",
+    )
     args = parser.parse_args()
     mission = Mission(
         orbits=args.orbits,
         hz=args.hz,
         profile=args.profile,
         seed=args.seed,
+        star_min_altitude_m=args.star_min_altitude_m,
         powered=args.powered,
     )
     print(

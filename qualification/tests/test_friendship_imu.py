@@ -42,7 +42,7 @@ def test_ideal_orbital_imu() -> None:
 
 
 def test_one_orbit_joint_reconstruction() -> None:
-    scores = run(Mission(hz=2))
+    scores = run(Mission(hz=2, star_min_altitude_m=0.0))
     assert [s.phase for s in scores] == list(Phase)
     assert scores[-1].altitude_m == pytest.approx(0.0, abs=1e-5)
     assert sum(s.fixes for s in scores) == int(scores[-1].end_s) - 60

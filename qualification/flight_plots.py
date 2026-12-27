@@ -54,6 +54,7 @@ _CONFIG = (
     "profile_noise",
     "early_entry",
     "schedule",
+    "star_min_altitude_m",
     "noise_profile",
     "entry_models",
     "lifting",
@@ -91,6 +92,7 @@ def _load(path: Path) -> _Archive:
         data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))
         data.setdefault("canopy_profile", np.asarray(""))
         data.setdefault("early_entry", np.asarray(False))
+        data.setdefault("star_min_altitude_m", np.asarray(0.0))
         data.setdefault("schedule", np.asarray("standard"))
         data.setdefault("noise_profile", np.asarray(""))
         data.setdefault("powered", np.asarray(False))
@@ -1019,6 +1021,15 @@ class _Report:
             ax = fig.add_subplot(223 + i)
             white = d[key]
             valid = np.isfinite(white[:, 0])
+            if valid.sum() < 3:
+                ax.text(
+                    0.5,
+                    0.5,
+                    "Too few fixes for autocorrelation",
+                    transform=ax.transAxes,
+                    ha="center",
+                )
+                continue
             x = white[valid]
             x = x - x.mean(axis=0)
             times = d["seconds"][valid]
@@ -1027,13 +1038,15 @@ class _Report:
             )
             for j in range(x.shape[1]):
                 ac = []
-                for lag in range(1, 41):
+                for lag in range(1, min(41, len(x))):
                     same = segment[:-lag] == segment[lag:]
+                    if not same.any():
+                        break
                     ac.append(
                         np.mean((x[:-lag, j] * x[lag:, j])[same])
                         / np.mean(x[:, j] ** 2)
                     )
-                ax.plot(range(1, 41), ac, label=_LABELS[i * 6 + j], lw=1)
+                ax.plot(range(1, len(ac) + 1), ac, label=_LABELS[i * 6 + j], lw=1)
             band = 1.96 / np.sqrt(len(x))
             ax.axhspan(-band, band, color="#d1eee9", zorder=-1)
             ax.set(

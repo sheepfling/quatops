@@ -207,6 +207,7 @@ class Recorder:
                 parameter_names=np.asarray(self.parameter_names),
                 seed=mission.seed,
                 hz=mission.hz,
+                star_min_altitude_m=mission.star_min_altitude_m,
                 orbits=mission.orbits,
                 profile=mission.profile,
                 algorithm=algorithm,

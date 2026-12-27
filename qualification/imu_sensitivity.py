@@ -31,7 +31,11 @@ class Trial:
 
 
 def design(
-    directory: Path, *, seed: int = 81889, matched_consumer: bool = False
+    directory: Path,
+    *,
+    star_min_altitude_m: float = Mission().star_min_altitude_m,
+    seed: int = 81889,
+    matched_consumer: bool = False,
 ) -> Iterator[Trial]:
     """Cross three profiles, two cadences and three entry aiding schedules."""
     profiles = (
@@ -44,6 +48,7 @@ def design(
                 profile=profile,
                 hz=hz,
                 powered=True,
+                star_min_altitude_m=star_min_altitude_m,
                 lifting=True,
                 inflation_s=5.0,
                 canopy_stress=CanopyStress.COMBINED,
@@ -85,9 +90,20 @@ def _main() -> None:
         action="store_true",
         help="Run only the consumer sensor with its own calibration",
     )
+    parser.add_argument(
+        "--star-min-altitude-m",
+        type=float,
+        default=Mission().star_min_altitude_m,
+        help="Minimum altitude for simulated star fixes in meters (default 80000)",
+    )
     args = parser.parse_args()
     trials = list(
-        design(args.directory, seed=args.seed, matched_consumer=args.matched_consumer)
+        design(
+            args.directory,
+            seed=args.seed,
+            star_min_altitude_m=args.star_min_altitude_m,
+            matched_consumer=args.matched_consumer,
+        )
     )
     if not args.score_only:
         if any(t.trace.exists() for t in trials):
@@ -116,7 +132,11 @@ def _main() -> None:
         }
         with np.load(t.trace, allow_pickle=False) as data:
             for key, value in expected.items():
-                if data[key].item() != value:
+                if (
+                    0.0
+                    if key == "star_min_altitude_m" and key not in data
+                    else data[key].item()
+                ) != value:
                     raise ValueError(f"{t.trace} has unexpected {key}")
         rows.append(
             {"trace": str(t.trace), **expected, "navigation": asdict(evaluate(t.trace))}

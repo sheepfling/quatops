@@ -122,3 +122,61 @@ def test_integrated_angular_noise() -> None:
         law.initialize(_BASE, rate=_ZERO, prior=np.eye(3))
     with pytest.raises(ValueError, match="inertia"):
         RigidBody(inertia=(1.0, 1.0, 3.0), spectral_density=0.0)
+
+
+def test_interval_observation_conditions_shared_noise() -> None:
+    # Independent 1D Gaussian reference for angle, bias and rate along one axis.
+    law = ConstantRate(spectral_density=0.06)
+    state = law.initialize(_BASE, rate=_ZERO, prior=0.04 * np.eye(3))
+    dt = 0.2
+    sensor = np.kron([[0.002, 0.0005], [0.0005, 0.001]], np.eye(3))
+    innovation = 0.01
+    result = law.predict_increment(
+        state,
+        model=_MODEL,
+        dt=dt,
+        delta_angle=tuple(dt * np.array(_BASE.gyro_bias) + [innovation, 0.0, 0.0]),
+        gyro_noise=sensor,
+    )
+    increment_var = 0.04 * dt**2 + 0.06 * dt**3 / 3
+    s = increment_var + 0.01 * dt**2 + 0.002
+    cross = np.array([increment_var, 0.01 * dt + 0.0005, 0.04 * dt + 0.06 * dt**2 / 2])
+    p = np.array(
+        [
+            [0.01 + increment_var, 0.0, cross[2]],
+            [0.0, 0.011, 0.0],
+            [cross[2], 0.0, 0.04 + 0.06 * dt],
+        ]
+    )
+    axes = [6, 12, 15]
+    assert_allclose(
+        result.state.covariance[np.ix_(axes, axes)],
+        p - np.outer(cross, cross) / s,
+        atol=1e-13,
+    )
+    assert result.nis == pytest.approx(innovation**2 / s)
+    assert result.mean_rate[0] == pytest.approx(increment_var * innovation / (dt * s))
+    assert result.state.parameters["omega_x"] == pytest.approx(
+        cross[2] * innovation / s
+    )
+    assert result.state.gyro_bias[0] == pytest.approx(0.01 + cross[1] * innovation / s)
+    with pytest.raises(ValueError, match="6x6"):
+        law.predict_increment(
+            state, model=_MODEL, dt=dt, delta_angle=_ZERO, gyro_noise=np.eye(3)
+        )
+
+
+def test_mean_and_endpoint_differ_under_acceleration() -> None:
+    state = _ALPHA.initialize(
+        _BASE, rate=_ZERO, acceleration=(0.0, 0.0, 1.0), prior=np.eye(6)
+    )
+    result = _ALPHA.predict_increment(
+        state,
+        model=_MODEL,
+        dt=0.2,
+        delta_angle=(0.002, -0.004, 0.026),
+        gyro_noise=np.eye(6) * 1e-7,
+    )
+    assert result.nis == pytest.approx(0.0)
+    assert result.mean_rate[2] == pytest.approx(0.1)
+    assert result.state.parameters["omega_z"] == pytest.approx(0.2)

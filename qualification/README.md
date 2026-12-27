@@ -30,6 +30,86 @@ That builds isolated wheels and runs the estimator README in a clean
 interpreter before installing optional dependencies. Keep runnable Python
 blocks in walkthrough order. Use a text fence for incomplete fragments.
 
+## Compare rotational predictors
+
+Friendship IMU simulations now admit star tracker fixes at **80 km and above**
+on both ascent and descent. Set `--star-min-altitude-m` to change that
+scenario assumption. Visibility uses simulated height above the spherical
+Earth. The simulator discards the scheduled noise draw below the gate so
+later readings remain paired. The estimator receives only available fixes.
+There is no additional horizon, cloud, daylight or field-of-view model.
+The existing timed tracker outage still applies.
+
+After the quick setup above, run the four predictors on one shared stream
+per instrument. Use a fresh directory for each capture. Rerun just
+`rotation_report` to regenerate the plots and tables.
+
+```sh
+source .venv-qualification/bin/activate
+for sensor in hg1700ag58 ICM-42688-P
+do
+    python -m qualification.rotation_flight "artifacts/rot80-$sensor" --profile "$sensor" --workers 4
+    python -m qualification.rotation_report "artifacts/rot80-$sensor"
+done
+```
+
+Open `comparison.png` for the summary or `rotation.pdf` for all pages.
+The report shades time below the gate. Its 60-second bins use elapsed
+time for state errors and per-observation means for NIS. Missing fixes
+leave gaps. `scores.json` gives whole flight, above/below gate and phase
+statistics. Each 3×3 mean posterior covariance uses body coordinates in
+deg² or (deg/s)². Predicted RMS is the square root of its trace. Coverage
+is time inside the 95% Gaussian ellipsoid. For these three-component
+errors and innovations the reference NEES and NIS means are 3.
+
+### Matched replay
+
+The default study uses seed 81889, 10 Hz, two-stage ascent, one orbit,
+retrofire, lifting entry, five seconds of canopy inflation and combined
+canopy disturbances. `sensors.npz` holds the raw IMU rates, Hamilton wxyz
+tracker observations and independent truth. All predictors start from
+the same attitude and gyro bias prior. They process 76,596 intervals and
+3,368 star fixes without resets. The first fix arrives at 166 s. There
+are about 729 seconds without stars at the end of the flight.
+
+This experiment isolates rotation. It holds translation fixed in the
+filter and withholds position, velocity and specific-force corrections.
+It exercises the public angular laws independently throughout the same
+flight. The navigation IMM below continues to use gyro control and its
+usual translational observations. Its scheduled observations fall on
+navigation block boundaries, giving 3,367 star fixes in this scenario.
+
+The gyro control uses bias-corrected increments. The latent filters
+condition on each measured delta angle once, including process noise
+shared with the endpoint rate. All four interval estimates are scored
+against the true relative rotation vector divided by elapsed time before
+any endpoint star correction. Endpoint rates are scored after correction
+against the simulator's instantaneous body rate. The gyro control has
+no endpoint rate state or gyro innovation. Those fields are null.
+
+Constant rate and torque-free rigid body use angular acceleration
+spectral density 1e-5 rad²/s³. The rigid body uses fixed principal moments
+of 620, 850 and 740 kg m² throughout, without guidance commands or true
+applied torque. Constant angular acceleration uses jerk density 1e-4
+rad²/s⁵. These fixed hypotheses are deliberately imperfect during staging,
+control maneuvers and parachute opening.
+
+| IMU | Predictor | Attitude RMS ° | Interval RMS °/s | Endpoint RMS °/s | Rate NEES | Gyro NIS |
+|---|---|---:|---:|---:|---:|---:|
+| HG1700 | Gyro | 0.404 | 0.01144 | — | — | — |
+| HG1700 | Constant rate | 0.404 | 0.01122 | 0.01659 | 0.27 | 0.34 |
+| HG1700 | Angular acceleration | 0.404 | 0.01050 | 0.01598 | 1.97 | 1.45 |
+| HG1700 | Rigid body | 0.404 | 0.01122 | 0.01659 | 0.27 | 0.34 |
+| ICM | Gyro | 4.000 | 0.04263 | — | — | — |
+| ICM | Constant rate | 3.954 | 0.04192 | 0.04434 | 0.46 | 0.45 |
+| ICM | Angular acceleration | 3.971 | 0.04177 | 0.04410 | 2.10 | 1.63 |
+| ICM | Rigid body | 5.624 | 0.05890 | 0.06064 | 0.47 | 0.45 |
+
+The lowest rate RMS came from the acceleration law for this seed. Low
+rate NEES and gyro NIS indicate conservative uncertainty on average.
+A single correlated flight cannot establish calibration across sensors
+or maneuvers. Check phase scores before changing noise strengths.
+
 ## Inspect the joint navigation filter
 
 The synthetic powered flight runs a gyro-driven multiplicative error-state
@@ -38,7 +118,16 @@ and velocity, local body angle, accelerometer bias and gyro bias. A Hamilton
 wxyz quaternion maps body to world. Mode-specific parameters augment that
 state. The joint scores marginalize them out. The latent-rate
 [angular models](../packages/quatops-estimation/README.md#estimate-body-rates-through-gyro-outages)
-have separate rotating-thrust tests. These flights use gyro increments.
+are tested separately above. These navigation flights use gyro increments.
+
+The historical Friendship IMU, canopy and sensitivity tables below used
+unrestricted altitude. Pass `--star-min-altitude-m 0` to reproduce those
+controls or to rescore archives captured before the threshold was saved.
+With the new 80 km gate, matched 10 Hz navigation runs at seed 81889
+gave attitude RMS of 0.117° (HG1700) and 0.513° (ICM-42688-P). Attitude
+NEES averaged 3.03 and 2.79 respectively. Tracker NIS averaged 3.03 for
+both. Use the sensitivity commands below with their default gate for
+these results.
 
 Ascent integrates specific force with gravity. After ascent, motion models
 predict translation and the IMU supplies force evidence with shared noise

@@ -33,7 +33,12 @@ _LIMIT = float(chi2.ppf(0.95, 6))
 
 
 def design(
-    *, seed: int, blocks: int, randomize_canopy: bool = False, stratified: bool = False
+    *,
+    star_min_altitude_m: float = Mission().star_min_altitude_m,
+    seed: int,
+    blocks: int,
+    randomize_canopy: bool = False,
+    stratified: bool = False,
 ) -> Iterator[Mission]:
     """Pair disturbances on each IMU seed and opening duration.
 
@@ -73,6 +78,7 @@ def design(
         for stress in CanopyStress:
             yield Mission(
                 powered=True,
+                star_min_altitude_m=star_min_altitude_m,
                 lifting=True,
                 seed=sensor,
                 inflation_s=duration,
@@ -189,7 +195,11 @@ def _existing(trial: _Trial) -> FlightScore:
         ):
             raise ValueError(f"{trial.path} has a different canopy profile")
         for key, value in expected.items():
-            if trace[key].item() != value:
+            if (
+                0.0
+                if key == "star_min_altitude_m" and key not in trace
+                else trace[key].item()
+            ) != value:
                 raise ValueError(f"{trial.path} has unexpected {key}")
         if (
             bool(trace.get("adaptive_canopy", False)) != trial.adaptive
@@ -283,6 +293,12 @@ def _main() -> None:
     )
     parser.add_argument("--canopy-noise", type=float, default=1e-5)
     parser.add_argument("--canopy-force-floor", type=float, default=0.003)
+    parser.add_argument(
+        "--star-min-altitude-m",
+        type=float,
+        default=Mission().star_min_altitude_m,
+        help="Minimum altitude for simulated star fixes in meters (default 80000)",
+    )
     args = parser.parse_args()
     trials = [
         _Trial(
@@ -296,6 +312,7 @@ def _main() -> None:
         )
         for m in design(
             seed=args.seed,
+            star_min_altitude_m=args.star_min_altitude_m,
             blocks=args.blocks,
             randomize_canopy=args.randomize_canopy,
             stratified=args.stratified_canopy,

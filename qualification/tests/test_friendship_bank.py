@@ -24,7 +24,9 @@ from quatops_estimation.imm import Bank
 def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
     path = tmp_path / "flight.npz"
     report = study.run(
-        Mission(), profile_noise=profile_noise, trace=path if profile_noise else None
+        Mission(star_min_altitude_m=0.0),
+        profile_noise=profile_noise,
+        trace=path if profile_noise else None,
     )
     if profile_noise:
         with np.load(path, allow_pickle=False) as data:

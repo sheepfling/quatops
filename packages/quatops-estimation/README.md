@@ -839,6 +839,16 @@ rates = rates.predict_angular(
 rates = rates.update(BodyRate(gyro=(0., 0., .01), covariance=1e-4 * np.eye(3)))
 ```
 
+For an interval gyro instead of a point sample, call
+`law.predict_increment(state, model=load, dt=dt, delta_angle=delta_angle, gyro_noise=Q)`
+on an initialized angular law. Supply the measured body rotation vector in
+radians and a 6×6 joint sensor covariance ordered delta angle then gyro bias
+increment. The filter conditions the endpoint and mean rate on shared
+angular disturbances and correlated bias innovations. The result includes
+`state`, `mean_rate` (rad/s) and `nis`. Consume each sample once. During a
+gyro outage call `law.predict` with the bias walk strengths instead.
+See the [matched flight comparison](../../qualification/README.md#compare-rotational-predictors).
+
 The two modes share `omega_x`, `omega_y`, `omega_z` in rad/s. For
 `ConstantAngularAcceleration`, provide an additional `acceleration` vector
 in rad/s² and a 6×6 rate then acceleration prior. Give that layout its own

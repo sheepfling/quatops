@@ -652,7 +652,7 @@ def run(
     )
     evidence: _canopy.SwingEvidence | None = None
     recorder = Recorder(bank) if trace else None
-    aiding = replay._Aiding(mission.seed, schedule)
+    aiding = replay._Aiding(mission, schedule)
     results = []
     ignition = cutoff = drag = deployment = None
     premature = False
@@ -737,9 +737,9 @@ def run(
             star = aiding.star(sample) if interval.aid else None
             if star is not None:
                 if recorder:
-                    recorder.tracker(bank.estimate(), star, 0.005)
+                    recorder.tracker(bank.estimate(), star, aiding.star_std)
                 before_star = bank
-                bank = bank.observe_attitude(star, std=0.005)
+                bank = bank.observe_attitude(star, std=aiding.star_std)
                 if air:
                     bank = _dissipative(before_star, bank)
                 stars += 1
@@ -988,6 +988,12 @@ def _main() -> None:
         action="store_true",
         help="Integrate two-stage ascent, elliptical orbit and rigid-body attitude",
     )
+    parser.add_argument(
+        "--star-min-altitude-m",
+        type=float,
+        default=Mission().star_min_altitude_m,
+        help="Minimum altitude for simulated star fixes in meters (default 80000)",
+    )
     args = parser.parse_args()
     if args.matrix and args.trace:
         parser.error("--trace needs one prediction configuration per file")
@@ -1005,6 +1011,7 @@ def _main() -> None:
             hz=args.hz,
             profile=args.profile,
             seed=args.seed,
+            star_min_altitude_m=args.star_min_altitude_m,
             lifting=args.lifting,
             powered=args.powered,
             inflation_s=args.inflation_s,

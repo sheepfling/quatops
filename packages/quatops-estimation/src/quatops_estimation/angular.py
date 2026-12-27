@@ -19,6 +19,7 @@ __all__ = [
     "BodyRate",
     "ConstantAngularAcceleration",
     "ConstantRate",
+    "GyroUpdate",
     "RigidBody",
 ]
 
@@ -62,6 +63,26 @@ class BodyRate(MeasurementModel):
         h = np.eye(3, point.dimension, k=12)
         h[:, _axes(point, _RATE)] = np.eye(3)
         return h
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class GyroUpdate:
+    """Endpoint posterior, pre-tracker mean body rate (rad/s) and increment NIS."""
+
+    state: eskf.State
+    mean_rate: hamilton.Vector
+    nis: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _Step:
+    point: eskf.Nominal
+    transition: np.ndarray
+    noise: np.ndarray
+    lift: np.ndarray
+    driving: np.ndarray
+    held: np.ndarray
+    derivative: np.ndarray
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -136,6 +157,97 @@ class AngularModel(ABC):
         chain mapped through the held rate sensitivity. Apply BodyRate once
         per independent gyro reading, skipping it during gyro outages.
         """
+        step = self._step(
+            state,
+            model=model,
+            dt=dt,
+            gyro_walk_std=gyro_walk_std,
+            accel_walk_std=accel_walk_std,
+            process_noise=process_noise,
+        )
+        p = (
+            step.transition @ state.covariance @ step.transition.T
+            + step.noise
+            + step.lift @ step.driving @ step.lift.T
+        )
+        return eskf.with_covariance(step.point, p)
+
+    def predict_increment(
+        self,
+        state: eskf.State,
+        *,
+        model: eskf.MotionModel,
+        dt: float,
+        delta_angle: hamilton.Vector,
+        gyro_noise: np.ndarray,
+        accel_walk_std: float = 0.0,
+        process_noise: ProcessNoise | None = None,
+    ) -> GyroUpdate:
+        """Predict and condition on one integrated gyro reading in body radians.
+
+        Supply the 6×6 joint covariance of measured angle noise (rad) and
+        gyro bias increment (rad/s), including any shared sensor innovations.
+        The reading integrates the initial bias and midpoint angular rate.
+        Its process noise is shared with attitude and endpoint rate. Do
+        not also apply BodyRate or use this increment as a gyro control.
+        """
+        sensor = covariance(gyro_noise, 6)
+        step = self._step(
+            state,
+            model=model,
+            dt=dt,
+            gyro_walk_std=0.0,
+            accel_walk_std=accel_walk_std,
+            process_noise=process_noise,
+        )
+        n = state.dimension
+        # Innovation depends on prior rate and bias, the integrated angular
+        # disturbance, and measured angle noise. All three are independent.
+        h = dt * (step.derivative + np.eye(3, n, k=12))
+        residual = vector(delta_angle) - dt * (step.held + state.gyro_bias)
+        hp = h @ state.covariance
+        q = step.driving
+        innovation = hp @ h.T + q[:3, :3] + sensor[:3, :3]
+        whitened = np.linalg.solve(np.linalg.cholesky(innovation), residual)
+        bias = np.eye(n, 3, k=-12)
+        cross = step.transition @ hp.T + step.lift @ q[:, :3] + bias @ sensor[3:, :3]
+        gain = np.linalg.solve(innovation, cross.T).T
+        delta = gain @ residual
+        mean_cross = step.derivative @ hp.T + q[:3, :3] / dt
+        mean = step.held + mean_cross @ np.linalg.solve(innovation, residual)
+        # Joseph form for the three independent sources, followed by
+        # transport to the posterior body chart.
+        f = step.transition - gain @ h
+        lift = step.lift.copy()
+        lift[:, :3] -= gain
+        g = np.hstack((-gain, bias))
+        p = (
+            f @ state.covariance @ f.T
+            + step.noise
+            + lift @ q @ lift.T
+            + g @ sensor @ g.T
+        )
+        reset = np.eye(n)
+        reset[6:9, 6:9] = hamilton.so3_right_jacobian(delta[6:9])
+        transported = reset @ p @ reset.T
+        return GyroUpdate(
+            state=eskf.with_covariance(
+                step.point.plus(delta), 0.5 * (transported + transported.T)
+            ),
+            mean_rate=components(mean),
+            nis=float(whitened @ whitened),
+        )
+
+    def _step(
+        self,
+        state: eskf.State,
+        *,
+        model: eskf.MotionModel,
+        dt: float,
+        gyro_walk_std: float,
+        accel_walk_std: float,
+        process_noise: ProcessNoise | None,
+    ) -> _Step:
         q = WhiteNoise(
             driver="CWCJ" if self.estimates_acceleration else "CWCA",
             spectral_density=self.spectral_density,
@@ -175,8 +287,15 @@ class AngularModel(ABC):
         lift[axes + extra, 3:] = np.eye(len(q) - 3)
         params = dict(step.point.parameters)
         params.update(zip(_RATE, components(end), strict=True))
-        p = f @ state.covariance @ f.T + step.noise + lift @ q @ lift.T
-        return eskf.with_covariance(replace(step.point, parameters=params), p)
+        return _Step(
+            point=replace(step.point, parameters=params),
+            transition=f,
+            noise=step.noise,
+            lift=lift,
+            driving=q,
+            held=held,
+            derivative=derivative,
+        )
 
 
 class ConstantRate(AngularModel):
