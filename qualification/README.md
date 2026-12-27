@@ -187,6 +187,105 @@ was 2.92 above the gate and 19.41 below it, reaching 30.41 under canopy
 from the full-flight average. Three seeds on one trajectory provide limited
 evidence about other motion or outage scenarios.
 
+### Select a filter on identical sensor data
+
+Use the coupled captures above for matched accuracy, stability and speed
+comparisons. `--from-capture` copies the original `sensors.npz` verbatim.
+It keeps the IMU, GPS, tracker, timestamps, flight truth and seed together.
+Pass a fresh output directory. The commands below reuse the three existing
+ICM captures. Repeat with `sensor=hg1700ag58` after generating its captures.
+
+```sh
+sensor=ICM-42688-P
+raw="artifacts/coupled-$sensor"
+out="artifacts/selection-$sensor"
+for seed in 81889 81890 81891
+do
+    python -m qualification.rotation_flight "$out/$seed" --workers 4 \
+        --from-capture "$raw/$seed/sensors.npz" --correct-gain
+done
+python -m qualification.rotation_report "$out/81889" \
+    --additional "$out/81890" --additional "$out/81891"
+python -m qualification.flight_benchmark "$out/81889" "$out/81890" "$out/81891" \
+    --output "$out"
+```
+
+- `81889/rotation.pdf` and `81889/scores.json` cover the full mission. The
+  new `coupling.png` page rotates one common force reading through the
+  estimated and true orientations at the **start** of each interval.
+  Multiplying the difference by Δt isolates its single-step velocity
+  effect. The bottom panel shows actual posterior velocity error and the
+  correction from each star fix. Integrated errors also depend on bias,
+  gravity, previous corrections and other sensor errors.
+- `benchmark.pdf` compares three short windows with one page each for first
+  tracker acquisition, entry and deployment. `benchmark.json` retains each
+  seed, window, event interval and method separately. Add capture directories
+  with distinct noise seeds for more Monte Carlo trials. Each profile gets
+  its own report. Use the same machine and BLAS settings with minimal other
+  load for timing comparisons.
+- Omit `--correct-gain` for raw controls. Existing coupled captures without
+  checkpoints can be replayed through `--from-capture` to add them. The
+  correction divides each input by its known profile gain and transforms
+  the corresponding bias prior and joint noise covariance. This assumes a
+  known factory calibration. It does not estimate gains online or remove
+  sensor nonlinearity. The 0.5% nominal gain error in both ICM channels
+  makes this a useful sensitivity study. HG1700 has zero nominal gain error.
+
+#### Benchmark controls
+
+Each window starts from the last saved gyro-driven navigation posterior at
+least about five seconds before the event. Checkpoints precede every 100th
+sample starting at index zero. The benchmark runs to ten seconds after the
+event. It uses flight events only to select windows and loss schedules.
+Latent states start with zero means and variance 0.01 per extra axis. The
+independent variant drops the prior cross-block and suppresses subsequent
+cross-updates. It keeps attitude in the acceleration calculation.
+
+Every method sees identical inputs within a seed. A second pass withholds
+gyro samples from two seconds before the event until one second after it.
+The control methods hold the last reading and retain nominal noise. Latent
+laws propagate without consuming a gyro observation during the outage.
+The two event columns score exactly the same timestamps. This tests short
+interruptions with other aiding unchanged. There is no tuning by phase.
+
+| Comparison | What varies |
+|---|---|
+| EKF, CKF, UKF | Prediction rule with common local measurement updates |
+| Covariance and root | Representation retained between steps, including corrections |
+| Full CKF and Davis hybrid | 15 sampled axes versus six attitude and accelerometer-bias axes, with linearized gyro propagation |
+| Single EKF and IMM | One nominal model versus nominal and 10× accelerometer standard deviation, with per-step switching probabilities 0.02 into rough and 0.18 back |
+| Gyro and latent rates | Held gyro versus constant rate, angular acceleration and torque-free rigid body |
+| Coupled and independent | Keep or remove covariance between position, velocity, accelerometer bias and the attitude/gyro-bias group |
+
+For comparability across public predictors, the timed windows use isotropic
+per-channel noise from the mean profile variance, omitting increment/bias
+noise correlation. Full-flight scoring retains that correlation. The two-mode
+noise IMM here is separate from the mission's vehicle model bank. The
+independent case measures the local effect of suppressing cross-covariance
+after a common coupled history.
+
+Timing includes prediction, model construction, available corrections and
+IMM mixing and fusion. It excludes checkpoint loading, noise lookup, initial
+factorization, truth scoring and covariance reconstruction for diagnostics.
+The table uses medians across seeds for each timing percentile, equal-seed
+RMS for errors and mean attitude NEES. Each posterior must pass Cholesky.
+Minimum correlation eigenvalue and maximum covariance asymmetry describe
+returned matrices. A successful run cannot establish stability under more
+extreme conditioning.
+
+#### What the three seeds showed
+
+With known gain correction, the angular-acceleration ICM canopy attitude
+NEES fell from 30.41 to 2.66 and attitude RMS from 1.28° to 1.10°. In the
+minute before first acquisition, NEES remained 6.58 (reference 3). The
+correction improved calibration overall but did not improve every phase.
+
+On this trajectory the EKF gave similar window accuracy to the more
+expensive sigma-point predictors. Latent dynamics did not consistently
+improve the three-second gaps. The effect of cross-covariance varied by
+window. Use the per-seed records to investigate changes before selecting a
+different default. These three sensor draws share one synthetic trajectory.
+
 ### Matched replay
 
 The default study uses seed 81889, 10 Hz, two-stage ascent, one orbit,

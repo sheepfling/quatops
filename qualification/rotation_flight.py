@@ -5,8 +5,10 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
+from shutil import copyfile
 
 import numpy as np
+from imu_error_model import load_example_profile
 
 from qualification import friendship as flight
 from qualification import friendship_imu as replay
@@ -32,6 +34,21 @@ class Predictor(StrEnum):
     RATE = "constant-rate"
     ACCEL = "angular-acceleration"
     RIGID = "rigid-body"
+
+    def law(
+        self, *, acceleration_density: float = 1e-5, jerk_density: float = 1e-4
+    ) -> AngularModel | None:
+        """Build the angular process, or use direct gyro control."""
+        if self == Predictor.GYRO:
+            return None
+        if self == Predictor.ACCEL:
+            return ConstantAngularAcceleration(spectral_density=jerk_density)
+        if self == Predictor.RIGID:
+            return RigidBody(
+                inertia=(620.0, 850.0, 740.0),
+                spectral_density=acceleration_density,
+            )
+        return ConstantRate(spectral_density=acceleration_density)
 
 
 class _Stationary(eskf.MotionModel):
@@ -157,18 +174,7 @@ class _Trial:
     predictor: Predictor
     acceleration_density: float
     jerk_density: float
-
-    def law(self) -> AngularModel | None:
-        if self.predictor == Predictor.GYRO:
-            return None
-        if self.predictor == Predictor.ACCEL:
-            return ConstantAngularAcceleration(spectral_density=self.jerk_density)
-        if self.predictor == Predictor.RIGID:
-            return RigidBody(
-                inertia=(620.0, 850.0, 740.0),
-                spectral_density=self.acceleration_density,
-            )
-        return ConstantRate(spectral_density=self.acceleration_density)
+    correct_gain: bool = False
 
 
 def _control(
@@ -195,6 +201,22 @@ def _control(
     )
 
 
+def _scale(profile: str, correct_gain: bool) -> np.ndarray:
+    """Map raw accelerometer and gyro signals and their additive biases to SI."""
+    if not correct_gain:
+        return np.ones(6)
+    config = load_example_profile(profile).config
+    gains = np.concatenate(
+        [
+            np.broadcast_to(channel.scale_factor, (3,))
+            for channel in (config.accelerometer, config.gyroscope)
+        ]
+    )
+    if not np.all(np.isfinite(gains)) or np.any(gains <= -1):
+        raise ValueError("gain correction requires finite positive channel gains")
+    return 1.0 / (1.0 + gains)
+
+
 def _fly(trial: _Trial) -> None:
     with np.load(trial.directory / "sensors.npz", allow_pickle=False) as data:
         profile = str(data["profile"])
@@ -206,12 +228,21 @@ def _fly(trial: _Trial) -> None:
         forces = data["force"]
         gps = data["gps"]
         prior = statistics(profile, 1 / int(data["hz"])).initial_bias
+    scale = _scale(profile, trial.correct_gain)
+    if trial.correct_gain:
+        gyros = gyros * scale[3:]
+        if coupled:
+            forces = forces * scale[:3]
+        prior = prior * np.outer(scale, scale)
+    transform = np.outer(np.tile(scale, 2), np.tile(scale, 2))
     p = state.covariance.copy()
     p[12:15, 12:15] = prior[3:, 3:]
     if coupled:
         p[9:15, 9:15] = prior
     state = replace(state, covariance=p)
-    law = trial.law()
+    law = trial.predictor.law(
+        acceleration_density=trial.acceleration_density, jerk_density=trial.jerk_density
+    )
     n = len(steps)
     rows = n if coupled else 0
     pv = np.empty((rows, 6))
@@ -231,8 +262,27 @@ def _fly(trial: _Trial) -> None:
             acceleration=(0.0, 0.0, 0.0) if law.estimates_acceleration else None,
             prior=np.eye(6 if law.estimates_acceleration else 3) * 0.01,
         )
+    # Periodic common priors for paired short-window method benchmarks.
+    stride = 100
+    checkpoints: list[np.ndarray] = []
+    priors: list[np.ndarray] = []
     for i, (dt, gyro, star) in enumerate(zip(steps, gyros, stars, strict=True)):
+        if coupled and law is None and i % stride == 0:
+            checkpoints.append(
+                np.concatenate(
+                    [
+                        state.position,
+                        state.velocity,
+                        state.attitude,
+                        state.accel_bias,
+                        state.gyro_bias,
+                    ]
+                )
+            )
+            priors.append(state.covariance)
         joint = statistics(profile, round(float(dt), 12)).joint
+        if trial.correct_gain:
+            joint = joint * transform
         noise = joint[np.ix_(_SENSOR_AXES, _SENSOR_AXES)]
         model: eskf.MotionModel = _FIXED
         if coupled:
@@ -297,6 +347,10 @@ def _fly(trial: _Trial) -> None:
         np.savez_compressed(
             output,
             allow_pickle=False,
+            correct_gain=trial.correct_gain,
+            checkpoint_stride=stride,
+            checkpoint_state=checkpoints,
+            checkpoint_covariance=priors,
             pv=pv,
             pv_covariance=pv_cov,
             star_delta_pv=star_delta,
@@ -314,23 +368,34 @@ def _fly(trial: _Trial) -> None:
 
 def compare(
     directory: Path,
-    mission: Mission,
+    mission: Mission | Path,
     *,
     workers: int = 1,
+    correct_gain: bool = False,
     coupled: bool = False,
     schedule: Aiding = Aiding.STANDARD,
     acceleration_density: float = 1e-5,
     jerk_density: float = 0.0001,
 ) -> None:
-    """Replay one shared stream using all four predictors with fixed noise densities."""
+    """Use a mission or a saved sensors.npz with its original aiding and coupling."""
+    if isinstance(mission, Path):
+        if coupled or schedule != Aiding.STANDARD:
+            raise ValueError("a saved stream determines coupling and aiding")
+        with np.load(mission, allow_pickle=False) as source:
+            if "coupled" not in source:
+                raise ValueError("expected a rotation capture with a coupling flag")
     directory.mkdir(parents=True, exist_ok=False)
-    capture(directory / "sensors.npz", mission, schedule=schedule, coupled=coupled)
+    if isinstance(mission, Path):
+        copyfile(mission, directory / "sensors.npz")
+    else:
+        capture(directory / "sensors.npz", mission, schedule=schedule, coupled=coupled)
     trials = [
         _Trial(
             directory=directory,
             predictor=k,
             acceleration_density=acceleration_density,
             jerk_density=jerk_density,
+            correct_gain=correct_gain,
         )
         for k in Predictor
     ]
@@ -347,36 +412,68 @@ def _main() -> None:
         action="store_true",
         help="Propagate position and velocity with accelerometer and GPS updates",
     )
-    parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--seed", type=int, default=81889)
-    parser.add_argument("--profile", default="hg1700ag58")
-    parser.add_argument("--hz", type=int, default=10)
     parser.add_argument(
-        "--star-min-altitude-m", type=float, default=Mission().star_min_altitude_m
+        "--correct-gain",
+        action="store_true",
+        help="Remove the known nominal IMU profile gains before filtering",
     )
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument(
+        "--from-capture",
+        type=Path,
+        help="Reuse a sensors.npz archive with its original sensor settings",
+    )
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--profile")
+    parser.add_argument("--hz", type=int)
+    parser.add_argument("--star-min-altitude-m", type=float)
     parser.add_argument(
         "--aiding",
         type=Aiding,
         choices=[Aiding.STANDARD, Aiding.TRACKER_GAP],
-        default=Aiding.STANDARD,
     )
     args = parser.parse_args()
+    if args.from_capture is not None:
+        if args.coupled or any(
+            value is not None
+            for value in (
+                args.seed,
+                args.profile,
+                args.hz,
+                args.star_min_altitude_m,
+                args.aiding,
+            )
+        ):
+            parser.error(
+                "--from-capture already supplies the sensor and scenario settings"
+            )
+        compare(
+            args.directory,
+            args.from_capture,
+            workers=args.workers,
+            correct_gain=args.correct_gain,
+        )
+        return
+    defaults = Mission(seed=81889)
     mission = Mission(
-        seed=args.seed,
-        profile=args.profile,
-        hz=args.hz,
+        seed=args.seed if args.seed is not None else defaults.seed,
+        profile=args.profile if args.profile is not None else defaults.profile,
+        hz=args.hz if args.hz is not None else defaults.hz,
         powered=True,
         lifting=True,
         inflation_s=5.0,
         canopy_stress=flight.CanopyStress.COMBINED,
-        star_min_altitude_m=args.star_min_altitude_m,
+        star_min_altitude_m=args.star_min_altitude_m
+        if args.star_min_altitude_m is not None
+        else defaults.star_min_altitude_m,
     )
     compare(
         args.directory,
         mission,
         workers=args.workers,
+        correct_gain=args.correct_gain,
         coupled=args.coupled,
-        schedule=args.aiding,
+        schedule=args.aiding or Aiding.STANDARD,
     )
 
 

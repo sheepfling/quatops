@@ -14,8 +14,8 @@ from matplotlib.transforms import Bbox
 from scipy.stats import chi2
 
 from qualification.friendship import Phase
-from qualification.rotation_flight import Predictor
-from quatops.numpy.hamilton.wxyz import boxminus, from_xyzw
+from qualification.rotation_flight import Predictor, _scale
+from quatops.numpy.hamilton.wxyz import boxminus, from_xyzw, rotate
 
 __all__ = ["append_pages", "check_navigation", "render"]
 
@@ -116,7 +116,14 @@ def _page(
     fig.subplots_adjust(
         left=0.09, right=0.965, top=0.84, bottom=0.08, hspace=0.32, wspace=0.23
     )
-    fig.text(0.06, 0.935, title, color=_INK, weight="bold", size=17)
+    fig.text(
+        0.06,
+        0.935,
+        title,
+        color=_INK,
+        weight="bold",
+        size=13 if len(title) > 76 else 16,
+    )
     fig.text(
         0.06,
         0.89,
@@ -193,7 +200,14 @@ def _comparison(scores: dict[Predictor, dict[str, _Scores]], title: str) -> Figu
     fig.subplots_adjust(
         left=0.16, right=0.96, bottom=0.12, top=0.78, hspace=0.56, wspace=0.25
     )
-    fig.text(0.06, 0.925, title, color=_INK, weight="bold", size=17)
+    fig.text(
+        0.06,
+        0.925,
+        title,
+        color=_INK,
+        weight="bold",
+        size=13 if len(title) > 76 else 16,
+    )
     fig.text(
         0.06,
         0.862,
@@ -315,7 +329,7 @@ def _calibration_page(
         0.93,
         f"Rotational calibration   /   {profile}   /   {len(seeds)} flight{'s' if len(seeds) != 1 else ''}",
         weight="bold",
-        size=19,
+        size=15,
         color=_INK,
     )
     fig.text(
@@ -408,7 +422,7 @@ def _acquisition(
         0.925,
         f"First star fix   /   {profile}   /   {first:.1f} s",
         weight="bold",
-        size=17,
+        size=14,
         color=_INK,
     )
     fig.text(
@@ -547,6 +561,88 @@ def _navigation(
     return scores
 
 
+def _coupling(directory: Path, title: str, corrected: bool) -> Figure:
+    """Isolate the effect of the starting orientation on a common body reading."""
+    with np.load(directory / "sensors.npz", allow_pickle=False) as stream:
+        t = stream["seconds"]
+        dt = stream["dt"]
+        truth = stream["truth_wxyz"]
+        force = stream["force"] * _scale(str(stream["profile"]), corrected)[:3]
+        star = np.isfinite(stream["star_wxyz"][:, 0])
+        phase = stream["phase"]
+        velocity = stream["truth_pv"][:, 3:]
+    with np.load(directory / "gyro.npz", allow_pickle=False) as run:
+        attitude = run["attitude_wxyz"]
+        velocity_error = run["pv"][:, 3:] - velocity
+        correction = run["star_delta_pv"][:, 3:]
+    # Sample k measures force in the axes at k-1. Skip the unrecorded initial attitude.
+    effect = rotate(attitude[:-1], force[1:]) - rotate(truth[:-1], force[1:])
+    angle = np.rad2deg(np.linalg.norm(boxminus(attitude, truth, frame="body"), axis=1))
+    fig = Figure(figsize=(12, 9))
+    fig.subplots_adjust(
+        top=0.84, bottom=0.09, left=0.105, right=0.96, hspace=0.29, wspace=0.22
+    )
+    fig.text(0.055, 0.94, title, weight="bold", size=15, color=_INK)
+    fig.text(
+        0.055,
+        0.89,
+        "Same IMU force rotated by estimated and true starting attitudes. Bias and gravity are held fixed in the difference.",
+        color=_INK,
+    )
+    axes = fig.subplots(4, 2, sharex="col")
+    for col, (event, label) in enumerate(
+        ((star, "First star fix"), (phase == Phase.CHUTE, "Canopy deployment"))
+    ):
+        hits = np.flatnonzero(event)
+        if not len(hits):
+            axes[0, col].set_title(label + " unavailable")
+            continue
+        x = t - t[hits[0]]
+        mask = np.abs(x) <= 60
+        selected = mask[1:]
+        axes[0, col].set_title(label)
+        axes[0, col].plot(x[mask], angle[mask], color=_TEAL)
+        axes[1, col].plot(
+            x[1:][selected], np.linalg.norm(effect[selected], axis=1), color=_TEAL
+        )
+        axes[2, col].plot(
+            x[1:][selected],
+            np.linalg.norm(effect[selected], axis=1) * dt[1:][selected],
+            color=_TEAL,
+        )
+        axes[3, col].plot(
+            x[mask], np.linalg.norm(velocity_error[mask], axis=1), color=_INK
+        )
+        axes[3, col].scatter(
+            x[mask & star],
+            np.linalg.norm(correction[mask & star], axis=1),
+            s=12,
+            color=_AMBER,
+        )
+        axes[3, col].set_xlabel("Seconds from event")
+        for ax in axes[:, col]:
+            ax.axvline(0, ls="--", color=_INK, alpha=0.4)
+            ax.grid(alpha=0.15)
+    for ax, label in zip(
+        axes[:, 0],
+        (
+            "Attitude error (°)",
+            "Force effect (m/s²)",
+            "One step Δv (m/s)",
+            "Velocity (m/s)",
+        ),
+        strict=True,
+    ):
+        ax.set_ylabel(label)
+    fig.text(
+        0.105,
+        0.02,
+        "Bottom row    /    Navy shows posterior velocity error. Orange dots show velocity changes from star updates alone.",
+        color=_INK,
+    )
+    return fig
+
+
 def append_pages(
     directories: Sequence[Path], *, pdf: PdfPages, output: Path, formats: Sequence[str]
 ) -> None:
@@ -578,6 +674,10 @@ def append_pages(
         if coupled:
             truth_pv = stream["truth_pv"]
             gps_schedule = np.isfinite(stream["gps"][:, 0])
+    with np.load(directory / "gyro.npz", allow_pickle=False) as first_run:
+        corrected = bool(first_run.get("correct_gain", False))
+    if corrected:
+        kind += " (gain corrected)"
     if np.any(stars & below):
         raise ValueError("star tracker below minimum altitude")
     initial = np.vstack(([1.0, 0.0, 0.0, 0.0], truth[:-1]))
@@ -634,6 +734,10 @@ def append_pages(
         runs[trial_seed] = scores
         for predictor in Predictor:
             with np.load(path / f"{predictor}.npz", allow_pickle=False) as data:
+                if bool(data.get("correct_gain", False)) != corrected:
+                    raise ValueError(
+                        "rotation ensemble requires matching gain correction"
+                    )
                 current = {
                     "acceleration_density": float(data["acceleration_density"]),
                     "jerk_density": float(data["jerk_density"]),
@@ -676,6 +780,15 @@ def append_pages(
                     below=below,
                 )
                 save(fig, predictor.value)
+    if coupled:
+        save(
+            _coupling(
+                directory,
+                f"Gyro coupling   /   {profile}   /   seed {seed}   /   gain correction {'on' if corrected else 'off'}",
+                corrected,
+            ),
+            "coupling",
+        )
     scores = runs[seed]
     pooled = {
         k: {
@@ -697,6 +810,7 @@ def append_pages(
     (output / "scores.json").write_text(
         dumps(
             {
+                "correct_gain": corrected,
                 "coupled": coupled,
                 "navigation_by_seed": {
                     str(k): {name: asdict(row) for name, row in rows.items()}
