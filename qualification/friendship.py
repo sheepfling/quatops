@@ -15,13 +15,10 @@ from numpy.typing import ArrayLike
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
+from qualification import orbital
 from qualification.canopy_truth import CanopyProfile
 from quatops_estimation import eskf
-from quatops_estimation.aerodynamics import (
-    Aerodynamics,
-    DensityLevel,
-    LayeredAtmosphere,
-)
+from quatops_estimation.aerodynamics import Aerodynamics
 from quatops_estimation.forces import BodyThrust, CentralGravity, TranslationalDynamics
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.parameters import PiecewiseOU
@@ -46,12 +43,12 @@ __all__ = [
     "run",
 ]
 
-_R = 6378137.0
-_MU = 3.986004418e14
+_R = orbital.RADIUS
+_MU = orbital.MU
 _ALT = 200000.0
 _RADIUS = _R + _ALT
 _RATE = sqrt(_MU / _RADIUS**3)
-_SPIN = 7.292115e-5
+_SPIN = orbital.SPIN
 _GRAVITY = CentralGravity(mu=_MU)
 _BOOST = 400.0
 _TURN = _BOOST * (_SPIN + _RATE) / 2
@@ -113,28 +110,17 @@ class Phase(StrEnum):
     CHUTE = "chute"
 
 
-def _air(coefficient: float) -> LayeredAtmosphere:
-    air = Aerodynamics.csac(coefficient=coefficient, density=1.225)
-    shell = LayeredAtmosphere.standard(
-        air=air, radius=_R, angular_velocity=(0.0, 0.0, _SPIN)
-    )
-    # Keep near-surface estimation errors and the last integration stage in domain.
-    return replace(
-        shell, levels=(DensityLevel(altitude=-1000.0, density=1.225), *shell.levels)
-    )
-
-
 _DRAG = 0.002
 _AIR_NOISE = 0.005
-_CAPSULE = _air(_DRAG)
+_CAPSULE = orbital.atmosphere(_DRAG)
 _VECTOR = replace(
     _CAPSULE,
     air=Aerodynamics.cvac(
         frame="vtc", coefficient=(-_DRAG, 0.0, 0.0), density=_CAPSULE.air.density
     ),
 )
-_CANOPY = _air(CANOPY_DRAG)
-_ASCENT = _air(0.00008)
+_CANOPY = orbital.atmosphere(CANOPY_DRAG)
+_ASCENT = orbital.atmosphere(0.00008)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)

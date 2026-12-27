@@ -7,6 +7,7 @@ from math import pi, sqrt
 import numpy as np
 from numpy.random import SeedSequence, default_rng
 
+from qualification.orbital import MU
 from quatops_estimation import eskf
 from quatops_estimation.forces import CentralGravity, TranslationalDynamics
 from quatops_estimation.motion import FreeChain
@@ -14,10 +15,9 @@ from quatops_estimation.process_noise import WhiteNoise
 
 __all__ = ["Result", "compare"]
 
-_MU = 3.986004418e14
 _A = 7_000_000.0
 _E = 0.04
-_RATE = sqrt(_MU / _A**3)
+_RATE = sqrt(MU / _A**3)
 _DT = 2 * pi / (90 * _RATE)
 _STD = 1000.0
 _STEPS = 270
@@ -55,7 +55,7 @@ def compare(*, trials: int = 4, seed: int = 41) -> list[Result]:
     """Compare persistent velocity, persistent acceleration and two-body gravity."""
     if type(trials) is not int or trials < 1:
         raise ValueError("expected positive trials")
-    accel = _MU / _A**2
+    accel = MU / _A**2
     lanes = [
         _Lane(
             name="velocity",
@@ -72,7 +72,7 @@ def compare(*, trials: int = 4, seed: int = 41) -> list[Result]:
         ),
         _Lane(
             name="gravity",
-            model=TranslationalDynamics(forces=[CentralGravity(mu=_MU)], substeps=4),
+            model=TranslationalDynamics(forces=[CentralGravity(mu=MU)], substeps=4),
         ),
     ]
     positions = _positions()

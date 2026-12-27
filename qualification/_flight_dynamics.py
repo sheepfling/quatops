@@ -10,6 +10,7 @@ from scipy.integrate import solve_ivp
 from scipy.spatial.transform import Rotation
 
 from qualification import friendship as flight
+from qualification._flight_geometry import cross, east_at, smoothstep, unit
 from qualification.friendship import CanopyStress, Conditions, Phase
 from qualification.trajectory import Truth, sample_times
 from quatops.numpy.hamilton.wxyz import to_xyzw
@@ -108,35 +109,14 @@ def initial() -> np.ndarray:
     )
 
 
-def _unit(v: np.ndarray) -> np.ndarray:
-    norm = float(np.linalg.norm(v))
-    if norm < 1e-12:
-        raise ArithmeticError("degenerate flight guidance axis")
-    return v / norm
-
-
-def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    return np.asarray(hamilton.skew_matrix(a)) @ b
-
-
 def _body_rate(
     omega: np.ndarray, inertia: np.ndarray, torque: np.ndarray
 ) -> np.ndarray:
-    return (torque - _cross(omega, inertia * omega)) / inertia
-
-
-def _smooth(u: float) -> float:
-    u = min(1.0, max(0.0, u))
-    return u * u * (3 - 2 * u)
+    return (torque - cross(omega, inertia * omega)) / inertia
 
 
 def _wind_ramp(seconds: float) -> float:
-    return _smooth(seconds / 4)
-
-
-def _east(up: np.ndarray) -> np.ndarray:
-    east = np.array([-up[1], up[0], 0.0])
-    return _unit(east) if np.linalg.norm(east) > 1e-12 else np.array([0.0, 1.0, 0.0])
+    return smoothstep(seconds / 4)
 
 
 def _rhs(
@@ -155,12 +135,12 @@ def _rhs(
     stress = conditions.canopy_stress if phase == Phase.CHUTE else CanopyStress.NONE
     if stress in (CanopyStress.WIND, CanopyStress.COMBINED):
         if conditions.canopy_profile is None:
-            relative -= _east(up) * _wind_ramp(t) * (5 + 1.5 * sin(2 * pi * t / 30))
+            relative -= east_at(up) * _wind_ramp(t) * (5 + 1.5 * sin(2 * pi * t / 30))
         else:
             wind = conditions.canopy_profile.wind(t)
-            east = _east(up)
+            east = east_at(up)
             relative -= _wind_ramp(t) * (
-                wind.east * east + wind.north * _cross(up, east)
+                wind.east * east + wind.north * cross(up, east)
             )
     speed = float(np.linalg.norm(relative))
     height = radius - flight._R
@@ -176,12 +156,12 @@ def _rhs(
             stage.pitch_start
             + (stage.pitch_end - stage.pitch_start) * t / stage.duration
         )
-        heading = _unit(_cross(_NORMAL, up))
+        heading = unit(cross(_NORMAL, up))
         target = np.column_stack(
             [
                 cos(pitch) * up + sin(pitch) * heading,
                 cos(pitch) * heading - sin(pitch) * up,
-                _cross(up, heading),
+                cross(up, heading),
             ]
         )
         force = (
@@ -194,8 +174,8 @@ def _rhs(
             / mass
         )
     elif phase in (Phase.COAST, Phase.RETRO):
-        tangent = _unit(v - up * (up @ v))
-        target = np.column_stack([up, tangent, _cross(up, tangent)])
+        tangent = unit(v - up * (up @ v))
+        target = np.column_stack([up, tangent, cross(up, tangent)])
         gain = 0.08
         force = (
             -rotation[:, 1] * conditions.thrust_n / (conditions.mass_kg - t)
@@ -206,10 +186,10 @@ def _rhs(
         coefficient = vehicle.capsule_drag
         if phase == Phase.CHUTE:
             u = min(1.0, t / conditions.inflation_s) if conditions.inflation_s else 1.0
-            area = _smooth(u)
+            area = smoothstep(u)
             if stress in (CanopyStress.ASYMMETRIC, CanopyStress.COMBINED):
-                left = _smooth(u / 0.75)
-                right = _smooth((u - 0.25) / 0.75)
+                left = smoothstep(u / 0.75)
+                right = smoothstep((u - 0.25) / 0.75)
                 area = 0.5 * (left + right)
                 side = 0.12 * (left - right)
             if stress in (CanopyStress.SWING, CanopyStress.COMBINED):
@@ -227,16 +207,16 @@ def _rhs(
         )
         if phase == Phase.ENTRY and speed > 800:
             flow = relative / speed
-            normal = _unit(up - flow * (up @ flow))
+            normal = unit(up - flow * (up @ flow))
             bank = flight._bank_angle(speed) if conditions.lifting else 0.0
-            axis = cos(bank) * normal + sin(bank) * _cross(flow, normal)
-            target = np.column_stack([axis, flow, _cross(axis, flow)])
+            axis = cos(bank) * normal + sin(bank) * cross(flow, normal)
+            target = np.column_stack([axis, flow, cross(axis, flow)])
             if conditions.lifting:
                 body = rotation[:, 0]
                 force += (
                     flight._lift_ratio(speed)
                     * np.linalg.norm(force)
-                    * _unit(body - flow * (body @ flow))
+                    * unit(body - flow * (body @ flow))
                 )
     # A torque servo follows the commanded frame. No attitude reset at staging.
     torque = -2.0 * gain * omega * inertia
@@ -244,12 +224,12 @@ def _rhs(
         # Prescribed line loading. A transverse force turns the trajectory
         # without adding air-relative power. A short effective lever arm
         # also excites the rigid body through the existing torque dynamics.
-        north = _cross(up, _east(up))
+        north = cross(up, east_at(up))
         flow = relative / speed
         lateral = side * np.linalg.norm(force) * (north - (north @ flow) * flow)
         force += lateral
         torque += (
-            conditions.mass_kg * vehicle.line_arm_m * (rotation.T @ _cross(up, lateral))
+            conditions.mass_kg * vehicle.line_arm_m * (rotation.T @ cross(up, lateral))
         )
     if target is not None:
         error = hamilton.to_rotvec(hamilton.from_rotation_matrix(rotation.T @ target))

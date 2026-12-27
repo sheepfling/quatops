@@ -20,6 +20,7 @@ from qualification.canopy_truth import CanopyProfile
 from qualification.experiment import Experiment, Receiver, Sample, Sensors
 from qualification.friendship import CanopyStress, Conditions, Phase
 from qualification.inertial import Inertial
+from qualification.orbital import gravity
 from qualification.trajectory import Truth, sample_times
 from quatops.python import hamilton
 from quatops_estimation import eskf
@@ -118,11 +119,6 @@ def _attitude(phase: Phase, t: float, duration: float, angle: float) -> Rotation
     return Rotation.from_rotvec([0.0, 0.0, angle]) * Rotation.from_rotvec(
         envelope * np.asarray(angles)
     )
-
-
-def gravity(position: np.ndarray) -> np.ndarray:
-    """Return central gravity in m/s² at a geocentric inertial position in meters."""
-    return -flight._MU * position / np.linalg.norm(position) ** 3
 
 
 def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth[Phase]]:

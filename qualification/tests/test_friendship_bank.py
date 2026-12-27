@@ -20,6 +20,16 @@ from quatops_estimation.filtering import MotionAlgorithm
 from quatops_estimation.imm import Bank
 
 
+def test_report_marks_recorded_stage_boundaries() -> None:
+    assert flight_plots._separations("") == [150.0]
+    first, last = dynamics.LaunchVehicle().stages
+    custom = dynamics.LaunchVehicle(
+        stages=(replace(first, duration=110), replace(first, duration=90), last)
+    )
+    mission = Mission(powered=True, vehicle=custom)
+    assert flight_plots._separations(mission.vehicle_json()) == [110.0, 200.0]
+
+
 @pytest.mark.parametrize("profile_noise", [False, True])
 def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
     path = tmp_path / "flight.npz"

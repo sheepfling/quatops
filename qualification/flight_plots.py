@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from itertools import accumulate
 from json import dumps
 from pathlib import Path
 
@@ -14,12 +15,15 @@ from matplotlib.colors import SymLogNorm
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 from matplotlib.transforms import Bbox
+from pydantic import TypeAdapter
 from scipy.stats import chi2
 
 from qualification import friendship as flight
 from qualification import rotation_report
-from qualification._flight_dynamics import _east, _wind_ramp
+from qualification._flight_dynamics import _wind_ramp
+from qualification._flight_geometry import east_at
 from qualification.canopy_truth import CanopyProfile
+from qualification.friendship_imu import LaunchVehicle
 from qualification.navigation_scores import NavigationReport, NavigationScore, evaluate
 
 __all__ = ["render"]
@@ -65,6 +69,7 @@ _CONFIG = (
     "inflation_s",
     "blind",
     "powered",
+    "vehicle",
     "adaptive_intervals",
     "adaptive_canopy",
     "coupled_canopy",
@@ -105,7 +110,17 @@ def _load(path: Path) -> _Archive:
         data.setdefault("schedule", np.asarray("standard"))
         data.setdefault("noise_profile", np.asarray(""))
         data.setdefault("powered", np.asarray(False))
+        data.setdefault("vehicle", np.asarray(""))
         return data
+
+
+def _separations(hardware: str) -> list[float]:
+    vehicle = (
+        TypeAdapter(LaunchVehicle).validate_json(hardware)
+        if hardware
+        else LaunchVehicle()
+    )
+    return list(accumulate(s.duration for s in vehicle.stages[:-1]))
 
 
 def _scores(d: _Archive) -> np.ndarray:
@@ -331,6 +346,7 @@ class _Report:
         speed = np.linalg.norm(d["velocity"][launch], axis=1)
         altitude = np.linalg.norm(d["position"][launch], axis=1) - flight._R
         omega = np.rad2deg(d["body_rate"])
+        separations = _separations(str(d["vehicle"]))
         for i, (label, y) in enumerate(
             [
                 ("Altitude · km", altitude / 1000),
@@ -340,7 +356,8 @@ class _Report:
         ):
             ax = axes[i, 0]
             ax.plot(seconds, y, color=_TEAL)
-            ax.axvline(150, ls="--", color=_INK, lw=0.9)
+            for event in separations:
+                ax.axvline(event, ls="--", color=_INK, lw=0.9)
             ax.set_ylabel(label)
             ax.grid(axis="y", alpha=0.25)
             ax.set_xlim(0, seconds[-1])
@@ -919,7 +936,7 @@ class _Report:
         t = t - t[0]
         p = d["position"][rows]
         up = p / np.linalg.norm(p, axis=1, keepdims=True)
-        east = np.array([_east(axis) for axis in up])
+        east = np.array([east_at(axis) for axis in up])
         north = np.cross(up, east)
         velocity = d["velocity"][rows] - np.cross([0.0, 0.0, flight._SPIN], p)
         error = d["error"][rows]
