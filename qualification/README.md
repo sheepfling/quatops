@@ -1,7 +1,8 @@
 # Attitude and inertial filter qualification
 
 To [change the vehicle, sensors or estimator](experiments.md), start with a
-road turn or configure the powered Friendship 7 preset. The
+road turn, fly the [Shuttle to a runway](shuttle.md) or configure the powered
+Friendship 7 capsule preset. The
 [IMM replay guide](experiments.md#compare-imm-banks-on-one-drive) shows how
 to supply a bank, change its switching law and score arbitrary phase labels.
 
@@ -28,6 +29,7 @@ On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
 | [Road and flight IMM replay](experiments.md#compare-imm-banks-on-one-drive) | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_imm_replay.py` |
 | Generic model switching | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_mixture.py` |
 | [Custom history replay](../packages/quatops-estimation/docs/verification.md#replay-a-custom-model-against-truth) | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_replay.py qualification/tests/test_attitude_replay.py` |
+| [Shuttle launch, orbit and gliding return](shuttle.md) | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_shuttle.py` |
 | End-to-end replay | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_fusion.py` |
 
 Before submission also run `python3.12 -m scripts.ci --package quatops-estimation`.

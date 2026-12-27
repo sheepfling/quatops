@@ -1,13 +1,13 @@
 # Change the vehicle, sensors or estimator
 
-Friendship 7 is one experiment. The same sampling and replay code can drive
-a car on level ground. Run the examples in order from the repository root
-after [qualification setup](README.md#everyday-development).
+The same sampling and replay code drives a car, flies a Friendship 7 capsule
+and returns a [winged Shuttle](shuttle.md) to a fixed runway. Run these examples
+in order from the repository root after [qualification setup](README.md#everyday-development).
 
 | Change | Owner | What stays fixed |
 |---|---|---|
-| Wheelbase or flight hardware | [Car](road.py) or [LaunchVehicle](friendship_imu.py) | Sensor settings and estimator assumptions |
-| Driver commands or flight conditions | [Drive](road.py) or [Flight](friendship_imu.py) | Instrument model |
+| Wheelbase or flight hardware | [Car](road.py), [LaunchVehicle](friendship_imu.py) or [Shuttle](shuttle.py) | Sensor settings and estimator assumptions |
+| Driver commands or flight conditions | [Drive](road.py), [Flight](friendship_imu.py) or [Plan](shuttle.py) | Instrument model |
 | IMU, GPS and attitude fixes | [Sensors](experiment.py) | Vehicle and continuous motion |
 | Tracking algorithm | `step` passed to [Experiment.run](experiment.py) | Truth and measurements for the same seed |
 | Hypotheses and switching | [Navigation setup](#compare-imm-banks-on-one-drive) | The recorded measurements and reference labels |
@@ -153,6 +153,11 @@ refer to the navigation origin.
 
 ## Change the spacecraft
 
+Choose [Shuttle](shuttle.md) for parallel solids and main engines, two
+orbital burns, unpowered bank reversals and runway contact. It supplies a
+different trajectory to the same `Experiment` and `replay` interfaces.
+The example below changes the hardware of the Friendship 7 capsule.
+
 ```python
 from qualification.friendship_imu import LaunchVehicle, Mission, experiment
 
@@ -171,6 +176,10 @@ trajectory to leave those rules behind. A flight prior and gravity law must
 use the same inertial frame as the flight. The road example uses local z-up.
 
 ## Replay a different bank on the flight
+
+For a ready-made version of this two-mode bank, see
+[OrbitalFilter](orbital_replay.py) and its
+[profile-based setup](shuttle.md#use-the-components-directly).
 
 The same runner can compare measured specific force against central gravity.
 This small example assumes both modes start in free fall. The `model`

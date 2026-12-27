@@ -60,6 +60,7 @@ Run from the repository root. Choose the command for the change.
 |---|---|
 | Check core QuatOps | `python3 -m scripts.ci` |
 | Check estimator code, tests and examples | `python3.12 -m scripts.ci --package quatops-estimation quick` |
+| [Preview a Shuttle launch and gliding return](qualification/shuttle.md) | `.venv-qualification/bin/python -m qualification.shuttle_report artifacts/shuttle/preview --preview` |
 | [Fly a one-orbit IMU and IMM replay](qualification/README.md#friendship-7-imu-and-imm-comparison) | `.venv-qualification/bin/python -m qualification.friendship_bank` |
 | [Trace one GPS spike](qualification/README.md#debug-one-trial) | `python3.12 -m scripts.ci fusion --scenario fault --method imm --trial 7 --table` |
 | Check both wheels in isolation before submission | `python3.12 -m scripts.ci --package quatops-estimation` |

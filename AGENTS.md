@@ -33,7 +33,9 @@ normalization or interoperability requirement it serves.
   simulated sensors, filter assumptions and scoring. Reuse
   `Experiment.observations` and `qualification.imm_replay.replay` to compare
   banks on paired readings. Keep phase labels and reference states out of
-  estimator callbacks. Friendship 7 gates belong to its preset.
+  estimator callbacks. Friendship 7 gates belong to its preset. Use the
+  [Shuttle study](qualification/shuttle.md) for parallel propulsion,
+  lifting entry and fixed-runway scoring. Keep offline fitting explicit.
 
 ## Reuse quaternion operations
 

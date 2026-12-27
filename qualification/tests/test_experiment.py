@@ -179,9 +179,10 @@ def test_custom_burn_cutoff_occurs_once_on_the_imu_grid() -> None:
     assert after.inputs.dt == pytest.approx(1 / 25)
 
 
-def test_vehicle_walkthrough_runs_in_reader_order() -> None:
+@pytest.mark.parametrize("guide_name", ["experiments.md", "shuttle.md"])
+def test_vehicle_walkthrough_runs_in_reader_order(guide_name: str) -> None:
     root = Path(__file__).resolve().parents[2]
-    guide = (root / "qualification/experiments.md").read_text(encoding="utf-8")
+    guide = (root / "qualification" / guide_name).read_text(encoding="utf-8")
     blocks = re.findall(r"^```python\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
     assert blocks and len(blocks) == guide.count("```python")
     subprocess.run([sys.executable, "-c", "\n".join(blocks)], cwd=root, check=True)
