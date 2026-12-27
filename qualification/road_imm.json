@@ -1,0 +1,43 @@
+{
+  "modes": [
+    {
+      "name": "free",
+      "probability": 0.5,
+      "motion": {"kind": "coast"},
+      "driver": "CWCA",
+      "spectral_density": 0.25
+    },
+    {
+      "name": "rolling",
+      "probability": 0.5,
+      "motion": {
+        "kind": "bicycle",
+        "controls": {
+          "wheelbase": 2.8,
+          "speed": 8.0,
+          "steering": 0.1,
+          "speed_std": 0.15,
+          "steering_std": 0.005
+        }
+      },
+      "driver": "CWCA",
+      "spectral_density": 0.03
+    }
+  ],
+  "switching": {
+    "policy": {
+      "kind": "dwell",
+      "rows": [
+        {"name": "free", "seconds": 4, "destinations": [{"name": "rolling", "probability": 1}]},
+        {"name": "rolling", "seconds": 10, "destinations": [{"name": "free", "probability": 1}]}
+      ]
+    }
+  },
+  "sensors": {
+    "gyro_density": 0.001,
+    "gyro_walk_std": 0.0002,
+    "accel_walk_std": 0.001,
+    "position_std": 3.0,
+    "velocity_std": 0.15
+  }
+}

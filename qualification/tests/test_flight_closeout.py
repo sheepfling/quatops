@@ -11,7 +11,7 @@ from qualification import flight_faults as faults
 from qualification import flight_review, joint_imm, navigation_checks
 from qualification import rotation_flight as study
 from qualification.flight_benchmark import _Window
-from qualification.friendship_imu import Mission, _initial_state
+from qualification.friendship_imu import Mission, initial_state
 from qualification.launch_alignment import _aligned
 from quatops_estimation import filtering
 
@@ -45,7 +45,7 @@ def test_angular_pairs(tmp_path: Path) -> None:
     model = study._Strapdown(
         accel=(1.0, 0.0, 0.0), gravity=(0.0, 0.0, 0.0), accel_std=2.0
     )
-    nav = _initial_state(41)
+    nav = initial_state(41)
     full = model(joint_imm._enter(nav), 0.1)
     assert full.noise is not None
     expected = model(nav, 0.1).noise
@@ -55,7 +55,7 @@ def test_angular_pairs(tmp_path: Path) -> None:
 
 
 def test_sensitivity_and_faults() -> None:
-    base = _initial_state(41)
+    base = initial_state(41)
     aligned = _aligned(base, 41)
     assert np.trace(aligned.covariance[6:9, 6:9]) < np.trace(base.covariance[6:9, 6:9])
     n = 100

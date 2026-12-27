@@ -236,7 +236,7 @@ def _fly(
     with np.load(source or trial.directory / "sensors.npz", allow_pickle=False) as data:
         profile = str(data["profile"])
         state = (
-            initial if initial is not None else replay._initial_state(int(data["seed"]))
+            initial if initial is not None else replay.initial_state(int(data["seed"]))
         )
         steps = data["dt"]
         gyros = data["gyro"]
@@ -306,7 +306,7 @@ def _fly(
             mid = np.asarray(state.position) + 0.5 * dt * np.asarray(state.velocity)
             model = _Strapdown(
                 accel=tuple(forces[i]),
-                gravity=tuple(replay._gravity(mid)),
+                gravity=tuple(replay.gravity(mid)),
                 accel_std=0.0,
             )
             rotation = np.asarray(hamilton.to_rotation_matrix(state.attitude))

@@ -1,7 +1,11 @@
 """Check truth, sensor and estimator substitutions independently."""
 
+import re
+import subprocess
+import sys
 from dataclasses import fields, replace
 from math import pi, tan
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -148,3 +152,11 @@ def test_fractional_deadlines_and_partial_last_sample() -> None:
         0.6,
         0.9,
     ]
+
+
+def test_vehicle_walkthrough_runs_in_reader_order() -> None:
+    root = Path(__file__).resolve().parents[2]
+    guide = (root / "qualification/experiments.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^```python\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
+    assert blocks and len(blocks) == guide.count("```python")
+    subprocess.run([sys.executable, "-c", "\n".join(blocks)], cwd=root, check=True)

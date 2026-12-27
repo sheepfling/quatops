@@ -8,7 +8,7 @@ import numpy as np
 
 from qualification import friendship as flight
 from qualification._preintegration import statistics
-from qualification.friendship_imu import _Aiding, _gravity
+from qualification.friendship_imu import _Aiding, gravity
 from qualification.rotation_flight import _scale, _Strapdown
 from quatops_estimation import eskf
 from quatops_estimation.angular import ConstantRate, RigidBody
@@ -85,7 +85,7 @@ def run(directory: Path, output: Path) -> None:
         mid = np.asarray(base.position) + 0.5 * dt * np.asarray(base.velocity)
         model = _Strapdown(
             accel=tuple(force[i]),
-            gravity=tuple(_gravity(mid)),
+            gravity=tuple(gravity(mid)),
             accel_std=float(np.sqrt(q[0, 0]) / dt),
         )
         bank = replace(

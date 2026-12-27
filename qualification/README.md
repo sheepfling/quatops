@@ -1,7 +1,9 @@
 # Attitude and inertial filter qualification
 
 To [change the vehicle, sensors or estimator](experiments.md), start with a
-road turn or configure the powered Friendship 7 preset.
+road turn or configure the powered Friendship 7 preset. The
+[IMM replay guide](experiments.md#compare-imm-banks-on-one-drive) shows how
+to supply a bank, change its switching law and score arbitrary phase labels.
 
 For a new process or sensor, start with the [custom model checks](../packages/quatops-estimation/docs/verification.md#verify-a-custom-model).
 The quick run below exercises those checks on a 15-dimensional inertial prior.
@@ -23,6 +25,7 @@ On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
 |---|---|
 | State geometry, dynamics, noise or Davis partitions | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_inference.py` |
 | Sensor residuals, covariance or gating | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_measurements.py` |
+| [Road and flight IMM replay](experiments.md#compare-imm-banks-on-one-drive) | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_imm_replay.py` |
 | Generic model switching | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_mixture.py` |
 | [Custom history replay](../packages/quatops-estimation/docs/verification.md#replay-a-custom-model-against-truth) | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_replay.py qualification/tests/test_attitude_replay.py` |
 | End-to-end replay | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_fusion.py` |
@@ -1369,6 +1372,12 @@ After [quick setup](#everyday-development), run the [navigation bank](friendship
 The default flies one orbit with 72,725 HG1700AG58 samples at 10 Hz.
 Each command streams one JSON record per completed configuration.
 The full matrix runs sequentially and can take several minutes.
+
+For an arbitrary bank or a short run, see the [vehicle walkthrough](experiments.md).
+For this flight preset, `--phase-refresh` and `--mode-refresh` set the
+base refresh intensities in inverse seconds (defaults 0.02 and 0.04).
+The report and numeric trace retain both. Use `--blind` for gates based
+on the estimate and IMU loads. The default uses the reference schedule.
 
 ```sh
 .venv-qualification/bin/python -m qualification.friendship_bank

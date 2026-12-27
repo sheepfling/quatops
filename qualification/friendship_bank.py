@@ -6,12 +6,11 @@ from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from itertools import batched, groupby
 from json import dumps
-from math import degrees, hypot, isfinite, sqrt
+from math import hypot, isfinite, sqrt
 from pathlib import Path
 from typing import get_args
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from qualification import _canopy
 from qualification import _imu_study as imu
@@ -29,6 +28,8 @@ from qualification.friendship import (
 )
 from qualification.friendship_ensemble import _SpecificForce
 from qualification.friendship_imu import Aiding, Mission, Sample, Score
+from qualification.imm_replay import correct
+from qualification.imm_scores import Statistics
 from quatops.python import hamilton
 from quatops_estimation import eskf
 from quatops_estimation.filtering import Algorithm, MotionAlgorithm
@@ -36,8 +37,11 @@ from quatops_estimation.forces import Force, ForceEvaluation, TranslationalDynam
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.inference import Partition
 from quatops_estimation.measurements import MeasurementModel
+from quatops_estimation.navigation_config import NavigationSetup, SensorConfig
 
 __all__ = ["PhaseScore", "Report", "run"]
+
+_DEFAULT_RATES = FlightRates()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -72,6 +76,7 @@ class Report:
     drag_s: float | None
     deployment_s: float | None
     premature_canopy: bool
+    rates: FlightRates = _DEFAULT_RATES
     estimate_inflation: bool = False
     adaptive_intervals: bool = False
     canopy_noise: float = flight._AIR_NOISE
@@ -225,7 +230,7 @@ def _initial(
     # the profile-noise conditioning solve can lose positive definiteness.
     if canopy_noise <= 0:
         raise ValueError("steady canopy noise must be positive")
-    nav = replay._initial_state(mission.seed)
+    nav = replay.initial_state(mission.seed)
     if profile_noise:
         stats = statistics(mission.profile, 1 / mission.hz)
         if not np.any(stats.joint[:3, :3]):
@@ -321,7 +326,7 @@ class _Block:
         if self.integration is not None:
             return _IntegratedLaunch(
                 accel=tuple(self.impulse / self.dt + self.start.accel_bias),
-                gravity=tuple(replay._gravity(mid)),
+                gravity=tuple(replay.gravity(mid)),
                 accel_std=0.0,
                 increments=np.concatenate(
                     [self.integration.displacement, self.impulse]
@@ -331,7 +336,7 @@ class _Block:
             )
         return _Launch(
             accel=tuple(self.impulse / self.dt + self.start.accel_bias),
-            gravity=tuple(replay._gravity(mid)),
+            gravity=tuple(replay.gravity(mid)),
             accel_std=imu.ACCEL_DENSITY / sqrt(self.dt),
         )
 
@@ -451,6 +456,18 @@ def _dissipative(prior: Bank, posterior: Bank) -> Bank:
     )
 
 
+def _setup(bank: Bank, *, integrated: bool) -> NavigationSetup:
+    # Preintegration supplies the joint gyro and bias covariance separately.
+    return SensorConfig(
+        gyro_density=0.0 if integrated else imu.GYRO_DENSITY,
+        gyro_walk_std=0.0 if integrated else imu.BIAS_WALK,
+        accel_walk_std=0.0 if integrated else imu.ACCEL_WALK,
+        position_std=3.0,
+        velocity_std=0.15,
+        attitude_std=replay._Aiding.star_std,
+    ).initialize(bank)
+
+
 def _advance(
     bank: Bank,
     block: _Block,
@@ -461,25 +478,23 @@ def _advance(
     canopy_force_floor: float | None = None,
     adaptive_canopy: bool = False,
     evidence: _canopy.SwingEvidence | None = None,
+    setup: NavigationSetup | None = None,
+    rates: FlightRates = _DEFAULT_RATES,
 ) -> Bank:
     dt = block.dt
     burn = Phase.RETRO in allowed
-    if Phase.ASCENT in allowed:
-        bank = replace(
-            bank,
-            modes=tuple(
-                replace(m, model=model) if m.name == Phase.ASCENT else m
-                for m in bank.modes
-            ),
-        )
+
+    def current(mode: Mode) -> eskf.MotionModel | eskf.TranslationModel:
+        return model if mode.name == Phase.ASCENT else mode.model
+
     switching = (
         _canopy.CanopySwitching(
             available=allowed,
-            rates=FlightRates(),
+            rates=rates,
             support_s=evidence.support_s if evidence is not None else 0.0,
         )
         if adaptive_canopy
-        else flight._FlightSwitching(available=allowed, rates=FlightRates())
+        else flight._FlightSwitching(available=allowed, rates=rates)
     )
     rate = np.asarray(hamilton.to_rotvec(block.rotation)) / dt
     gyro = rate + block.start.gyro_bias
@@ -493,12 +508,12 @@ def _advance(
             rate=np.asarray(hamilton.rotate(block.start.attitude, rate)),
         )
     integration = block.integration
-    bank = replace(bank, switching=switching).predict(
+    if setup is None:
+        setup = _setup(bank, integrated=integration is not None)
+    bank = replace(bank, switching=switching).advance(
+        setup.control(tuple(gyro), dt=dt),
         dt=dt,
-        gyro=gyro,
-        gyro_std=0.0 if integration else imu.GYRO_DENSITY / sqrt(dt),
-        gyro_walk_std=0.0 if integration else imu.BIAS_WALK,
-        accel_walk_std=0.0 if integration else imu.ACCEL_WALK,
+        model_for=current if Phase.ASCENT in allowed else None,
     )
     if integration is not None:
         q = integration.world_noise(block.start.attitude)
@@ -592,11 +607,13 @@ def run(
     early_entry: bool = False,
     schedule: Aiding = Aiding.STANDARD,
     noise_profile: str | None = None,
+    rates: FlightRates = _DEFAULT_RATES,
 ) -> Report:
     """Compare predictions with common EKF corrections.
 
     Choose scalar, vector or competing entry models. With blind=True the
     bank uses estimated altitude, prior mode and IMU load for eligibility.
+    rates sets independent phase and within-phase refresh rates per second.
 
     Set competing_canopy to replace the three scalar drag laws with scalar,
     wind and oscillating modes. The latter estimates wind and lateral swing.
@@ -650,6 +667,7 @@ def run(
         canopy_noise=canopy_noise,
         competing_canopy=competing_canopy,
     )
+    setup = _setup(bank, integrated=profile_noise)
     evidence: _canopy.SwingEvidence | None = None
     recorder = Recorder(bank) if trace else None
     aiding = replay._Aiding(mission, schedule)
@@ -662,13 +680,9 @@ def run(
     for phase, history in groupby(
         intervals, key=lambda interval: interval.samples[-1].phase
     ):
-        count = fixes = stars = 0
-        peak = peak_velocity = integrated_nees = total_nis = 0.0
-        nis = None
-        duration = angle = accel = position = velocity = 0.0
+        totals = Statistics()
         for interval in history:
             batch = interval.samples
-            count += len(batch)
             block = _Block(
                 start=state,
                 integration=Integration(profile=calibration.profile)
@@ -681,11 +695,8 @@ def run(
                 truth += sample.dt * sample.acceleration
             sample = batch[-1]
             dt = block.dt
-            duration += dt
             model = block.model()
             reconstructed = np.asarray(model.acceleration(state))
-            delta = reconstructed - truth / dt
-            accel += dt * float(delta @ delta)
             allowed = (
                 _observed(bank, block, early_entry=early_entry)
                 if blind
@@ -710,58 +721,34 @@ def run(
                 canopy_force_floor=canopy_force_floor,
                 adaptive_canopy=adaptive_canopy,
                 evidence=evidence,
+                setup=setup,
+                rates=rates,
             )
-            air = Phase.ENTRY in allowed
-            fix = aiding.fix(sample) if interval.aid else None
-            if fix is not None:
-                prior = bank.estimate()
-                innovation = np.concatenate(
-                    [fix.position - prior.position, fix.velocity - prior.velocity]
-                )
-                innovation_covariance = prior.covariance[:6, :6] + np.diag(
-                    np.repeat([3.0**2, 0.15**2], 3)
-                )
-                nis = imu.score(innovation, innovation_covariance)
-                total_nis += nis
-                if recorder:
-                    recorder.pv = np.linalg.solve(
-                        np.linalg.cholesky(innovation_covariance), innovation
-                    )
-                before_fix = bank
-                bank = bank.observe_position(fix.position, std=3.0).observe_velocity(
-                    fix.velocity, std=0.15
-                )
-                if air:
-                    bank = _dissipative(before_fix, bank)
-                fixes += 1
-            star = aiding.star(sample) if interval.aid else None
-            if star is not None:
-                if recorder:
-                    recorder.tracker(bank.estimate(), star, aiding.star_std)
-                before_star = bank
-                bank = bank.observe_attitude(star, std=aiding.star_std)
-                if air:
-                    bank = _dissipative(before_star, bank)
-                stars += 1
-            state = bank.estimate()
-            pv_error = np.concatenate(
-                [sample.position - state.position, sample.velocity - state.velocity]
+            estimate = correct(
+                bank,
+                setup=setup,
+                fix=aiding.fix(sample) if interval.aid else None,
+                star=aiding.star(sample) if interval.aid else None,
+                acceleration=reconstructed,
+                constrain=_dissipative if Phase.ENTRY in allowed else None,
             )
-            nees = imu.score(pv_error, state.covariance[:6, :6])
+            bank = estimate.bank
+            state = estimate.state
+            acceleration = truth / dt
+            errors = totals.add(
+                sample, estimate, dt=dt, samples=len(batch), acceleration=acceleration
+            )
             if recorder:
                 recorder.record(
                     sample=sample,
-                    bank=bank,
-                    state=state,
+                    estimate=estimate,
+                    errors=errors,
                     start=block.start,
                     rotation=block.rotation,
                     impulse=block.impulse,
                     integration=block.integration,
                     dt=dt,
-                    acceleration=truth / dt,
-                    reconstructed=reconstructed,
-                    pv_error=pv_error,
-                    pv_nees=nees,
+                    acceleration=acceleration,
                 )
             weights = dict.fromkeys(Phase, 0.0)
             for mode in bank.modes:
@@ -791,44 +778,43 @@ def run(
                 and weights[Phase.CHUTE] >= 0.9
             ):
                 deployment = t
-            estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
-            angle += dt * float((estimate.inv() * sample.attitude).magnitude() ** 2)
-            integrated_nees += dt * nees
-            offset = float(np.linalg.norm(pv_error[:3]))
-            speed_error = float(np.linalg.norm(pv_error[3:]))
-            peak = max(peak, offset)
-            peak_velocity = max(peak_velocity, speed_error)
-            position += dt * offset**2
-            velocity += dt * speed_error**2
         np.linalg.cholesky(state.covariance)
+        summary = totals.summary(phase)
+        if (
+            summary.mean_pv_nees is None
+            or summary.mean_attitude_nees is None
+            or errors.pv_nees is None
+            or errors.attitude_nees is None
+        ):
+            raise np.linalg.LinAlgError(
+                "flight qualification requires nonsingular PV and attitude covariance"
+            )
         results.append(
             PhaseScore(
-                pv_nis=nis,
-                pv_nees=nees,
-                peak_velocity_m_s=peak_velocity,
-                mean_pv_nees=integrated_nees / duration,
-                mean_pv_nis=total_nis / fixes if fixes else None,
-                attitude_nees=imu.score(
-                    (estimate.inv() * sample.attitude).as_rotvec(),
-                    state.covariance[6:9, 6:9],
-                ),
-                peak_position_m=peak,
+                pv_nis=totals.last_pv_nis,
+                pv_nees=errors.pv_nees,
+                peak_velocity_m_s=summary.peak_velocity_m_s,
+                mean_pv_nees=summary.mean_pv_nees,
+                mean_pv_nis=summary.mean_pv_nis,
+                attitude_nees=errors.attitude_nees,
+                peak_position_m=summary.peak_position_m,
                 phase=phase,
-                samples=count,
-                end_s=sample.seconds,
+                samples=summary.samples,
+                end_s=summary.end_s,
                 altitude_m=float(np.linalg.norm(sample.position) - flight._R),
-                fixes=fixes,
-                stars=stars,
-                attitude_deg=degrees(sqrt(angle / duration)),
-                acceleration_m_s2=sqrt(accel / duration),
-                position_m=sqrt(position / duration),
-                velocity_m_s=sqrt(velocity / duration),
+                fixes=summary.fixes,
+                stars=summary.stars,
+                attitude_deg=summary.attitude_deg,
+                acceleration_m_s2=summary.acceleration_m_s2,
+                position_m=summary.position_m,
+                velocity_m_s=summary.velocity_m_s,
             )
         )
     if recorder and trace:
         recorder.save(
             trace,
             mission,
+            rates=rates,
             algorithm=algorithm,
             square_root=square_root,
             profile_noise=profile_noise,
@@ -856,6 +842,7 @@ def run(
         drag_s=drag,
         deployment_s=deployment,
         premature_canopy=premature,
+        rates=rates,
         estimate_inflation=estimate_inflation,
         adaptive_intervals=adaptive_intervals,
         canopy_noise=canopy_noise,
@@ -880,6 +867,18 @@ def _main() -> None:
     parser.add_argument("--seed", type=int, default=defaults.seed)
     algorithms: tuple[MotionAlgorithm, ...] = (*get_args(Algorithm.__value__), "hybrid")
     parser.add_argument("--algorithm", choices=algorithms)
+    parser.add_argument(
+        "--phase-refresh",
+        type=float,
+        default=_DEFAULT_RATES.phase,
+        help="Base phase refresh intensity per second",
+    )
+    parser.add_argument(
+        "--mode-refresh",
+        type=float,
+        default=_DEFAULT_RATES.drag,
+        help="Base within-phase refresh intensity per second",
+    )
     parser.add_argument(
         "--matrix",
         action="store_true",
@@ -1006,6 +1005,7 @@ def _main() -> None:
     except (ValueError, TypeError, KeyError, OSError) as exc:
         parser.error(f"invalid canopy profile: {exc}")
     try:
+        rates = FlightRates(phase=args.phase_refresh, drag=args.mode_refresh)
         mission = Mission(
             orbits=args.orbits,
             hz=args.hz,
@@ -1030,6 +1030,7 @@ def _main() -> None:
             report = run(
                 mission,
                 algorithm=rule,
+                rates=rates,
                 square_root=root,
                 trace=args.trace,
                 entry_models=args.entry_models,

@@ -33,6 +33,8 @@ __all__ = [
     "Score",
     "Stage",
     "experiment",
+    "gravity",
+    "initial_state",
     "run",
     "samples",
 ]
@@ -118,7 +120,8 @@ def _attitude(phase: Phase, t: float, duration: float, angle: float) -> Rotation
     )
 
 
-def _gravity(position: np.ndarray) -> np.ndarray:
+def gravity(position: np.ndarray) -> np.ndarray:
+    """Return central gravity in m/s² at a geocentric inertial position in meters."""
     return -flight._MU * position / np.linalg.norm(position) ** 3
 
 
@@ -160,7 +163,7 @@ def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth[Phase]]:
             attitude = _attitude(phase, t, duration, angle)
             acceleration = (vel - v) / dt
             if phase is not Phase.COAST:
-                impulse = impulse + (vel - v) - 0.5 * dt * (_gravity(p) + _gravity(pos))
+                impulse = impulse + (vel - v) - 0.5 * dt * (gravity(p) + gravity(pos))
             yield Truth(
                 phase=phase,
                 seconds=elapsed + t,
@@ -264,7 +267,8 @@ def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample[
     yield from experiment(mission).samples(seed=mission.seed, capture_bias=capture_bias)
 
 
-def _initial_state(seed: int) -> eskf.State:
+def initial_state(seed: int) -> eskf.State:
+    """Draw a repeatable launch estimate independently of the sensor streams."""
     init = default_rng(SeedSequence(seed, spawn_key=(1,)))
     start = flight._ascent(0.0)
     base = imu.navigation_initial(init, velocity=start.velocity)
@@ -273,8 +277,8 @@ def _initial_state(seed: int) -> eskf.State:
 
 def run(mission: Mission = Mission()) -> list[Score]:
     """Propagate one joint ESKF through all phases without truth resets."""
-    estimator = Inertial(gravity=_gravity)
-    state = _initial_state(mission.seed)
+    estimator = Inertial(gravity=gravity)
+    state = initial_state(mission.seed)
     stream = experiment(mission).run(seed=mission.seed, initial=state, step=estimator)
     results = []
     for phase, history in groupby(stream, key=lambda r: r.reference.phase):

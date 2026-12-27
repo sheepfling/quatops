@@ -11,6 +11,7 @@ flight simulations exercise the quaternion math under noisy, coupled motion.
 | [Qualification](qualification/README.md) | 3.12+ | [Replay IMU, GPS and star-tracker data](qualification/README.md#paired-sensor-replay) and check consistency |
 
 [Swap a vehicle, sensor suite or estimator](qualification/experiments.md) in the research checkout.
+The [road turn](qualification/experiments.md#compare-imm-banks-on-one-drive) takes a few seconds and shows how to change an IMM bank without changing the observations.
 
 ## Quick start
 

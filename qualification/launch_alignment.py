@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 from scipy.stats import chi2
 
 from qualification import _imu_study as imu
-from qualification.friendship_imu import Mission, _initial_state
+from qualification.friendship_imu import Mission, initial_state
 from qualification.rotation_flight import Predictor, _fly, _Trial, capture
 from quatops.numpy.hamilton.wxyz import boxminus
 from quatops_estimation import eskf
@@ -59,7 +59,7 @@ def _launch(mission: Mission) -> list[_TrialScore]:
             truth = data["truth_wxyz"]
             position = data["truth_pv"][:, :3]
             first = int(np.flatnonzero(np.isfinite(data["star_wxyz"][:, 0]))[0])
-        base = _initial_state(mission.seed)
+        base = initial_state(mission.seed)
         rows = []
         for name, initial in (
             ("standard", base),

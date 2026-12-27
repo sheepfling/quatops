@@ -9,6 +9,7 @@ This local project exercises advanced quaternion math. Use [core](../quatops/llm
 - [Attitude](docs/attitude.md) covers gyro bias and independent fixes.
 - [Navigation](docs/navigation.md) covers specific force and sensor updates.
 - [Model selection](docs/process-models.md) separates the state, motion law and driving noise.
+- [Vehicle replay](../../qualification/experiments.md) shows how to change a bank, switching law or sensor assumptions while reusing the same observations.
 - [Latent angular rates](docs/angular.md) covers gyro outages and increment updates.
 - [Generic inference](docs/inference.md) and [verification](docs/verification.md) cover user-defined models.
 - [Navigation IMM](docs/imm.md) and [generic IMM](docs/mixture.md) cover competing hypotheses.

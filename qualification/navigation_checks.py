@@ -24,7 +24,7 @@ def _spectrum(w: _Window) -> dict[str, list[float]]:
     for i, dt in enumerate(w.dt):
         mid = np.asarray(point.position) + 0.5 * dt * np.asarray(point.velocity)
         model = eskf.SpecificForce(
-            accel=tuple(w.force[i]), gravity=tuple(replay._gravity(mid)), accel_std=0.0
+            accel=tuple(w.force[i]), gravity=tuple(replay.gravity(mid)), accel_std=0.0
         )
         step = eskf.motion_dynamics(
             point,

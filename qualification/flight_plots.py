@@ -69,6 +69,8 @@ _CONFIG = (
     "adaptive_canopy",
     "coupled_canopy",
     "canopy_noise",
+    "phase_refresh",
+    "mode_refresh",
     "canopy_force_floor",
     "canopy_stress",
     "canopy_profile",
@@ -92,6 +94,9 @@ def _load(path: Path) -> _Archive:
         data.setdefault("adaptive_canopy", np.asarray(False))
         data.setdefault("coupled_canopy", np.asarray(False))
         data.setdefault("canopy_noise", np.asarray(flight._AIR_NOISE))
+        rates = flight.FlightRates()
+        data.setdefault("phase_refresh", np.asarray(rates.phase))
+        data.setdefault("mode_refresh", np.asarray(rates.drag))
         data.setdefault("canopy_force_floor", np.asarray(0.0))
         data.setdefault("canopy_stress", np.asarray(flight.CanopyStress.NONE.value))
         data.setdefault("canopy_profile", np.asarray(""))

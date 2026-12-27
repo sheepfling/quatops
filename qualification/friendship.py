@@ -26,7 +26,7 @@ from quatops_estimation.forces import BodyThrust, CentralGravity, TranslationalD
 from quatops_estimation.imm import Bank, Mode
 from quatops_estimation.parameters import PiecewiseOU
 from quatops_estimation.process_noise import WhiteNoise
-from quatops_estimation.switching import TransitionModel
+from quatops_estimation.switching import TransitionModel, grouped_transition
 
 __all__ = [
     "CANOPY_DRAG",
@@ -598,32 +598,19 @@ class _FlightSwitching(TransitionModel[Mode]):
     def matrix(
         self, modes: tuple[Mode, ...], *, dt: float, start: float | None = None
     ) -> np.ndarray:
-        available = self.available
-        # Allocate mass by phase first. More hypotheses must not buy a phase
-        # more prior probability. Inside a phase retain the current hypothesis.
-        phases = [_phase(mode) for mode in modes]
-        counts = {phase: phases.count(phase) for phase in available}
-        matrix = np.zeros((len(phases), len(phases)))
-        phase_refresh = 0.02 if self.rates is None else -expm1(-self.rates.phase * dt)
-        drag_refresh = 0.02 if self.rates is None else -expm1(-self.rates.drag * dt)
-        for i, source in enumerate(phases):
-            for j, target in enumerate(phases):
-                if target not in available:
-                    continue
-                count = counts[target]
-                if source not in available:
-                    matrix[i, j] = 1 / len(available) / count
-                    continue
-                # A continuous-time phase refresh redraws the drag hypothesis
-                # even if it selects the same phase. This gives P(t+s)=P(t)P(s).
-                reset = phase_refresh / len(available)
-                stay = (1 - phase_refresh) * (source == target)
-                within = drag_refresh / count + (1 - drag_refresh) * (i == j)
-                if self.rates is None and source == target:
-                    matrix[i, j] = (reset + stay) * within
-                else:
-                    matrix[i, j] = reset / count + stay * within
-        return matrix
+        # The original scheduled study uses per-step probabilities. The
+        # instrumented flight instead uses independent continuous refreshes.
+        return grouped_transition(
+            [_phase(mode) for mode in modes],
+            available=self.available,
+            group_probability=0.02
+            if self.rates is None
+            else -expm1(-self.rates.phase * dt),
+            within_probability=0.02
+            if self.rates is None
+            else -expm1(-self.rates.drag * dt),
+            redraw_on_return=self.rates is not None,
+        )
 
 
 def _predict(

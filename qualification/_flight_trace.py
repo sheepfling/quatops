@@ -8,8 +8,10 @@ import numpy as np
 from qualification._canopy import SWING, TREND, WIND, CanopySwitching
 from qualification._imu_study import score
 from qualification._preintegration import Integration
-from qualification.friendship import EntryModels
+from qualification.friendship import EntryModels, FlightRates
 from qualification.friendship_imu import Aiding, Mission, Sample
+from qualification.imm_replay import Posterior
+from qualification.imm_scores import Errors
 from quatops.python import hamilton
 from quatops_estimation.eskf import State
 from quatops_estimation.imm import Bank, Mode
@@ -67,46 +69,35 @@ class Recorder:
         self.rows: list[_Epoch] = []
         self.force: list[Update[Mode]] = []
         self.prediction = bank
-        self.pv = np.full(6, np.nan)
-        self.star = np.full(3, np.nan)
 
     def predict(self, bank: Bank) -> None:
         self.prediction = bank
         self.force.clear()
-        self.pv = np.full(6, np.nan)
-        self.star = np.full(3, np.nan)
-
-    def tracker(self, state: State, reading: hamilton.Quaternion, std: float) -> None:
-        residual = hamilton.boxminus(reading, state.attitude, frame="body")
-        self.star = np.linalg.solve(
-            np.linalg.cholesky(state.covariance[6:9, 6:9] + std**2 * np.eye(3)),
-            residual,
-        )
 
     def record(
         self,
         *,
         sample: Sample,
-        bank: Bank,
-        state: State,
+        estimate: Posterior,
+        errors: Errors,
         start: State,
         dt: float,
         rotation: hamilton.Quaternion,
         impulse: np.ndarray,
         integration: Integration | None,
         acceleration: np.ndarray,
-        reconstructed: np.ndarray,
-        pv_error: np.ndarray,
-        pv_nees: float,
     ) -> None:
         assert sample.bias is not None
-        angle = hamilton.boxminus(
-            hamilton.from_xyzw(sample.attitude.as_quat()), state.attitude, frame="body"
-        )
+        if errors.pv_nees is None or errors.attitude_nees is None:
+            raise np.linalg.LinAlgError(
+                "flight traces require nonsingular PV and attitude covariance"
+            )
+        bank = estimate.bank
+        state = estimate.state
         error = np.concatenate(
             [
-                pv_error,
-                angle,
+                errors.pv,
+                errors.angle,
                 sample.bias[:3] - state.accel_bias,
                 sample.bias[3:] - state.gyro_bias,
             ]
@@ -152,7 +143,7 @@ class Recorder:
                 else np.full(3, np.nan),
                 velocity=sample.velocity,
                 acceleration=acceleration,
-                imu_acceleration=reconstructed,
+                imu_acceleration=estimate.acceleration,
                 model_acceleration=np.subtract(
                     self.prediction.estimate().velocity, start.velocity
                 )
@@ -166,10 +157,14 @@ class Recorder:
                 force_nis=nis,
                 parameters=params,
                 parameter_std=std,
-                pv_white=self.pv,
-                star_white=self.star,
-                pv_nees=pv_nees,
-                attitude_nees=score(error[6:9], p[6:9, 6:9]),
+                pv_white=estimate.pv_white
+                if estimate.pv_white is not None
+                else np.full(6, np.nan),
+                star_white=estimate.star_white
+                if estimate.star_white is not None
+                else np.full(3, np.nan),
+                pv_nees=errors.pv_nees,
+                attitude_nees=errors.attitude_nees,
                 joint_nees=score(error, p),
             )
         )
@@ -179,6 +174,7 @@ class Recorder:
         path: Path,
         mission: Mission,
         *,
+        rates: FlightRates,
         algorithm: str,
         square_root: bool,
         profile_noise: bool,
@@ -214,6 +210,8 @@ class Recorder:
                 algorithm=algorithm,
                 square_root=square_root,
                 profile_noise=profile_noise,
+                phase_refresh=rates.phase,
+                mode_refresh=rates.drag,
                 version=4,
                 powered=mission.powered,
                 entry_models=entry_models.value,

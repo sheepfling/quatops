@@ -29,6 +29,11 @@ normalization or interoperability requirement it serves.
 - Keep `imu-error-model` external and test-only. Run
   `python3.12 -m scripts.ci qualification` for [sensor studies](qualification/README.md).
   Neither distribution imports qualification code.
+- For [vehicle experiments](qualification/experiments.md), separate truth,
+  simulated sensors, filter assumptions and scoring. Reuse
+  `Experiment.observations` and `qualification.imm_replay.replay` to compare
+  banks on paired readings. Keep phase labels and reference states out of
+  estimator callbacks. Friendship 7 gates belong to its preset.
 
 ## Reuse quaternion operations
 

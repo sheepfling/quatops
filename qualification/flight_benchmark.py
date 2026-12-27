@@ -231,7 +231,7 @@ def _run(
         start = perf_counter_ns()
         base = state.point if isinstance(state, RootState) else state
         mid = np.asarray(base.position) + 0.5 * dt * np.asarray(base.velocity)
-        gravity = tuple(replay._gravity(mid))
+        gravity = tuple(replay.gravity(mid))
         force = tuple(w.force[i])
         model = (
             _Launch(accel=force, gravity=gravity, accel_std=accel / dt)

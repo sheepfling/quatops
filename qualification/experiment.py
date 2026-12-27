@@ -17,6 +17,7 @@ __all__ = [
     "Experiment",
     "Fix",
     "Inputs",
+    "Observation",
     "Receiver",
     "Result",
     "Sample",
@@ -44,7 +45,7 @@ class Sample[P]:
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class Fix:
-    """World position and velocity observed at the same epoch."""
+    """Antenna position and navigation-origin velocity in world axes."""
 
     position: np.ndarray
     velocity: np.ndarray
@@ -55,6 +56,8 @@ class Sensors:
     """Instrument profile, sampling rate and independent fix periods and noise in SI.
 
     A period of None disables that receiver. Angles are in radians.
+    lever_arm is the GPS position antenna offset in body meters. The
+    independent world velocity fix still measures the navigation origin.
     """
 
     profile: str = "hg1700ag58"
@@ -64,6 +67,7 @@ class Sensors:
     position_std: float = 3.0
     velocity_std: float = 0.15
     star_std: float = 0.005
+    lever_arm: hamilton.Vector = (0.0, 0.0, 0.0)
 
     def __post_init__(self) -> None:
         if not isinstance(self.hz, int) or self.hz < 2:
@@ -74,6 +78,9 @@ class Sensors:
         for std in (self.position_std, self.velocity_std, self.star_std):
             if not isfinite(std) or std < 0:
                 raise ValueError("sensor deviations must be finite and nonnegative")
+        if len(self.lever_arm) != 3 or not all(map(isfinite, self.lever_arm)):
+            raise ValueError("expected a finite three-component GPS lever arm")
+        object.__setattr__(self, "lever_arm", tuple(self.lever_arm))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -89,11 +96,17 @@ class Inputs:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Result[P, S]:
-    """An estimate paired with its measurements and reference for scoring."""
+class Observation[P]:
+    """One sensor realization with a separate reference for scoring."""
 
     reference: Sample[P]
     inputs: Inputs
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class Result[P, S](Observation[P]):
+    """An estimate paired with its measurements and reference for scoring."""
+
     estimate: S
 
 
@@ -128,6 +141,8 @@ class Receiver[P]:
             return None
         self._fix_index += 1
         position = sample.position + self._fix.normal(0.0, cfg.position_std, 3)
+        if any(cfg.lever_arm):
+            position += sample.attitude.apply(cfg.lever_arm)
         velocity = sample.velocity + self._fix.normal(0.0, cfg.velocity_std, 3)
         if self._withheld and self._withheld(sample, False):
             return None
@@ -214,12 +229,9 @@ class Experiment[P]:
                 body_rate=truth.body_rate,
             )
 
-    def run[S](
-        self, *, seed: int, initial: S, step: Callable[[S, Inputs], S]
-    ) -> Iterator[Result[P, S]]:
-        """Advance a filter on measurements alone and stream scored endpoints."""
+    def observations(self, *, seed: int) -> Iterator[Observation[P]]:
+        """Sample the IMU and both receivers once for replay by one or more filters."""
         receiver = Receiver(self.sensors, seed=seed, withheld=self.withheld)
-        state = initial
         for sample in self.samples(seed=seed):
             inputs = Inputs(
                 seconds=sample.seconds,
@@ -229,5 +241,13 @@ class Experiment[P]:
                 fix=receiver.fix(sample),
                 star=receiver.star(sample),
             )
-            state = step(state, inputs)
-            yield Result(reference=sample, inputs=inputs, estimate=state)
+            yield Observation(reference=sample, inputs=inputs)
+
+    def run[S](
+        self, *, seed: int, initial: S, step: Callable[[S, Inputs], S]
+    ) -> Iterator[Result[P, S]]:
+        """Advance a filter on measurements alone and stream scored endpoints."""
+        state = initial
+        for row in self.observations(seed=seed):
+            state = step(state, row.inputs)
+            yield Result(reference=row.reference, inputs=row.inputs, estimate=state)

@@ -44,6 +44,8 @@ def test_complete_imm_flight(profile_noise: bool, tmp_path: Path) -> None:
             assert data["version"] == 4
             assert not data["adaptive_intervals"]
             assert data["canopy_noise"] == report.canopy_noise
+            assert data["phase_refresh"] == report.rates.phase
+            assert data["mode_refresh"] == report.rates.drag
             dt = np.diff(data["seconds"], prepend=0.0)
             assert data["covariance"].shape == (7503, 15, 15)
             for key in ("prior", "posterior"):
@@ -429,3 +431,21 @@ def test_matched_aiding(tmp_path: Path) -> None:
             assert schedule.withheld(point, tracker=False) == (
                 schedule is Aiding.UNAIDED and 600 <= age < 900
             )
+
+
+def test_flight_rates_can_hold_competition_without_reconfiguring_truth() -> None:
+    bank = _descending("ekf", False, 3000.0)
+    block = study._Block(
+        start=bank.estimate(), dt=0.1, impulse=np.array([0.5, 0.0, 0.0])
+    )
+    allowed = (Phase.ENTRY, Phase.CHUTE)
+    rates = friendship.FlightRates(phase=0.0, drag=0.0)
+    held = study._advance(bank, block, allowed, block.model(), rates=rates)
+    assert isinstance(held.switching, friendship._FlightSwitching)
+    assert held.switching.rates is rates
+    assert held.dominant.name == bank.dominant.name
+    assert held.dominant.probability == 1.0
+    opened = study._advance(bank, block, allowed, block.model())
+    assert any(
+        friendship._phase(m) == Phase.CHUTE and m.probability > 0 for m in opened.modes
+    )
