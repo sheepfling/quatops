@@ -239,8 +239,10 @@
     "module": "quatops_estimation.navigation_config",
     "task": "Load a navigation bank with the switching extra",
     "entry_points": [
+      "Bicycle",
       "NavigationConfig",
-      "NavigationSetup"
+      "NavigationSetup",
+      "SensorConfig"
     ],
     "guide": "docs/imm.md",
     "tests": [
@@ -278,7 +280,8 @@
       "FixedTransition",
       "ScheduledTransition",
       "ContinuousTimeMarkov",
-      "TransitionModel"
+      "TransitionModel",
+      "grouped_transition"
     ],
     "guide": "docs/imm.md",
     "tests": [

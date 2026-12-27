@@ -1,6 +1,8 @@
 """Discrete and continuous switching policies shared by both IMM banks."""
 
 from abc import ABC, abstractmethod
+from collections import Counter
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from math import isfinite, ulp
 
@@ -14,6 +16,7 @@ __all__ = [
     "Stage",
     "TransitionModel",
     "TransitionReport",
+    "grouped_transition",
     "validate_transition",
 ]
 
@@ -65,6 +68,57 @@ def validate_transition(matrix: np.ndarray, n: int) -> None:
         or not np.allclose(matrix.sum(axis=1), 1, atol=1e-12, rtol=0)
     ):
         raise ValueError("expected a nonnegative row-stochastic transition matrix")
+
+
+def grouped_transition(
+    groups: Sequence[str],
+    *,
+    group_probability: float,
+    within_probability: float,
+    available: Collection[str] | None = None,
+    redraw_on_return: bool = True,
+) -> np.ndarray:
+    """Build a row-stochastic transition with equal mass per eligible group.
+
+    Supply one group label per mode in bank order. On a group refresh,
+    draw uniformly among available groups and then their members. Otherwise
+    retain the current mode or redraw within its group. Sources leaving
+    eligibility always refresh. Set redraw_on_return=False to apply the
+    within-group rule even when a refresh reselects the current group.
+
+    Both probabilities apply to one interval. For independent continuous
+    refresh rates use -expm1(-rate * dt) and keep redraw_on_return=True.
+    """
+    if not (0 <= group_probability <= 1 and 0 <= within_probability <= 1):
+        raise ValueError("expected refresh probabilities in [0, 1]")
+    if isinstance(groups, str) or not groups or any(not g.strip() for g in groups):
+        raise ValueError("expected a group name per mode")
+    counts = Counter(groups)
+    active = set(counts) if available is None else set(available)
+    if (
+        not active
+        or not active.issubset(counts)
+        or isinstance(available, str)
+        or (available is not None and len(active) != len(available))
+    ):
+        raise ValueError("expected distinct available groups present in the bank")
+    matrix = np.zeros((len(groups), len(groups)))
+    reset = group_probability / len(active)
+    for i, source in enumerate(groups):
+        for j, target in enumerate(groups):
+            if target not in active:
+                continue
+            count = counts[target]
+            if source not in active:
+                matrix[i, j] = 1 / len(active) / count
+                continue
+            stay = (1 - group_probability) * (source == target)
+            within = within_probability / count + (1 - within_probability) * (i == j)
+            if not redraw_on_return and source == target:
+                matrix[i, j] = (reset + stay) * within
+            else:
+                matrix[i, j] = reset / count + stay * within
+    return matrix
 
 
 def _snapshot(names: tuple[str, ...], values: np.ndarray) -> np.ndarray:

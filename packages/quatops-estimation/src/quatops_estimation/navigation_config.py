@@ -11,16 +11,17 @@ from pydantic import Field, model_validator
 from quatops.python import hamilton
 
 from ._config import Config
-from .eskf import State
+from .eskf import MotionModel, State
 from .filtering import MotionAlgorithm
 from .forces import CentralGravity, TranslationalDynamics
 from .imm import Bank, GyroControl, Mode
 from .measurements import GpsPosition, StarTracker, WorldVelocity
-from .motion import FreeChain, QuadraticDrag
+from .motion import FreeChain, KinematicBicycle, QuadraticDrag
 from .process_noise import Driver, WhiteNoise
 from .switching_config import Schedule, SwitchingConfig
 
 __all__ = [
+    "Bicycle",
     "Coast",
     "Drag",
     "Gravity",
@@ -30,6 +31,20 @@ __all__ = [
     "NavigationSetup",
     "SensorConfig",
 ]
+
+
+class Bicycle(Config, frozen=True):
+    """A road motion document using the native rear-axle model directly."""
+
+    kind: Annotated[
+        Literal["bicycle"], Field(description="Select planar no-slip rolling motion.")
+    ]
+    controls: Annotated[
+        KinematicBicycle,
+        Field(
+            description="Wheelbase in m, signed speed in m/s, left steering in radians and independent control deviations."
+        ),
+    ]
 
 
 class Coast(Config, frozen=True):
@@ -70,7 +85,7 @@ class Gravity(Config, frozen=True):
     ] = 1
 
 
-type Motion = Annotated[Coast | Drag | Gravity, Field(discriminator="kind")]
+type Motion = Annotated[Bicycle | Coast | Drag | Gravity, Field(discriminator="kind")]
 
 
 class ModeConfig(Config, frozen=True):
@@ -121,8 +136,10 @@ class ModeConfig(Config, frozen=True):
 
     def initialize(self, prior: State) -> Mode:
         """Construct a runtime mode from a shared navigation marginal."""
-        model: FreeChain | QuadraticDrag | TranslationalDynamics
-        if isinstance(self.motion, Gravity):
+        model: MotionModel
+        if isinstance(self.motion, Bicycle):
+            model = self.motion.controls
+        elif isinstance(self.motion, Gravity):
             model = TranslationalDynamics(
                 forces=(CentralGravity(mu=self.motion.mu),),
                 substeps=self.motion.substeps,
@@ -154,42 +171,9 @@ class ModeConfig(Config, frozen=True):
         )
 
 
-class SensorConfig(Config, frozen=True):
-    """Independent isotropic sensor noise and optional antenna offset."""
-
-    gyro_density: Annotated[
-        float, Field(ge=0, description="Gyro white noise amplitude in rad/√s.")
-    ]
-    gyro_walk_std: Annotated[
-        float, Field(ge=0, description="Gyro bias walk in (rad/s)/√s.")
-    ] = 0.0
-    accel_walk_std: Annotated[
-        float, Field(ge=0, description="Accelerometer bias walk in (m/s²)/√s.")
-    ] = 0.0
-    position_std: Annotated[
-        float | None,
-        Field(gt=0, description="GPS position standard deviation in meters."),
-    ] = None
-    lever_arm: Annotated[
-        hamilton.Vector,
-        Field(description="GPS antenna offset from the origin in body meters."),
-    ] = (0.0, 0.0, 0.0)
-    velocity_std: Annotated[
-        float | None,
-        Field(gt=0, description="World velocity standard deviation in m/s."),
-    ] = None
-    attitude_std: Annotated[
-        float | None,
-        Field(
-            gt=0,
-            description="Local star tracker angular standard deviation in radians.",
-        ),
-    ] = None
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NavigationSetup:
-    """Initial bank and sensor settings compiled from a navigation document."""
+    """Initial bank and sensor assumptions ready for prediction and correction."""
 
     bank: Bank
     gyro_density: float
@@ -238,6 +222,52 @@ class NavigationSetup:
         )
 
 
+class SensorConfig(Config, frozen=True):
+    """Independent isotropic sensor noise and optional antenna offset."""
+
+    gyro_density: Annotated[
+        float, Field(ge=0, description="Gyro white noise amplitude in rad/√s.")
+    ]
+    gyro_walk_std: Annotated[
+        float, Field(ge=0, description="Gyro bias walk in (rad/s)/√s.")
+    ] = 0.0
+    accel_walk_std: Annotated[
+        float, Field(ge=0, description="Accelerometer bias walk in (m/s²)/√s.")
+    ] = 0.0
+    position_std: Annotated[
+        float | None,
+        Field(gt=0, description="GPS position standard deviation in meters."),
+    ] = None
+    lever_arm: Annotated[
+        hamilton.Vector,
+        Field(description="GPS antenna offset from the origin in body meters."),
+    ] = (0.0, 0.0, 0.0)
+    velocity_std: Annotated[
+        float | None,
+        Field(gt=0, description="World velocity standard deviation in m/s."),
+    ] = None
+    attitude_std: Annotated[
+        float | None,
+        Field(
+            gt=0,
+            description="Local star tracker angular standard deviation in radians.",
+        ),
+    ] = None
+
+    def initialize(self, bank: Bank) -> NavigationSetup:
+        """Pair sensor assumptions with a bank, including custom motion models."""
+        return NavigationSetup(
+            bank=bank,
+            gyro_density=self.gyro_density,
+            gyro_walk_std=self.gyro_walk_std,
+            accel_walk_std=self.accel_walk_std,
+            position_std=self.position_std,
+            lever_arm=self.lever_arm,
+            velocity_std=self.velocity_std,
+            attitude_std=self.attitude_std,
+        )
+
+
 class NavigationConfig(Config, frozen=True):
     """Portable navigation configuration. Supply the initial estimate separately."""
 
@@ -278,14 +308,4 @@ class NavigationConfig(Config, frozen=True):
             modes=tuple(mode.initialize(prior) for mode in self.modes),
             switching=self.switching.runtime,
         )
-        s = self.sensors
-        return NavigationSetup(
-            bank=bank,
-            gyro_density=s.gyro_density,
-            gyro_walk_std=s.gyro_walk_std,
-            accel_walk_std=s.accel_walk_std,
-            position_std=s.position_std,
-            lever_arm=s.lever_arm,
-            velocity_std=s.velocity_std,
-            attitude_std=s.attitude_std,
-        )
+        return self.sensors.initialize(bank)

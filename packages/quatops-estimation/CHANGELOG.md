@@ -52,3 +52,9 @@ Solà, closed-form, Van Loan and compiled covariance propagation.
   estimates with generic inference and IMM models.
 - Added optional `on_mode` diagnostics to generic and navigation IMM updates.
   Callers can inspect each active mode's innovation and gate decision.
+- Added `SensorConfig.initialize(bank)` for attaching sensor assumptions
+  to custom banks, a `bicycle` motion option for JSON documents,
+  `grouped_transition` for group-balanced switching and
+  `model_for` for binding interval controls after mixing.
+- Fixed prediction roundoff that could push a destination probability above
+  one during a complete handoff or accumulate through long sensor outages.

@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from json import dumps, loads
-from math import exp
+from math import exp, expm1
 
 import numpy as np
 import pytest
@@ -15,6 +15,7 @@ from quatops_estimation.switching import (
     ModeWeight,
     ScheduledTransition,
     Stage,
+    grouped_transition,
 )
 from quatops_estimation.switching_config import SwitchingConfig
 
@@ -133,3 +134,53 @@ def test_policy_replacement_recompiles(deep: bool) -> None:
     )
     assert original.generator[1, 0] == 0.25
     assert updated.runtime.generator[1, 0] == 0.5
+
+
+def test_equal_group_mass_and_elapsed_refresh() -> None:
+    # The new group has three hypotheses. It should receive the same
+    # initial mass as the single hypothesis in the other eligible group.
+    groups = ["inactive", "low", "high", "high", "high"]
+
+    def transition(dt: float) -> np.ndarray:
+        return grouped_transition(
+            groups,
+            available={"low", "high"},
+            group_probability=-expm1(-0.2 * dt),
+            within_probability=-expm1(-0.7 * dt),
+        )
+
+    matrix = transition(2.0)
+    assert_allclose(matrix.sum(axis=1), 1.0)
+    assert_allclose(matrix[:, 0], 0.0)
+    assert_allclose(matrix[0], [0.0, 0.5, 1 / 6, 1 / 6, 1 / 6])
+    assert_allclose(matrix[2:, 1], (1 - exp(-0.4)) / 2)
+    assert_allclose(matrix[2, 2] - matrix[2, 3], exp(-1.8))
+    assert_allclose(transition(0.3) @ transition(1.7), matrix)
+
+    # A discrete refresh may instead keep the incumbent on a group redraw.
+    discrete = grouped_transition(
+        ["road", "road", "free"],
+        group_probability=1.0,
+        within_probability=0.0,
+        redraw_on_return=False,
+    )
+    assert_allclose(discrete, [[0.5, 0, 0.5], [0, 0.5, 0.5], [0.25, 0.25, 0.5]])
+
+
+@pytest.mark.parametrize("available", [[], ["road", "road"], ["air"]])
+def test_unknown_or_empty_groups(available: list[str]) -> None:
+    with pytest.raises(ValueError, match="available groups"):
+        grouped_transition(
+            ["road"], available=available, group_probability=0.5, within_probability=0.5
+        )
+
+
+def test_invalid_group_refresh() -> None:
+    for groups in ([], [""], ["one", " "]):
+        with pytest.raises(ValueError, match="group name"):
+            grouped_transition(groups, group_probability=0.1, within_probability=0.2)
+    for invalid in (-0.1, 1.1, np.nan):
+        with pytest.raises(ValueError, match="probabilities"):
+            grouped_transition(["x"], group_probability=invalid, within_probability=0.2)
+        with pytest.raises(ValueError, match="probabilities"):
+            grouped_transition(["x"], group_probability=0.1, within_probability=invalid)

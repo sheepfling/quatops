@@ -13,7 +13,7 @@ from quatops.python import hamilton
 
 from . import eskf, filtering
 from ._filter import components, covariance, vector
-from ._mixing import mix, reweight, transition_mass, validate
+from ._mixing import destination_probability, mix, reweight, transition_mass, validate
 from ._sigma import root
 from .angular import AngularModel
 from .filtering import PVA, Algorithm, Frame, MotionAlgorithm
@@ -230,6 +230,8 @@ class Bank:
         start: float | None = None,
         transition: ArrayLike | None = None,
         on_transition: Callable[[TransitionReport], None] | None = None,
+        model_for: Callable[[Mode], eskf.MotionModel | eskf.TranslationModel]
+        | None = None,
     ) -> Self:
         """Predict with a bundled gyro control and the configured switching law."""
         return self.predict(
@@ -241,6 +243,7 @@ class Bank:
             start=start,
             transition=transition,
             on_transition=on_transition,
+            model_for=model_for,
         )
 
     def predict(
@@ -249,6 +252,8 @@ class Bank:
         transition: ArrayLike | None = None,
         start: float | None = None,
         on_transition: Callable[[TransitionReport], None] | None = None,
+        model_for: Callable[[Mode], eskf.MotionModel | eskf.TranslationModel]
+        | None = None,
         gyro: ArrayLike,
         dt: float,
         gyro_std: float,
@@ -260,12 +265,20 @@ class Bank:
         An explicit matrix overrides switching for this interval. Supply start
         in seconds for schedules and on_transition for a mass snapshot. Use identity
         without switching. Gyro and bias noise units follow eskf.predict_motion.
+
+        Optional model_for binds interval controls once per active destination
+        after mixing. It receives the incoming state, including any newly
+        initialized parameters. The returned bank retains the selected models.
         """
         modes: list[Mode] = []
         for destination in self._mixed(transition, start, on_transition, dt):
             if not destination.probability:
                 modes.append(destination)
                 continue
+            if model_for is not None:
+                model = model_for(destination)
+                if model is not destination.model:
+                    destination = replace(destination, model=model)
             mixed = destination.state
             if isinstance(destination.model, eskf.MotionModel):
                 propagate = partial(
@@ -324,7 +337,9 @@ class Bank:
                 if w > 0
             ]
             mixed = _mix(states, column[column > 0] / total)
-            yield replace(destination, state=mixed, probability=total)
+            yield replace(
+                destination, state=mixed, probability=destination_probability(total)
+            )
 
     def predict_angular(
         self,

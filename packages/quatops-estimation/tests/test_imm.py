@@ -250,3 +250,68 @@ def test_observation_factory_uses_only_active_priors() -> None:
     posterior = bank.update(sensor)
     assert calls == ["a", "b"]
     assert_allclose([m.probability for m in posterior.modes], [8 / 9, 1 / 9, 0])
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        # Normalizing can round either the input or the recomputed column above 1.
+        [1, 0],
+        [0.7082358893315694, 0.2917641106684307],
+        [0.5306997851101177, 0.16199860172669825, 0.30730161316318394],
+    ],
+)
+def test_all_sources_switch_to_one_destination(weights: list[float]) -> None:
+    bank = Bank(modes=tuple(_mode(str(i), float(i), w) for i, w in enumerate(weights)))
+    transition = np.zeros((len(weights), len(weights)), dtype=int)
+    transition[:, 0] = 1.0
+    result = _step(bank, transition)
+    assert result.dominant.probability == pytest.approx(1.0)
+    assert all(m.probability == 0.0 for m in result.modes[1:])
+    assert_allclose(
+        result.estimate().position[0],
+        np.average(np.arange(len(weights)), weights=weights),
+    )
+    # User probabilities remain subject to the strict public contract.
+    with pytest.raises(ValueError, match="probability"):
+        _mode("invalid", 0.0, np.nextafter(1.0, 2.0))
+
+
+def test_roundoff_does_not_accumulate_during_an_observation_gap() -> None:
+    bank = Bank(modes=(_mode("a", 1.0, 0.5), _mode("b", 1.0, 0.5)))
+    # Each row is valid to the declared 1e-12 tolerance.
+    transition = np.array([[0.8, 0.2], [0.2, 0.8]]) * (1.0 + 1e-13)
+    for _ in range(25):
+        bank = _step(bank, transition)
+    assert_allclose([m.probability for m in bank.modes], [0.5, 0.5], atol=1e-15, rtol=0)
+    with pytest.raises(ValueError, match="row-stochastic"):
+        _step(bank, transition * 1.0001)
+
+
+def test_model_controls_are_bound_only_after_mixing() -> None:
+    a = _mode("a", 0.0, 0.75)
+    b = _mode("b", 4.0, 0.25)
+    bank = Bank(modes=(a, b))
+    calls: list[str] = []
+
+    def current(mode: Mode) -> eskf.MotionModel:
+        calls.append(mode.name)
+        assert mode.state.position[0] == pytest.approx(1.0)
+        assert mode.probability == pytest.approx(1.0)
+        return eskf.SpecificForce(
+            accel=(mode.state.position[0], 0.0, 0.0),
+            gravity=(0.0, 0.0, 0.0),
+            accel_std=0.1,
+        )
+
+    control = GyroControl(
+        gyro=(0.0, 0.0, 0.0), gyro_std=0.0, gyro_walk_std=0.0, accel_walk_std=0.0
+    )
+    result = bank.advance(
+        control, dt=2.0, transition=[[0, 1], [0, 1]], model_for=current
+    )
+    assert calls == ["b"]
+    assert result.modes[0].model is a.model
+    assert isinstance(result.modes[1].model, eskf.SpecificForce)
+    assert_allclose(result.estimate().position, [3.0, 0.0, 0.0])
+    assert_allclose(result.estimate().velocity, [2.0, 0.0, 0.0])

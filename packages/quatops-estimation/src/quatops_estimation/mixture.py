@@ -9,7 +9,14 @@ from typing import Self, get_args
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._mixing import compatible, mix, reweight, transition_mass, validate
+from ._mixing import (
+    compatible,
+    destination_probability,
+    mix,
+    reweight,
+    transition_mass,
+    validate,
+)
 from ._sigma import Algorithm
 from .inference import (
     Estimate,
@@ -126,7 +133,7 @@ class Mode[T, C, U, Z](Hypothesis[C, U, Z]):
             noise=self.noise,
             algorithm=self.algorithm,
         )
-        return replace(self, state=state, probability=total)
+        return replace(self, state=state, probability=destination_probability(total))
 
     def condition(
         self, data: Z, algorithm: Rule, max_nis: float | None

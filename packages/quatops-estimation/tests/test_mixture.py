@@ -314,3 +314,18 @@ def test_named_switching_on_generic_bank() -> None:
     assert result.dominant.name == "other"
     assert result.dominant.probability == pytest.approx(0.75)
     assert result.switching is law
+
+
+def test_concentrating_all_probability_on_one_mode() -> None:
+    bank = _bank()
+    bank = replace(
+        bank,
+        modes=(
+            replace(bank.modes[0], probability=0.7082358893315694),
+            replace(bank.modes[1], probability=0.2917641106684307),
+        ),
+    )
+    result = bank.predict(transition=[[1, 0], [1, 0]], control=None, dt=1.0)
+    assert result.modes[0].probability == pytest.approx(1.0)
+    assert result.modes[1].probability == 0.0
+    assert_allclose(result.estimate().point, [4.0 * bank.modes[1].probability])

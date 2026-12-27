@@ -5,7 +5,9 @@ import pytest
 from pydantic import ValidationError
 
 from quatops_estimation.eskf import State
-from quatops_estimation.navigation_config import NavigationConfig
+from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.motion import KinematicBicycle
+from quatops_estimation.navigation_config import Bicycle, NavigationConfig, SensorConfig
 
 _DOCUMENT = """{
   "modes": [
@@ -81,3 +83,54 @@ def test_gravity_hybrid_and_missing_sensor() -> None:
 def test_invalid_config(document: str) -> None:
     with pytest.raises(ValidationError):
         NavigationConfig.model_validate_json(document)
+
+
+def test_sensor_document_with_custom_bank() -> None:
+    sensor = SensorConfig.model_validate_json(
+        '{"gyro_density":0.002,"position_std":0.5,"lever_arm":[1.0,2.0,0.0]}'
+    )
+    mode = Mode(
+        name="road",
+        probability=1.0,
+        state=_PRIOR,
+        model=KinematicBicycle(wheelbase=2.5, speed=1.0, steering=0.0),
+    )
+    bank = Bank(modes=(mode,))
+    setup = sensor.initialize(bank)
+    assert setup.bank is bank
+    assert setup.control(_ZERO, dt=0.25).gyro_std == 0.004
+    gps = setup.gps(_PRIOR.position)
+    np.testing.assert_array_equal(gps.residual(_PRIOR), [-1, -2, 0])
+    np.testing.assert_array_equal(gps.covariance, 0.25 * np.eye(3))
+    with pytest.raises(ValueError, match="not configured"):
+        setup.velocity(_ZERO)
+
+
+_ROLLING = '{"kind":"bicycle","controls":{"wheelbase":2.7,"speed":8.0,"steering":0.1}}'
+
+
+def test_bicycle_document_preserves_the_native_model() -> None:
+    config = NavigationConfig.model_validate_json(
+        _DOCUMENT.replace('{"kind":"coast"}', _ROLLING)
+    )
+    assert NavigationConfig.model_validate_json(config.model_dump_json()) == config
+    motion = config.modes[0].motion
+    assert isinstance(motion, Bicycle)
+    assert isinstance(motion.controls, KinematicBicycle)
+    assert config.initialize(_PRIOR).bank.modes[0].model is motion.controls
+    assert motion.controls.speed_std == 0.0
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        _ROLLING.replace("2.7", "0.0"),
+        _ROLLING.replace("8.0", '"8.0"'),
+        _ROLLING.replace("0.1", "1.8"),
+        _ROLLING.replace("0.1", '0.1,"unknown":1'),
+        _ROLLING.replace("0.1", '0.1,"speed_std":-0.5'),
+    ],
+)
+def test_bicycle_rejects_invalid_controls(invalid: str) -> None:
+    with pytest.raises(ValidationError):
+        Bicycle.model_validate_json(invalid)

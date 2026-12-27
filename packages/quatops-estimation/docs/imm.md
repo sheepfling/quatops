@@ -43,6 +43,13 @@ probabilities = {mode.name: mode.probability for mode in bank.modes}
 Continue with the returned bank. The fused estimate contains the 15 shared
 navigation errors. Each mode retains its own coefficients and covariance.
 
+For measured controls, pass `model_for` to `predict` or `advance`. It receives
+one active destination at a time **after mixing** and returns its motion
+model for this interval. Use the incoming state for position-dependent
+controls. Return `mode.model` to keep a model unchanged. Inactive destinations
+skip the callback. The [experiment guide](../../../qualification/experiments.md#replay-a-different-bank-on-the-flight)
+applies this to an accelerometer-driven mode alongside central gravity.
+
 - Matrix rows are source modes and columns are destinations in bank order.
   The example assumes a 3% chance of switching per 100 ms interval. Adjust
   the matrix when changing sample rate. Identity disables switching.
@@ -171,6 +178,26 @@ Changing the prediction cadence can still change numerical integration,
 IMM mixing and measurement timing. The schedule's final stage continues
 indefinitely.
 
+Use `grouped_transition` when several hypotheses represent one behavior.
+For example, two turning hypotheses should share the same total refresh
+mass as one straight-line hypothesis. The following interval always
+redraws the group, then selects one member uniformly.
+
+```python
+from quatops_estimation.switching import grouped_transition
+
+matrix = grouped_transition(
+    ["straight", "turn", "turn"], group_probability=1.0, within_probability=0.0,
+)
+np.testing.assert_allclose(matrix[0], [0.5, 0.25, 0.25])
+```
+
+Labels follow bank order. They are independent of mode names and of
+`state_group`, which controls which state coordinates survive a switch.
+Pass `available` to restrict groups. Departing groups always redistribute
+their mass. For a continuous refresh intensity per second, supply
+`-expm1(-rate * dt)` from `math` for each probability at every interval.
+
 For state-dependent switching implement `TransitionModel[Mode].matrix`.
 It receives the current ordered modes, `dt` and optional `start`.
 Return a nonnegative square NumPy matrix in bank order with rows summing
@@ -209,10 +236,22 @@ python packages/quatops-estimation/examples/navigation.py
    use world axes. The star tracker supplies Hamilton wxyz body-to-world.
    An unconfigured sensor raises `ValueError`.
 
-The file format supports `coast`, `drag` and `gravity` with isotropic
+For a custom Python bank, parse just the sensor settings with
+`SensorConfig.model_validate_json(data)` from the same module. Calling
+`settings.initialize(bank)` supplies a `NavigationSetup` that retains your
+existing models, priors and switching policy. See the
+[two-mode flight](../../../qualification/experiments.md#replay-a-different-bank-on-the-flight)
+for direct construction.
+
+The file format supports `coast`, `drag`, `gravity` and `bicycle` with isotropic
 white translation noise. CWCJ requires an independent acceleration prior
 standard deviation. Among these modes only gravity provides a hybrid
-partition. Use the direct Python interfaces for other force combinations,
+partition. The [road document](../../../qualification/road_imm.json)
+supplies the native `KinematicBicycle` under `controls`. Wheelbase uses
+meters, speed uses m/s and steering uses radians, positive to the left.
+Speed and steering deviations describe independent per-sample uncertainty.
+
+Use the direct Python interfaces for other force combinations,
 sensor correlations, learned parameters or custom policies. Parsed
 Pydantic objects stay at the configuration boundary. When editing untrusted
 input revalidate the document. Pydantic's `model_copy(update=...)` trusts
