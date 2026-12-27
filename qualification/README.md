@@ -187,6 +187,54 @@ was 2.92 above the gate and 19.41 below it, reaching 30.41 under canopy
 from the full-flight average. Three seeds on one trajectory provide limited
 evidence about other motion or outage scenarios.
 
+## Flight qualification checklist
+
+Start with gyro-driven coupled navigation. Compare the joint IMM if position
+accuracy matters more than velocity accuracy. For missing gyro samples,
+compare constant-rate prediction with holding the last reading.
+
+After [setup](#everyday-development), run from the repository root in Bash.
+Use a fresh output directory per profile and configuration. Repeat with
+`sensor=hg1700ag58`. If you already have calibrated captures from
+[filter selection](#select-a-filter-on-identical-sensor-data), set `root`
+to their parent and skip the loop.
+
+```sh
+source .venv-qualification/bin/activate
+sensor=ICM-42688-P
+root="artifacts/review-input/$sensor"
+for seed in 81889 81890 81891
+do
+    python -m qualification.rotation_flight "$root/$seed" --coupled --correct-gain \
+        --profile "$sensor" --seed "$seed" --workers 4
+done
+python -m qualification.flight_review "$root/81889" "$root/81890" "$root/81891" \
+    --output "artifacts/review/$sensor" --trials 32 --workers 3
+```
+
+Open `review.pdf` for full flights and fault comparisons, then
+`benchmark.pdf` for cost and accuracy by event. Append `--report-only`
+to the last command to rebuild the review from the same captures and
+saved results, including the existing alignment and benchmark plots.
+The full run is expensive. For a smoke test run
+`python -m pytest -q qualification/tests/test_flight_closeout.py`.
+
+| Evidence | What to inspect |
+|---|---|
+| `joint.json` and per-seed NPZ | Time-weighted RMS, attitude NEES and posterior mode probabilities. The three pairs use measured force with maneuvering or rigid-body rates, and central gravity with rigid-body rates. Switching uses a fixed 10 Hz transition matrix without flight phase inputs. |
+| Per-seed JSON | Matched clean and disturbed peaks for 1–60 s gyro loss, 10–300 s aiding loss, clipping, bias, timing and outlier cases. Recovery begins at the first of 20 consecutive samples below 1° and 10 m. Null means no such run within 30 s. Stale and duplicate fixes deliberately exercise naive handling. |
+| `alignment.json` | 32 paired 230 s launches with standard initialization, external two-vector alignment and GPS denial. Compare the minute before acquisition with the individual epochs bracketing the first fix. The 95% bounds use independent launches at one epoch. Time samples are correlated. |
+| `stability.json` | Local sensitivity spectra in prior standard deviations, four numerical stress cases across eight methods and a repeated position update against analytic variance. The open-loop sensitivities omit process noise. The tiny-step test retains the original sensor schedule solely to stress arithmetic. |
+| `benchmark.json` | Paired event windows on the first three flight events studied below. Repeat on an idle target machine for timing decisions. |
+
+These flights vary sensor realizations on one synthetic trajectory, with
+known gain correction and an 80 km tracker gate. The joint bank is separate
+from the larger entry and canopy bank. It approximates accelerometer noise
+as isotropic and omits its correlation with bias innovations. The gyro
+control retains those correlations. Differences therefore reflect both the
+model choice and the noise treatment. The shorter launch ensemble cannot
+establish whole-flight consistency.
+
 ### Select a filter on identical sensor data
 
 Use the coupled captures above for matched accuracy, stability and speed

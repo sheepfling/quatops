@@ -17,6 +17,7 @@ from quatops_estimation.angular import (
 )
 from quatops_estimation.forces import BodyThrust, TranslationalDynamics
 from quatops_estimation.imm import Bank, Mode
+from quatops_estimation.inference import Update
 
 _ZERO = (0.0, 0.0, 0.0)
 _BASE = eskf.State(
@@ -180,3 +181,58 @@ def test_mean_and_endpoint_differ_under_acceleration() -> None:
     assert result.nis == pytest.approx(0.0)
     assert result.mean_rate[2] == pytest.approx(0.1)
     assert result.state.parameters["omega_z"] == pytest.approx(0.2)
+
+
+def test_bank_increment_uses_normalized_predictive_density_once() -> None:
+    def enter(nav: eskf.State) -> eskf.State:
+        return _RATE.initialize(nav, rate=_ZERO, prior=np.eye(3) * 0.01)
+
+    wide = ConstantRate(spectral_density=2.0)
+    laws = {"steady": _RATE, "wide": wide}
+    bank = Bank(
+        modes=tuple(
+            Mode(
+                name=name,
+                probability=0.5,
+                state=enter(_BASE),
+                model=_MODEL,
+                enter=enter,
+                state_group="rate",
+            )
+            for name in laws
+        )
+    )
+    dt = 0.2
+    delta = tuple(dt * np.array(_BASE.gyro_bias))
+    noise = np.eye(6) * 0.0001
+    updates: list[Update[Mode]] = []
+    result = bank.predict_increment(
+        rotation=lambda m: laws[m.name],
+        dt=dt,
+        delta_angle=delta,
+        gyro_noise=noise,
+        transition=np.eye(2),
+        on_mode=updates.append,
+    )
+    variance = 0.02 * dt**2 + 0.0001
+    weights = np.array([variance, variance + 2 * dt**3 / 3]) ** -1.5
+    assert_allclose([m.probability for m in result.modes], weights / weights.sum())
+    for m, update in zip(result.modes, updates, strict=True):
+        expected = laws[m.name].predict_increment(
+            enter(_BASE), model=_MODEL, dt=dt, delta_angle=delta, gyro_noise=noise
+        )
+        assert_allclose(m.state.covariance, expected.state.covariance)
+        assert update.nis == pytest.approx(0)
+        assert not update.innovation.flags.writeable
+        assert not update.innovation_covariance.flags.writeable
+    assert_allclose(bank.estimate().covariance, _BASE.covariance)
+    with pytest.raises(ValueError, match="full covariance"):
+        replace(
+            bank, modes=tuple(replace(m, square_root=True) for m in bank.modes)
+        ).predict_increment(
+            rotation=lambda m: _RATE,
+            dt=dt,
+            delta_angle=delta,
+            gyro_noise=noise,
+            transition=np.eye(2),
+        )

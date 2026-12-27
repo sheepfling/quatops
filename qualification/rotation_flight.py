@@ -92,6 +92,9 @@ class _Strapdown(eskf.SpecificForce):
             position=step.position,
             velocity=step.velocity,
             parameters=state.parameters,
+            noise=np.pad(step.noise, (0, len(state.parameters)))
+            if step.noise is not None and self.accel_std
+            else None,
             jacobian=j,
         )
 
@@ -107,8 +110,11 @@ def capture(
     *,
     schedule: Aiding = Aiding.STANDARD,
     coupled: bool = False,
+    until_s: float | None = None,
 ) -> None:
     """Write the shared sensor stream and independent scoring truth in SI units."""
+    if until_s is not None and (not np.isfinite(until_s) or until_s < 1 / mission.hz):
+        raise ValueError("capture must include at least one interval")
     if not mission.powered:
         raise ValueError("body rate truth requires powered flight")
     aiding = replay._Aiding(mission, schedule)
@@ -124,6 +130,8 @@ def capture(
     pv: list[np.ndarray] = []
     gps: list[np.ndarray] = []
     for s in replay.samples(mission):
+        if until_s is not None and s.seconds > until_s:
+            break
         assert s.body_rate is not None
         seconds.append(s.seconds)
         steps.append(s.dt)
@@ -217,10 +225,18 @@ def _scale(profile: str, correct_gain: bool) -> np.ndarray:
     return 1.0 / (1.0 + gains)
 
 
-def _fly(trial: _Trial) -> None:
-    with np.load(trial.directory / "sensors.npz", allow_pickle=False) as data:
+def _fly(
+    trial: _Trial,
+    *,
+    initial: eskf.State | None = None,
+    use_gps: bool = True,
+    source: Path | None = None,
+) -> None:
+    with np.load(source or trial.directory / "sensors.npz", allow_pickle=False) as data:
         profile = str(data["profile"])
-        state = replay._initial_state(int(data["seed"]))
+        state = (
+            initial if initial is not None else replay._initial_state(int(data["seed"]))
+        )
         steps = data["dt"]
         gyros = data["gyro"]
         stars = data["star_wxyz"]
@@ -317,7 +333,7 @@ def _fly(trial: _Trial) -> None:
             state = eskf.with_covariance(
                 state, state.covariance + gain @ joint @ gain.T
             )
-            if np.isfinite(gps[i, 0]):
+            if use_gps and np.isfinite(gps[i, 0]):
                 state = eskf.observe_position(state, gps[i, :3], std=3.0)
                 state = eskf.observe_velocity(state, gps[i, 3:], std=0.15)
         if np.isfinite(star[0]):

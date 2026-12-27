@@ -20,6 +20,8 @@ python -m pip install ./packages/quatops ./packages/quatops-estimation
 | Combine gravity, thrust and air loads | [Force composition](#compose-forces) |
 | Compare filter accuracy and cost | [Paired Monte Carlo trials](#compare-filter-rules) |
 | Configure a complete navigation bank from JSON | [Load a navigation configuration](#load-a-navigation-configuration) |
+| Handle missing gyro samples or fuse measured angle increments | [Angular prediction](#estimate-body-rates-through-gyro-outages) |
+| Run paired qualification and generate diagnostics | [Flight studies](../../qualification/README.md#flight-qualification-checklist) |
 | Prescribe mode transitions | [Named switching policies](#prescribe-mode-transitions) |
 | Switch between models | [Generic IMM](#mix-models-in-a-common-space) or [navigation IMM](#switch-between-csac-and-cvac-with-an-imm) |
 | Select EKF, CKF, UKF or square-root storage | [Filter selection](#choose-the-filter-and-covariance-form) |
@@ -852,6 +854,28 @@ angular disturbances and correlated bias innovations. The result includes
 `state`, `mean_rate` (rad/s) and `nis`. Consume each sample once. During a
 gyro outage call `law.predict` with the bias walk strengths instead.
 See the [matched flight comparison](../../qualification/README.md#compare-rotational-predictors).
+
+When a sensor reports an integrated body angle, use one bank operation
+for prediction and gyro evidence. For example, the following interval is
+20 ms long. The first three standard deviations are in rad and the final
+three describe the gyro bias change in rad/s.
+
+```python
+Q = np.diag(np.repeat([2e-4, 3e-5], 3) ** 2)
+rates = rates.predict_increment(
+    rotation=lambda mode: laws[mode.name],
+    transition=[[.99, .01], [.01, .99]],
+    dt=.02, delta_angle=(0., 0., .0002), gyro_noise=Q, accel_walk_std=.001,
+)
+```
+
+For a missing interval call `predict_angular` without a gyro update.
+For a point sample use the earlier `BodyRate` example. Never fuse the
+same sample twice. Pass `on_mode` to `predict_increment` to inspect
+each mode's innovation, NIS and log likelihood before weight normalization.
+For one angular law, `law.increment_diagnostics` returns those diagnostics
+with a `GyroUpdate` as its state. Prefer `law.predict_increment` when only
+the posterior, mean rate and NIS are needed.
 
 The two modes share `omega_x`, `omega_y`, `omega_z` in rad/s. For
 `ConstantAngularAcceleration`, provide an additional `acceleration` vector

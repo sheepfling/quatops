@@ -1,7 +1,7 @@
 """Paired filter comparisons from checkpointed coupled Friendship captures."""
 
 from argparse import ArgumentParser
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from json import dumps
 from math import sqrt
@@ -64,7 +64,9 @@ class _Window:
     scale: np.ndarray
 
 
-def _windows(directory: Path) -> list[_Window]:
+def _windows(
+    directory: Path, *, tail_s: float = 10.0, only: str | None = None
+) -> list[_Window]:
     with np.load(directory / "gyro.npz", allow_pickle=False) as ctrl:
         if "checkpoint_stride" not in ctrl or not len(ctrl["checkpoint_state"]):
             raise ValueError("regenerate a coupled rotation_flight with checkpoints")
@@ -88,9 +90,11 @@ def _windows(directory: Path) -> list[_Window]:
         ("entry", entry[0]),
         ("deployment", chute[0]),
     ):
+        if only is not None and name != only:
+            continue
         checkpoint = int(np.searchsorted(time, time[event] - 5)) // stride
         start = checkpoint * stride
-        end = int(np.searchsorted(time, time[event] + 10))
+        end = int(np.searchsorted(time, time[event] + tail_s))
         if time[start] > time[event] - 4 or end == len(time):
             raise ValueError("insufficient history around event")
         sl = slice(start, end)
@@ -185,7 +189,13 @@ def _correct[T: (eskf.State, RootState)](
     return state
 
 
-def _run(w: _Window, method: _Method, *, dropout: bool) -> _Score:
+def _run(
+    w: _Window,
+    method: _Method,
+    *,
+    dropout: bool,
+    on_step: Callable[[eskf.State], None] | None = None,
+) -> _Score:
     state: eskf.State | RootState = w.prior
     law = method.rotation.law()
     if law is not None:
@@ -291,6 +301,8 @@ def _run(w: _Window, method: _Method, *, dropout: bool) -> _Score:
             state = _correct(state, gps, star)
         cost[i] = (perf_counter_ns() - start) / 1000
         post = state.full() if isinstance(state, RootState) else state
+        if on_step is not None:
+            on_step(post)
         p = post.covariance
         np.linalg.cholesky(p)
         sigma = np.sqrt(p.diagonal())

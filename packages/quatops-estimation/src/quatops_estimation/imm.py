@@ -367,6 +367,53 @@ class Bank:
             modes.append(replace(mode, state=predicted))
         return replace(self, modes=tuple(modes))
 
+    def predict_increment(
+        self,
+        *,
+        rotation: Callable[[Mode], AngularModel],
+        dt: float,
+        delta_angle: hamilton.Vector,
+        gyro_noise: np.ndarray,
+        accel_walk_std: float = 0.0,
+        transition: ArrayLike | None = None,
+        start: float | None = None,
+        on_transition: Callable[[TransitionReport], None] | None = None,
+        on_mode: Callable[[Update[Mode]], None] | None = None,
+    ) -> Self:
+        """Mix latent-rate modes and condition once on a body gyro increment.
+
+        Supply radians and the joint 6×6 angle and gyro bias increment covariance
+        used by AngularModel.predict_increment. Each predictive likelihood updates
+        the mode weights. The optional callback receives per-mode innovations
+        before normalization. Use predict_angular alone when the sample is absent.
+        """
+
+        def condition(mode: Mode) -> Update[Mode]:
+            if (
+                mode.algorithm != "ekf"
+                or mode.square_root
+                or not isinstance(mode.model, eskf.MotionModel)
+            ):
+                raise ValueError(
+                    "angular prediction requires full covariance EKF motion models"
+                )
+            update = rotation(mode).increment_diagnostics(
+                mode.state,
+                model=mode.model,
+                dt=dt,
+                delta_angle=delta_angle,
+                gyro_noise=gyro_noise,
+                accel_walk_std=accel_walk_std,
+                process_noise=mode.process_noise,
+            )
+            return update.with_state(replace(mode, state=update.state.state))
+
+        mixed = tuple(self._mixed(transition, start, on_transition, dt))
+        modes = reweight(mixed, condition, on_mode)
+        if modes is None:
+            raise ArithmeticError("no finite gyro increment likelihood")
+        return replace(self, modes=modes)
+
     def observe_velocity(self, measured: ArrayLike, *, std: float) -> Self:
         """Update probabilities and estimates from world velocity in m/s."""
         return self.update(

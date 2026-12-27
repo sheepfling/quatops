@@ -90,3 +90,10 @@ def correct(
     # here, leaving the public input and positive-semidefinite checks intact.
     transported = reset @ posterior @ reset.T
     return Correction(delta=delta, covariance=0.5 * transported + 0.5 * transported.T)
+
+
+def gaussian_log_likelihood(nis: float, factor: np.ndarray) -> float:
+    """Gaussian log density from the lower triangular innovation factor."""
+    return float(
+        -0.5 * (nis + len(factor) * np.log(2 * np.pi)) - np.log(np.diag(factor)).sum()
+    )

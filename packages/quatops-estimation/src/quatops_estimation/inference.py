@@ -3,12 +3,12 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import isfinite, pi
+from math import isfinite
 from typing import get_args
 
 import numpy as np
 
-from ._filter import covariance, van_loan
+from ._filter import covariance, gaussian_log_likelihood, van_loan
 from ._sigma import (
     Algorithm,
     condition_noise,
@@ -303,8 +303,5 @@ def update[T](
         innovation=innovation,
         innovation_covariance=predictive,
         nis=result.nis,
-        log_likelihood=float(
-            -0.5 * (result.nis + m * np.log(2 * pi))
-            - np.log(np.diag(innovation_root)).sum()
-        ),
+        log_likelihood=gaussian_log_likelihood(result.nis, innovation_root),
     )

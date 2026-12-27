@@ -10,7 +10,8 @@ import numpy as np
 from quatops.python import hamilton
 
 from . import eskf
-from ._filter import components, covariance, vector
+from ._filter import components, covariance, gaussian_log_likelihood, vector
+from .inference import Update
 from .measurements import MeasurementModel
 from .process_noise import ProcessNoise, WhiteNoise
 
@@ -191,6 +192,32 @@ class AngularModel(ABC):
         Its process noise is shared with attitude and endpoint rate. Do
         not also apply BodyRate or use this increment as a gyro control.
         """
+        return self.increment_diagnostics(
+            state,
+            model=model,
+            dt=dt,
+            delta_angle=delta_angle,
+            gyro_noise=gyro_noise,
+            accel_walk_std=accel_walk_std,
+            process_noise=process_noise,
+        ).state
+
+    def increment_diagnostics(
+        self,
+        state: eskf.State,
+        *,
+        model: eskf.MotionModel,
+        dt: float,
+        delta_angle: hamilton.Vector,
+        gyro_noise: np.ndarray,
+        accel_walk_std: float = 0.0,
+        process_noise: ProcessNoise | None = None,
+    ) -> Update[GyroUpdate]:
+        """Perform predict_increment and also return its prior innovation and log density.
+
+        Use this in place of predict_increment when comparing model evidence.
+        The innovation and covariance are in body radians and radians squared.
+        """
         sensor = covariance(gyro_noise, 6)
         step = self._step(
             state,
@@ -208,7 +235,8 @@ class AngularModel(ABC):
         hp = h @ state.covariance
         q = step.driving
         innovation = hp @ h.T + q[:3, :3] + sensor[:3, :3]
-        whitened = np.linalg.solve(np.linalg.cholesky(innovation), residual)
+        factor = np.linalg.cholesky(innovation)
+        whitened = np.linalg.solve(factor, residual)
         bias = np.eye(n, 3, k=-12)
         cross = step.transition @ hp.T + step.lift @ q[:, :3] + bias @ sensor[3:, :3]
         gain = np.linalg.solve(innovation, cross.T).T
@@ -230,12 +258,22 @@ class AngularModel(ABC):
         reset = np.eye(n)
         reset[6:9, 6:9] = hamilton.so3_right_jacobian(delta[6:9])
         transported = reset @ p @ reset.T
-        return GyroUpdate(
+        result = GyroUpdate(
             state=eskf.with_covariance(
                 step.point.plus(delta), 0.5 * (transported + transported.T)
             ),
             mean_rate=components(mean),
             nis=float(whitened @ whitened),
+        )
+
+        residual.flags.writeable = innovation.flags.writeable = False
+        return Update(
+            state=result,
+            accepted=True,
+            innovation=residual,
+            innovation_covariance=innovation,
+            nis=result.nis,
+            log_likelihood=gaussian_log_likelihood(result.nis, factor),
         )
 
     def _step(
