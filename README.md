@@ -55,15 +55,16 @@ Run from the repository root. Choose the command for the change.
 | Task | Command |
 |---|---|
 | Check core QuatOps | `python3 -m scripts.ci` |
-| Develop the estimator and replay smoke tests | `python3.12 -m scripts.ci --package quatops-estimation quick` |
+| Check estimator code, tests and examples | `python3.12 -m scripts.ci --package quatops-estimation quick` |
 | [Fly a one-orbit IMU and IMM replay](qualification/README.md#friendship-7-imu-and-imm-comparison) | `.venv-qualification/bin/python -m qualification.friendship_bank` |
 | [Trace one GPS spike](qualification/README.md#debug-one-trial) | `python3.12 -m scripts.ci fusion --scenario fault --method imm --trial 7 --table` |
 | Check both wheels in isolation before submission | `python3.12 -m scripts.ci --package quatops-estimation` |
 | Refresh the editable environment and check studies | `python3.12 -m scripts.ci qualification` |
+| Repeat simulation checks | `python3.12 -m scripts.ci qualification quick` |
+| Check both packages and qualification | `python3.12 -m scripts.ci all-packages` |
 
-Core uses `packages/quatops/.venv`. The quick check creates and reuses
-`.venv-qualification`, including the test-only IMU simulator. Refresh it
-after dependency changes. See [qualification](qualification/README.md)
+Each package has a local `.venv` for development. Only `.venv-qualification`
+installs the IMU simulator. The quick commands reuse their environments. See [qualification](qualification/README.md)
 for individual test commands and reproducible Monte Carlo comparisons.
 
 ## Updating an existing checkout
@@ -72,3 +73,8 @@ Replace `pip install .` with `pip install ./packages/quatops`. Reinstall editabl
 dependencies with `python -m pip install -e ./packages/quatops`. For Git URLs,
 append `#subdirectory=packages/quatops` after the revision. See the
 [install examples](packages/quatops/README.md#install). Python imports are unchanged.
+
+## Releases
+
+Use the [package release guide](RELEASE.md) for independent versioning,
+minimum dependency checks and manual publication.

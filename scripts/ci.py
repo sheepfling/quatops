@@ -24,25 +24,42 @@ def main(argv: Sequence[str]) -> int:
             "Repository commands (Python 3.12+)\n"
             "  python -m scripts.ci --package quatops-estimation\n"
             "  python -m scripts.ci --package quatops-estimation quick\n"
-            "  python -m scripts.ci qualification\n"
+            "  python -m scripts.ci --package quatops-estimation minimum\n"
+            "  python -m scripts.ci all-packages\n"
+            "  python -m scripts.ci qualification [quick]\n"
             "  python -m scripts.ci fusion --help\n"
             "Core commands (default, --package quatops)",
             flush=True,
         )
         return run_core("scripts.ci", ["--help"])
+    if "all-packages" in checks:
+        if args.package or checks != ["all-packages"]:
+            parser.error("run all-packages separately")
+        if sys.version_info < (3, 12):
+            parser.error("all-packages requires Python 3.12+")
+        return (
+            run_core("scripts.ci", [])
+            or main(["--package", "quatops-estimation"])
+            or main(["qualification"])
+        )
+    module = "qualification.ci"
     if "qualification" in checks:
-        if args.package or checks != ["qualification"]:
+        if args.package or checks not in (
+            ["qualification"],
+            ["qualification", "quick"],
+        ):
             parser.error("run qualification separately")
-        action = "qualification"
+        action = checks[-1]
     elif args.package == "quatops-estimation":
-        if checks and checks not in (["all"], ["quick"]):
-            parser.error("estimator checks are quick or all (isolated wheels)")
-        action = "quick" if checks == ["quick"] else "wheels"
+        if checks and checks not in (["all"], ["quick"], ["minimum"]):
+            parser.error("estimator checks are quick, minimum or all (isolated wheels)")
+        module = "scripts._estimation"
+        action = checks[0] if checks and checks != ["all"] else "wheels"
     else:
         return run_core("scripts.ci", checks)
     if sys.version_info < (3, 12):
         parser.error("estimation checks require Python 3.12+")
-    return subprocess.call([sys.executable, "-m", "qualification.ci", action], cwd=ROOT)
+    return subprocess.call([sys.executable, "-m", module, action], cwd=ROOT)
 
 
 if __name__ == "__main__":

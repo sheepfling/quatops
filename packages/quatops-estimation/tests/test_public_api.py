@@ -1,8 +1,10 @@
 """Audit importable estimator APIs in editable and installed distributions."""
 
 import ast
+import json
 from importlib import import_module
 from inspect import getsource, isclass, isfunction
+from pathlib import Path
 from pkgutil import iter_modules
 from typing import TypeAliasType, get_type_hints
 
@@ -52,3 +54,21 @@ def test_public_contract(name: str) -> None:
                     member = member.fget
                 if isfunction(member):
                     get_type_hints(member)
+
+
+def test_estimator_catalog() -> None:
+    project = Path(__file__).resolve().parents[1]
+    rows = json.loads((project / "docs/catalog.json").read_text(encoding="utf-8"))
+    public = sorted(
+        f"quatops_estimation.{info.name}"
+        for info in iter_modules(quatops_estimation.__path__)
+        if not info.name.startswith("_")
+    )
+    assert [row["module"] for row in rows] == public
+    for row in rows:
+        module = import_module(row["module"])
+        assert row["task"] and row["entry_points"] and row["tests"]
+        assert set(row["entry_points"]) <= set(module.__all__)
+        assert (project / row["guide"]).is_file()
+        for test in row["tests"]:
+            assert (project / test).is_file()

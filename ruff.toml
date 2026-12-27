@@ -6,3 +6,4 @@ known-first-party = ["qualification", "quatops", "quatops_estimation", "scripts"
 
 [per-file-target-version]
 "qualification/**/*.py" = "py312"
+"scripts/_estimation.py" = "py312"

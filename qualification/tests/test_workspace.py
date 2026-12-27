@@ -16,14 +16,21 @@ from scripts import CORE, ROOT, ci
     [
         ([], "scripts.ci", [], CORE),
         (["--package", "quatops", "test"], "scripts.ci", ["test"], CORE),
-        (["--package", "quatops-estimation"], "qualification.ci", ["wheels"], ROOT),
+        (["--package", "quatops-estimation"], "scripts._estimation", ["wheels"], ROOT),
         (
             ["--package", "quatops-estimation", "quick"],
-            "qualification.ci",
+            "scripts._estimation",
             ["quick"],
             ROOT,
         ),
+        (
+            ["--package", "quatops-estimation", "minimum"],
+            "scripts._estimation",
+            ["minimum"],
+            ROOT,
+        ),
         (["fusion", "--help"], "qualification.ci", ["fusion", "--help"], ROOT),
+        (["qualification", "quick"], "qualification.ci", ["quick"], ROOT),
         (["qualification"], "qualification.ci", ["qualification"], ROOT),
     ],
 )
@@ -83,3 +90,19 @@ def test_trial_cli_json_and_conflicting_options() -> None:
             [*command, *flag], cwd=ROOT, capture_output=True, check=False
         )
         assert result.returncode == 2 and not result.stdout
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_all_packages(monkeypatch: pytest.MonkeyPatch, failure: bool) -> None:
+    calls: list[list[str]] = []
+
+    def record(command: list[str], *, cwd: Path) -> int:
+        calls.append(command[2:])
+        return 7 if failure and len(calls) == 2 else 0
+
+    monkeypatch.setattr(subprocess, "call", record)
+    assert ci.main(["all-packages"]) == (7 if failure else 0)
+    expected = [["scripts.ci"], ["scripts._estimation", "wheels"]]
+    if not failure:
+        expected.append(["qualification.ci", "qualification"])
+    assert calls == expected

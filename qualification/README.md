@@ -1,6 +1,6 @@
 # Attitude and inertial filter qualification
 
-For a new process or sensor, start with the [custom model checks](../packages/quatops-estimation/README.md#verify-a-custom-model).
+For a new process or sensor, start with the [custom model checks](../packages/quatops-estimation/docs/verification.md#verify-a-custom-model).
 The quick run below exercises those checks on a 15-dimensional inertial prior.
 
 ## Everyday development
@@ -8,12 +8,11 @@ The quick run below exercises those checks on a 15-dimensional inertial prior.
 From the repository root, run the editable checks with Python 3.12+.
 
 ```sh
-python3.12 -m scripts.ci --package quatops-estimation quick
+python3.12 -m scripts.ci qualification quick
 ```
 
-This creates `.venv-qualification` on first use, checks estimator lint,
-strict typing, unit tests and README examples, then runs the simulation
-checks. Repeat without reinstalling. After changing dependencies use
+This creates `.venv-qualification` on first use and runs simulation lint,
+type checks and tests. Repeat without reinstalling. After changing dependencies use
 `python3.12 -m scripts.ci qualification` to refresh the environment.
 On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
 
@@ -22,11 +21,11 @@ On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
 | State geometry, dynamics, noise or Davis partitions | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_inference.py` |
 | Sensor residuals, covariance or gating | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_measurements.py` |
 | Generic model switching | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_mixture.py` |
-| [Custom history replay](../packages/quatops-estimation/README.md#replay-a-custom-model-against-truth) | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_replay.py qualification/tests/test_attitude_replay.py` |
+| [Custom history replay](../packages/quatops-estimation/docs/verification.md#replay-a-custom-model-against-truth) | `.venv-qualification/bin/python -m pytest -q packages/quatops-estimation/tests/test_replay.py qualification/tests/test_attitude_replay.py` |
 | End-to-end replay | `.venv-qualification/bin/python -m pytest -q qualification/tests/test_fusion.py` |
 
 Before submission also run `python3.12 -m scripts.ci --package quatops-estimation`.
-That builds isolated wheels and runs the estimator README in a clean
+That builds isolated wheels and runs the estimator guides in a clean
 interpreter before installing optional dependencies. Keep runnable Python
 blocks in walkthrough order. Use a text fence for incomplete fragments.
 
@@ -389,7 +388,7 @@ filter inside each IMM mode. Its common error coordinates are world position
 and velocity, local body angle, accelerometer bias and gyro bias. A Hamilton
 wxyz quaternion maps body to world. Mode-specific parameters augment that
 state. The joint scores marginalize them out. The latent-rate
-[angular models](../packages/quatops-estimation/README.md#estimate-body-rates-through-gyro-outages)
+[angular models](../packages/quatops-estimation/docs/angular.md#estimate-body-rates-through-gyro-outages)
 are tested separately above. These navigation flights use gyro increments.
 
 The historical Friendship IMU, canopy and sensitivity tables below used
@@ -484,7 +483,7 @@ Use `--first-trial 7 --trials 1` to replay trial 7. The four predictors
 share an EKF tracker update. Every attitude axis is nonlinear here, so
 hybrid uses the full CKF cloud. The rate counts trials in which any posterior
 body-angle component exceeds 0.1 rad. Median milliseconds cover prediction and
-update calls for one history. See [custom trials](../packages/quatops-estimation/README.md#compare-filter-rules)
+update calls for one history. See [custom trials](../packages/quatops-estimation/docs/verification.md#compare-filter-rules)
 to use your own model and limits.
 
 The [paired attitude test](tests/test_attitude_replay.py) uses 64 independent
@@ -726,7 +725,7 @@ and the single-trial `trace`. Compare timings only with tracing disabled.
 
 In Python use `compare(trials=1, first_trial=7, trace=True, seed=47,
 scenarios=[Scenario.FAULT], methods=["imm"])` from `qualification.fusion`.
-For custom applications, [observe the mode updates](../packages/quatops-estimation/README.md#mix-models-in-a-common-space)
+For custom applications, [observe the mode updates](../packages/quatops-estimation/docs/mixture.md#mix-models-in-a-common-space)
 directly. No simulator dependency is needed to collect those events.
 
 ## Paired sensor replay
@@ -915,7 +914,7 @@ model. The simulator is only required for qualification. On Windows substitute
 
 ```sh
 python3.12 -m scripts.ci qualification
-.venv-qualification/bin/python -m qualification.demo
+.venv-qualification/bin/python packages/quatops-estimation/examples/demo.py
 .venv-qualification/bin/python -m qualification.imu_consistency --seed 47 --trials 100 --steps 100
 ```
 
@@ -1209,7 +1208,7 @@ These are approximate consistency checks under the simulated noise and local
 linearization assumptions. Passing does not establish observability or sensor
 calibration. The study leaves measurement rejection disabled to avoid selecting
 innovations by their scores. Separate tests inject a field spike and verify
-that [optional NIS rejection](../packages/quatops-estimation/README.md#reject-a-suspect-measurement)
+that [optional NIS rejection](../packages/quatops-estimation/docs/attitude.md#reject-a-suspect-measurement)
 preserves the prior and accepts the next clean reading.
 
 ### Interpret the report
@@ -2625,7 +2624,7 @@ receives the disturbance profile or change times.
 Phase transition odds stay the same. Incoming mass from another phase
 splits equally across its three destinations. Within a phase, 98% of
 the retained mass stays with its source hypothesis and 2% redistributes
-uniformly per sample. Each triplet uses one [shared state group](../packages/quatops-estimation/README.md#share-a-learned-parameter-across-hypotheses).
+uniformly per sample. Each triplet uses one [shared state group](../packages/quatops-estimation/docs/imm.md#share-a-learned-parameter-across-hypotheses).
 Switching dynamics within a triplet preserves the learned coefficient
 and correlations. Switching physical phases initializes a fresh prior.
 
@@ -2973,7 +2972,7 @@ Use `--motion ramp` to separate those assumptions. The ramp changes world
 acceleration linearly from (0.8, −0.3, 0.2) m/s² to its negative over two
 seconds and back over the next two seconds. Body angular rate remains fixed.
 
-A model can supply an [independent acceleration prior](../packages/quatops-estimation/README.md#use-an-independent-acceleration-model)
+A model can supply an [independent acceleration prior](../packages/quatops-estimation/docs/process-models.md#use-an-independent-acceleration-model)
 each step. In this simulation `--prior-std 0.1` adds fresh, isotropic Gaussian
 error of 0.1 m/s² per axis to the starting world acceleration and supplies
 the exact commanded jerk. This represents an idealized second information
@@ -3029,7 +3028,7 @@ bias unobservable. An independent attitude update reduces both uncertainties.
 
 ### Continuous translation process noise
 
-The [process noise API](../packages/quatops-estimation/README.md#choose-a-translation-process-noise-model)
+The [process noise API](../packages/quatops-estimation/docs/process-models.md#choose-a-translation-process-noise-model)
 uses the final letter for the quantity driven by white noise. Its discrete
 covariance is additive to the inertial and bias process covariance. The
 default simulations above leave this option off.
@@ -3068,7 +3067,7 @@ time powers without assuming the full nonlinear filter is subdivision invariant.
 
 ### Vehicle-driven translation
 
-The [vehicle API](../packages/quatops-estimation/README.md#vehicle-motion-models)
+The [vehicle API](../packages/quatops-estimation/docs/vehicles.md#vehicle-motion-models)
 uses a discrete model at each prediction. Its six Jacobian rows replace
 the position and velocity rows of the transition. The filter appends
 gyro-driven local rotation dynamics and identity bias and residual dynamics.

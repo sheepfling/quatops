@@ -1,0 +1,84 @@
+name: Release one Python package
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the checked artifacts to PyPI
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      package: ${{ steps.select.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Select the distribution from the checked-out tag
+        id: select
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/quatops-estimation-v[0-9]*)
+              package=quatops-estimation
+              version=${GITHUB_REF_NAME#quatops-estimation-v}
+              ;;
+            refs/tags/v[0-9]*)
+              package=quatops
+              version=${GITHUB_REF_NAME#v}
+              ;;
+            *) echo "Select a vVERSION or quatops-estimation-vVERSION tag"; exit 1 ;;
+          esac
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Test core
+        if: steps.select.outputs.package == 'quatops'
+        run: python -m scripts.ci --package quatops
+      - name: Test estimator against the published core floor
+        if: steps.select.outputs.package == 'quatops-estimation'
+        run: python -m scripts.ci --package quatops-estimation minimum
+      - name: Build and verify tag against package metadata
+        env:
+          PROJECT: ${{ steps.select.outputs.package }}
+          VERSION: ${{ steps.select.outputs.version }}
+        run: |
+          python -m pip install build twine
+          python -m build --outdir dist "packages/$PROJECT"
+          python -m twine check --strict dist/*
+          python - <<'PY'
+          import os
+          from importlib.metadata import Distribution
+          from pathlib import Path
+
+          wheel, = Path("dist").glob("*.whl")
+          package, = Distribution.discover(path=[str(wheel)])
+          if package.name != os.environ["PROJECT"] or package.version != os.environ["VERSION"]:
+              raise SystemExit(f"Tag mismatch for {package.name} {package.version}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.select.outputs.package }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: build
+    environment: pypi-${{ needs.build.outputs.package }}
+    permissions:
+      id-token: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.package }}
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

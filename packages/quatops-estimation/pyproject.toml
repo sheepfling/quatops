@@ -4,12 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quatops-estimation"
-version = "0.1.0a0"
+version = "0.0.1a0"
 description = "Hamilton attitude MEKF and fixed-gravity inertial navigation ESKF"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = ["quatops>=0.1.0a0", "numpy>=1.26"]
+dependencies = ["quatops>=0.0.1a0", "numpy>=1.26"]
+
+[project.urls]
+Repository = "https://github.com/sheepfling/quatops/tree/main/packages/quatops-estimation"
+Documentation = "https://github.com/sheepfling/quatops/blob/main/packages/quatops-estimation/docs/API.md"
+Issues = "https://github.com/sheepfling/quatops/issues"
+"Estimator catalog" = "https://raw.githubusercontent.com/sheepfling/quatops/main/packages/quatops-estimation/docs/catalog.json"
+"Agent guide" = "https://raw.githubusercontent.com/sheepfling/quatops/main/packages/quatops-estimation/llms.txt"
 
 [project.optional-dependencies]
 ensemble = ["scipy>=1.11.3"]

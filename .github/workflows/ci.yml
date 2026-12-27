@@ -81,5 +81,14 @@ jobs:
           cache: pip
       - name: Build and test isolated distributions
         run: python -m scripts.ci --package quatops-estimation
+
+  qualification:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
       - name: Test synthetic IMU qualification
         run: python -m scripts.ci qualification
