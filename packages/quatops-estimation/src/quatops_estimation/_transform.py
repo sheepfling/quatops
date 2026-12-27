@@ -34,6 +34,13 @@ class Partition:
     linear: tuple[int, ...] = ()
 
 
+def difference_steps(coordinates: np.ndarray) -> np.ndarray:
+    """Balance roundoff and truncation independently on each local axis."""
+    return float(np.cbrt(np.finfo(float).eps)) * np.maximum(
+        1.0, np.abs(np.asarray(coordinates, dtype=float))
+    )
+
+
 class StateSpace[T](ABC):
     """Geometry of a point T and its real local error vector."""
 
@@ -48,6 +55,14 @@ class StateSpace[T](ABC):
     @abstractmethod
     def reset(self, point: T, delta: np.ndarray) -> np.ndarray:
         """Transport error columns after injecting delta at point."""
+
+    def difference_steps(self, point: T) -> np.ndarray:
+        """Return positive local differences for numerical EKF derivatives.
+
+        The default uses unit scales in the tangent chart. Override for
+        additive coordinates whose absolute magnitudes affect resolution.
+        """
+        return difference_steps(self.minus(point, point))
 
     def mean(
         self, samples: list[T], weights: np.ndarray, nominal: Callable[[], T]
@@ -66,6 +81,10 @@ class StateSpace[T](ABC):
 
 class EuclideanSpace(StateSpace[np.ndarray]):
     """Additive real vectors of arbitrary length."""
+
+    def difference_steps(self, point: np.ndarray) -> np.ndarray:
+        """Scale differences by each additive coordinate's magnitude."""
+        return difference_steps(point)
 
     def plus(self, point: np.ndarray, delta: np.ndarray) -> np.ndarray:
         """Add the displacement."""
@@ -190,7 +209,13 @@ def transform[T, V](
         center = evaluate(base)
         m = len(target.minus(center, center))
         if jacobian is None:
-            step = float(np.cbrt(np.finfo(float).eps))
+            steps = space.difference_steps(base)
+            if (
+                steps.shape != (n,)
+                or not np.isfinite(steps).all()
+                or np.any(steps <= 0)
+            ):
+                raise ValueError("expected a finite positive difference step per axis")
             jacobian = np.column_stack(
                 [
                     (
@@ -198,7 +223,7 @@ def transform[T, V](
                         - target.minus(evaluate(space.plus(base, -d)), center)
                     )
                     / (2 * step)
-                    for d in np.eye(n) * step
+                    for d, step in zip(np.eye(n) * steps, steps, strict=True)
                 ]
             )
         return Moments(

@@ -274,3 +274,30 @@ def test_conditional_update_retains_invariant_correlations() -> None:
         result.state.covariance, prior.covariance - np.outer(cross, cross) / 6.75
     )
     assert_allclose(result.nis, 1 / 6.75)
+
+
+def test_numerical_ekf_keeps_large_and_small_coordinate_uncertainty() -> None:
+    space = EuclideanSpace()
+    prior = Estimate(
+        space=space, point=np.array([1e12, -1e12, 0.0]), factor=np.diag([1.0, 2.0, 0.5])
+    )
+    identity = project(prior, function=lambda x: x, space=space)
+    assert_allclose(identity.covariance, prior.covariance, rtol=1e-9)
+
+    class Drift(ProcessModel[np.ndarray, None]):
+        def propagate(self, point: np.ndarray, control: None, dt: float) -> np.ndarray:
+            return np.array([point[0], point[1], np.sin(point[2])])
+
+    predicted = predict(prior, model=Drift(), control=None, dt=1.0)
+    assert_allclose(predicted.covariance, prior.covariance, rtol=1e-9)
+
+    class Position(Observation[np.ndarray]):
+        def residual(self, point: np.ndarray) -> np.ndarray:
+            return np.array([1e12 + 2 - point[0]])
+
+        def noise(self, point: np.ndarray) -> np.ndarray:
+            return np.eye(1)
+
+    corrected = update(prior, Position()).state
+    assert corrected.point[0] == 1e12 + 1
+    assert_allclose(corrected.covariance, np.diag([0.5, 4.0, 0.25]), rtol=1e-9)

@@ -24,7 +24,7 @@ from ._sigma import (
     split,
     validated_factor,
 )
-from ._transform import Moments, transform
+from ._transform import Moments, difference_steps, transform
 from .eskf import MotionModel, Nominal, State
 from .inference import (
     Estimate,
@@ -213,9 +213,7 @@ def predict[T: (State, RootState)](
 
 def _jacobian(point: Nominal, function: Callable[[Nominal], np.ndarray]) -> np.ndarray:
     # Centered differences in the same local coordinates used for injection.
-    steps: np.ndarray = float(np.cbrt(np.finfo(float).eps)) * np.maximum(
-        1.0, np.abs(point.coordinates(point.attitude))
-    )
+    steps = difference_steps(point.coordinates(point.attitude))
     return np.column_stack(
         [
             (function(point.plus(d)) - function(point.plus(-d))) / (2 * h)
@@ -376,6 +374,10 @@ def _sample(
 
 class NavigationSpace(StateSpace[Nominal]):
     """Navigation geometry including all model-specific additive coordinates."""
+
+    def difference_steps(self, point: Nominal) -> np.ndarray:
+        """Scale position and other additive axes while keeping angle errors local."""
+        return difference_steps(point.coordinates(point.attitude))
 
     def plus(self, point: Nominal, delta: np.ndarray) -> Nominal:
         """Inject a displacement in navigation error order."""
