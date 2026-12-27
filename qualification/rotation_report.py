@@ -1,7 +1,7 @@
 """Regenerate rotational consistency plots and scores without rerunning prediction."""
 
 from argparse import ArgumentParser
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from json import dumps
 from pathlib import Path
@@ -52,16 +52,19 @@ class _Errors:
     nees: np.ndarray
 
     @classmethod
-    def measure(cls, error: np.ndarray, covariance: np.ndarray) -> "_Errors":
+    def measure(
+        cls, error: np.ndarray, covariance: np.ndarray, *, angular: bool = True
+    ) -> "_Errors":
         # Whiten in the stored SI chart, then display angular errors in degrees.
         white = np.linalg.solve(np.linalg.cholesky(covariance), error[..., None])[
             ..., 0
         ]
         if not np.isfinite(white).all():
             raise ValueError("invalid posterior or truth")
+        scale = 180 / np.pi if angular else 1.0
         return cls(
-            squared=np.sum(np.rad2deg(error) ** 2, axis=1),
-            covariance=covariance * (180 / np.pi) ** 2,
+            squared=np.sum((scale * error) ** 2, axis=1),
+            covariance=covariance * scale**2,
             nees=np.sum(white**2, axis=1),
         )
 
@@ -458,6 +461,92 @@ def _acquisition(
     return fig
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _NavigationScore:
+    position_m: _Consistency
+    velocity_m_s: _Consistency
+    star_position_correction_rms_m: float | None
+    star_velocity_correction_rms_m_s: float | None
+
+
+def _navigation(
+    directory: Path, title: str, save: Callable[[Figure, str], None]
+) -> dict[Predictor, _NavigationScore]:
+    """Score each predictor and plot the position and velocity response to star fixes."""
+    with np.load(directory / "sensors.npz", allow_pickle=False) as stream:
+        directory_seed = stream["seed"]
+        truth = stream["truth_pv"]
+        dt = stream["dt"]
+        time = stream["seconds"] / 60
+        stars = np.isfinite(stream["star_wxyz"][:, 0])
+    fig = Figure(figsize=(12, 9))
+    fig.subplots_adjust(
+        left=0.095, right=0.96, bottom=0.09, top=0.84, hspace=0.42, wspace=0.27
+    )
+    fig.text(0.055, 0.935, title, weight="bold", size=16, color=_INK)
+    fig.text(
+        0.055,
+        0.89,
+        "Teal shows error norm, navy shows predicted RMS. Orange dots show the position correction from each star fix alone.",
+        color=_INK,
+    )
+    axes = fig.subplots(4, 3, sharex=True)
+    scores = {}
+    for row, predictor in zip(axes, Predictor, strict=True):
+        with np.load(directory / f"{predictor}.npz", allow_pickle=False) as data:
+            err = truth - data["pv"]
+            cov = data["pv_covariance"]
+            delta = data["star_delta_pv"]
+        if not np.array_equal(
+            np.isfinite(delta), np.broadcast_to(stars[:, None], delta.shape)
+        ):
+            raise ValueError("inconsistent star corrections")
+        values = []
+        for ax, sl, label in zip(
+            row[:2],
+            (slice(0, 3), slice(3, 6)),
+            ("Position (m)", "Velocity (m/s)"),
+            strict=True,
+        ):
+            errors = _Errors.measure(err[:, sl], cov[:, sl, sl], angular=False)
+            score = errors.score(np.ones(len(time), dtype=bool), dt)
+            values.append(score)
+            ax.plot(
+                time, np.sqrt(errors.squared), color=_TEAL, lw=0.65, rasterized=True
+            )
+            ax.plot(
+                time,
+                np.sqrt(np.trace(errors.covariance, axis1=1, axis2=2)),
+                color=_INK,
+                lw=1,
+            )
+            ax.set_title(f"{label}  ·  RMS {score.rms:.3g}", fontsize=10)
+        row[0].set_ylabel(predictor.value, fontsize=9)
+        row[2].scatter(
+            time[stars], np.linalg.norm(delta[stars, :3], axis=1), s=2, color=_AMBER
+        )
+        row[2].set_title("Star correction (m)", fontsize=10)
+
+        def rms(correction: np.ndarray) -> float | None:
+            return (
+                float(np.sqrt(np.mean(np.sum(correction**2, axis=1))))
+                if stars.any()
+                else None
+            )
+
+        scores[predictor] = _NavigationScore(
+            position_m=values[0],
+            velocity_m_s=values[1],
+            star_position_correction_rms_m=rms(delta[stars, :3]),
+            star_velocity_correction_rms_m_s=rms(delta[stars, 3:]),
+        )
+    for ax in axes.flat:
+        ax.grid(alpha=0.18)
+    fig.supxlabel("Mission time (min)")
+    save(fig, "coupled-" + str(int(directory_seed)))
+    return scores
+
+
 def append_pages(
     directories: Sequence[Path], *, pdf: PdfPages, output: Path, formats: Sequence[str]
 ) -> None:
@@ -484,6 +573,11 @@ def append_pages(
         hz = int(stream["hz"])
         seed = int(stream["seed"])
         schedule = str(stream["schedule"])
+        coupled = bool(stream.get("coupled", False))
+        kind = "Coupled INS" if coupled else "Rotation only"
+        if coupled:
+            truth_pv = stream["truth_pv"]
+            gps_schedule = np.isfinite(stream["gps"][:, 0])
     if np.any(stars & below):
         raise ValueError("star tracker below minimum altitude")
     initial = np.vstack(([1.0, 0.0, 0.0, 0.0], truth[:-1]))
@@ -499,6 +593,7 @@ def append_pages(
         masks["before_first_star"] = (time >= first - 60) & (time < first)
         masks["after_first_star"] = (time >= first) & (time < first + 60)
     runs: dict[int, dict[Predictor, dict[str, _Scores]]] = {}
+    navigation: dict[int, dict[Predictor, _NavigationScore]] = {}
     density = None
     for path in directories:
         with np.load(path / "sensors.npz", allow_pickle=False) as other:
@@ -506,7 +601,17 @@ def append_pages(
             if trial_seed in runs:
                 raise ValueError("rotation ensemble requires distinct seeds")
             if (
-                str(other["profile"]) != profile
+                bool(other.get("coupled", False)) != coupled
+                or (
+                    coupled
+                    and (
+                        not np.array_equal(other["truth_pv"], truth_pv)
+                        or not np.array_equal(
+                            np.isfinite(other["gps"][:, 0]), gps_schedule
+                        )
+                    )
+                )
+                or str(other["profile"]) != profile
                 or int(other["hz"]) != hz
                 or str(other["schedule"]) != schedule
                 or float(other["star_min_altitude_m"]) != threshold
@@ -521,6 +626,10 @@ def append_pages(
                 raise ValueError(
                     "rotation ensemble requires matching flight and sensor settings"
                 )
+        if coupled:
+            navigation[trial_seed] = _navigation(
+                path, f"{kind}   /   {profile}   /   seed {trial_seed}", save
+            )
         scores: dict[Predictor, dict[str, _Scores]] = {}
         runs[trial_seed] = scores
         for predictor in Predictor:
@@ -561,7 +670,7 @@ def append_pages(
             if trial_seed == seed:
                 fig = _page(
                     result,
-                    title=f"Rotation only   /   {profile}   /   {predictor}   /   {hz} Hz   /   seed {seed}",
+                    title=f"{kind}   /   {profile}   /   {predictor}   /   {hz} Hz   /   seed {seed}",
                     time=time,
                     dt=dt,
                     below=below,
@@ -578,16 +687,21 @@ def append_pages(
     save(
         _comparison(
             scores,
-            f"Rotation only   /   {profile}   /   {hz} Hz   /   {threshold / 1000:g} km star gate   /   seed {seed}",
+            f"{kind}   /   {profile}   /   {hz} Hz   /   {threshold / 1000:g} km star gate   /   seed {seed}",
         ),
         "comparison",
     )
-    save(_calibration_page(pooled, profile, list(runs)), "calibration")
+    save(_calibration_page(pooled, f"{kind} / {profile}", list(runs)), "calibration")
     if "before_first_star" in scores[Predictor.GYRO]:
-        save(_acquisition(runs, first, profile), "first-star")
+        save(_acquisition(runs, first, f"{kind} / {profile}"), "first-star")
     (output / "scores.json").write_text(
         dumps(
             {
+                "coupled": coupled,
+                "navigation_by_seed": {
+                    str(k): {name: asdict(row) for name, row in rows.items()}
+                    for k, rows in navigation.items()
+                },
                 "seed": seed,
                 "profile": profile,
                 "hz": hz,

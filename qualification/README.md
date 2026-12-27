@@ -40,7 +40,8 @@ later readings remain paired. The estimator receives only available fixes.
 There is no additional horizon, cloud, daylight or field-of-view model.
 The existing timed tracker outage still applies.
 
-After the quick setup above, run the four predictors on one shared stream
+For GPS and accelerometer aiding, see [coupled navigation and MP4 replay](#compare-angular-predictors-in-coupled-navigation).
+For rotation alone, run the four predictors on one shared stream
 per instrument. Use a fresh directory for each capture. Rerun just
 `rotation_report` to regenerate the plots and tables.
 
@@ -126,6 +127,65 @@ the recovery window. On the same seed the joint navigation IMM achieved
 interpretation of the single-seed result. Inspect tracker acquisition before tuning a global
 noise multiplier. This study tests three sensor realizations on one
 synthetic trajectory.
+
+### Compare angular predictors in coupled navigation
+
+Add `--coupled` to `rotation_flight` to propagate a joint inertial state
+at every IMU sample. Each of four independent EKFs gets the same measured
+body force, gyro, GPS position and velocity, and gated star observations.
+The gyro drives the baseline directly. Each latent law conditions on the
+same integrated angle exactly once. Gravity uses the estimated midpoint
+position, with gravity held fixed for the local linearization. Accelerometer
+increment noise retains its correlation with bias innovations. The profile
+model assumes independent accelerometer and gyro channels.
+
+The four filters share a strapdown translation model so the angular law
+is the controlled variable. The navigation IMM in the first part of the
+flight PDF still uses gyro control and competing translation models.
+Its block cadence can shift fix times relative to this sample-rate study.
+
+With the qualification environment active, choose a fresh output directory.
+The movie step requires FFmpeg with libx264 on PATH. The PDF and JSON
+steps work without FFmpeg.
+
+```sh
+sensor=ICM-42688-P
+root="artifacts/coupled-$sensor"
+for seed in 81889 81890 81891
+do
+    python -m qualification.rotation_flight "$root/$seed" --coupled \
+        --profile "$sensor" --seed "$seed" --workers 4
+done
+python -m qualification.rotation_report "$root/81889" \
+    --additional "$root/81890" --additional "$root/81891"
+python -m qualification.flight_movie "$root/81891" --predictor angular-acceleration
+```
+
+Use `hg1700ag58` for the second sensor. To include these pages in the
+combined report above, point its three `--rotation` arguments at the three
+coupled directories in seed order. Keep each ensemble entirely coupled
+or entirely rotation-only. Each coupled seed adds a page of position and
+velocity errors against predicted RMS and the displacement caused by
+each star update after any same-epoch GPS correction. The JSON field
+`navigation_by_seed` also reports velocity corrections, marginal covariance,
+NEES and 95% coverage. Corrections measure the change in estimate, which
+can move either toward or away from truth.
+
+The MP4 shows the inertial trajectory and active body-to-world XYZ axes
+at recorded sample times. Solid teal shows truth and dashed gold shows the
+estimate. The charts compare error magnitude and the square root of the
+covariance trace. Each phase gets six seconds of playback. Read the mission
+clock for elapsed time. Fast motions can alias during time compression.
+
+In the three-seed 10 Hz synthetic study with the 80 km gate, changing the
+angular predictor changed full-flight position RMS by less than 0.001 m
+within each seed. For ICM seed 81891, the angular-acceleration filter's
+attitude RMS was 1.74° before and 0.20° after the first star fix using the
+same 60 s windows as the rotation-only study. Its pooled ICM attitude NEES
+was 2.92 above the gate and 19.41 below it, reaching 30.41 under canopy
+(reference 3). Check phase-specific calibration before drawing conclusions
+from the full-flight average. Three seeds on one trajectory provide limited
+evidence about other motion or outage scenarios.
 
 ### Matched replay
 

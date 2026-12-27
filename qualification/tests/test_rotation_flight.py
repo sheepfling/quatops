@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import islice
 from json import loads
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pytest
 from qualification import friendship as flight
 from qualification import friendship_imu as replay
 from qualification import rotation_flight as study
+from qualification.flight_movie import _frames
 from qualification.friendship_imu import Mission, Sample
 from qualification.rotation_report import check_navigation, render
 
@@ -112,3 +114,54 @@ def test_shared_rotation_report(
             assert np.trace(rate["mean_covariance"]) == pytest.approx(
                 rate["predicted_rms"] ** 2
             )
+
+
+def test_coupled_navigation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mission = Mission(powered=True, hz=2, star_min_altitude_m=0)
+    samples = list(islice(replay.samples(mission), 12))
+    monkeypatch.setattr(replay, "samples", lambda _: iter(samples))
+    study.capture(tmp_path / "sensors.npz", mission, coupled=True)
+    with np.load(tmp_path / "sensors.npz") as data:
+        observed = np.isfinite(data["star_wxyz"][:, 0])
+        assert observed.sum() == 3
+        assert np.isfinite(data["gps"][:, 0]).sum() == 6
+        assert np.array_equal(data["force"], [s.force for s in samples])
+        truth = data["truth_pv"]
+        dt = data["dt"]
+    for predictor in study.Predictor:
+        study._fly(
+            study._Trial(
+                directory=tmp_path,
+                predictor=predictor,
+                acceleration_density=1e-5,
+                jerk_density=1e-4,
+            )
+        )
+        with np.load(tmp_path / f"{predictor}.npz") as data:
+            np.linalg.cholesky(data["pv_covariance"])
+            assert np.array_equal(np.isfinite(data["star_delta_pv"][:, 0]), observed)
+            assert np.linalg.norm(data["star_delta_pv"][observed]) > 0
+            assert np.linalg.norm(data["pv"][-1, :3] - data["pv"][0, :3]) > 100
+            if predictor == study.Predictor.GYRO:
+                rms = np.sqrt(
+                    np.average(
+                        np.sum((truth[:, :3] - data["pv"][:, :3]) ** 2, axis=1),
+                        weights=dt,
+                    )
+                )
+    other = tmp_path / "rotation-only"
+    study.capture(other / "sensors.npz", replace(mission, seed=mission.seed + 1))
+    with pytest.raises(ValueError, match="matching flight"):
+        render(tmp_path, additional=[other])
+    render(tmp_path)
+    report = loads((tmp_path / "scores.json").read_text())
+    assert report["coupled"]
+    row = report["navigation_by_seed"][str(mission.seed)]["gyro"]
+    assert row["position_m"]["rms"] == pytest.approx(rms)
+    assert (tmp_path / f"coupled-{mission.seed}.png").exists()
+
+
+def test_movie_timeline() -> None:
+    assert np.array_equal(
+        _frames(np.array(["coast"] * 9 + ["entry"] * 3), 3), [0, 4, 8, 9, 10, 11]
+    )

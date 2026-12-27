@@ -49,13 +49,47 @@ class _Stationary(eskf.MotionModel):
         return (0.0, 0.0, 0.0)
 
 
+class _Strapdown(eskf.SpecificForce):
+    """Propagate inertial navigation while the angular law owns extra states."""
+
+    @staticmethod
+    def _navigation(state: eskf.Nominal) -> eskf.Nominal:
+        return eskf.Nominal(
+            position=state.position,
+            velocity=state.velocity,
+            attitude=state.attitude,
+            accel_bias=state.accel_bias,
+            gyro_bias=state.gyro_bias,
+        )
+
+    def acceleration(self, state: eskf.Nominal) -> hamilton.Vector:
+        return super().acceleration(self._navigation(state))
+
+    def __call__(self, state: eskf.Nominal, dt: float) -> eskf.TranslationStep:
+        if not state.parameters:
+            return super().__call__(state, dt)
+        step = super().__call__(self._navigation(state), dt)
+        j = np.eye(state.dimension)[np.r_[0:6, 15 : state.dimension]]
+        j[:6, :15] = step.jacobian
+        return eskf.TranslationStep(
+            position=step.position,
+            velocity=step.velocity,
+            parameters=state.parameters,
+            jacobian=j,
+        )
+
+
 _FIXED = _Stationary()
 _RATE_KEYS = ("omega_x", "omega_y", "omega_z")
 _SENSOR_AXES = [3, 4, 5, 9, 10, 11]
 
 
 def capture(
-    path: Path, mission: Mission, *, schedule: Aiding = Aiding.STANDARD
+    path: Path,
+    mission: Mission,
+    *,
+    schedule: Aiding = Aiding.STANDARD,
+    coupled: bool = False,
 ) -> None:
     """Write the shared sensor stream and independent scoring truth in SI units."""
     if not mission.powered:
@@ -69,6 +103,9 @@ def capture(
     stars: list[hamilton.Quaternion] = []
     rates: list[np.ndarray] = []
     gyros: list[np.ndarray] = []
+    forces: list[np.ndarray] = []
+    pv: list[np.ndarray] = []
+    gps: list[np.ndarray] = []
     for s in replay.samples(mission):
         assert s.body_rate is not None
         seconds.append(s.seconds)
@@ -78,6 +115,15 @@ def capture(
         angles.append(hamilton.from_xyzw(s.attitude.as_quat()))
         rates.append(s.body_rate)
         gyros.append(s.gyro)
+        if coupled:
+            forces.append(s.force)
+            pv.append(np.concatenate([s.position, s.velocity]))
+            fix = aiding.fix(s)
+            gps.append(
+                np.concatenate([fix.position, fix.velocity])
+                if fix
+                else np.full(6, np.nan)
+            )
         star = aiding.star(s)
         stars.append(star if star is not None else (np.nan, np.nan, np.nan, np.nan))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,6 +131,10 @@ def capture(
         np.savez_compressed(
             output,
             allow_pickle=False,
+            coupled=coupled,
+            force=forces,
+            truth_pv=pv,
+            gps=gps,
             seconds=seconds,
             dt=steps,
             phase=phase,
@@ -122,11 +172,15 @@ class _Trial:
 
 
 def _control(
-    state: eskf.State, gyro: np.ndarray, dt: float, noise: np.ndarray
+    state: eskf.State,
+    gyro: np.ndarray,
+    dt: float,
+    noise: np.ndarray,
+    model: eskf.MotionModel,
 ) -> eskf.State:
     step = eskf.motion_dynamics(
         state,
-        translation=_FIXED(state, dt),
+        translation=model(state, dt),
         gyro=gyro,
         dt=dt,
         gyro_std=0.0,
@@ -148,12 +202,21 @@ def _fly(trial: _Trial) -> None:
         steps = data["dt"]
         gyros = data["gyro"]
         stars = data["star_wxyz"]
+        coupled = bool(data["coupled"])
+        forces = data["force"]
+        gps = data["gps"]
         prior = statistics(profile, 1 / int(data["hz"])).initial_bias
     p = state.covariance.copy()
     p[12:15, 12:15] = prior[3:, 3:]
+    if coupled:
+        p[9:15, 9:15] = prior
     state = replace(state, covariance=p)
     law = trial.law()
     n = len(steps)
+    rows = n if coupled else 0
+    pv = np.empty((rows, 6))
+    pv_cov = np.empty((rows, 6, 6))
+    star_delta = np.full((rows, 6), np.nan)
     attitude = np.empty((n, 4))
     angle_covariance = np.empty((n, 3, 3))
     interval_rate = np.empty((n, 3))
@@ -169,16 +232,24 @@ def _fly(trial: _Trial) -> None:
             prior=np.eye(6 if law.estimates_acceleration else 3) * 0.01,
         )
     for i, (dt, gyro, star) in enumerate(zip(steps, gyros, stars, strict=True)):
-        noise = statistics(profile, round(float(dt), 12)).joint[
-            np.ix_(_SENSOR_AXES, _SENSOR_AXES)
-        ]
+        joint = statistics(profile, round(float(dt), 12)).joint
+        noise = joint[np.ix_(_SENSOR_AXES, _SENSOR_AXES)]
+        model: eskf.MotionModel = _FIXED
+        if coupled:
+            mid = np.asarray(state.position) + 0.5 * dt * np.asarray(state.velocity)
+            model = _Strapdown(
+                accel=tuple(forces[i]),
+                gravity=tuple(replay._gravity(mid)),
+                accel_std=0.0,
+            )
+            rotation = np.asarray(hamilton.to_rotation_matrix(state.attitude))
         if law is None:
             interval_rate[i] = gyro - state.gyro_bias
-            state = _control(state, gyro, dt, noise)
+            state = _control(state, gyro, dt, noise, model)
         else:
             update = law.predict_increment(
                 state,
-                model=_FIXED,
+                model=model,
                 dt=dt,
                 delta_angle=tuple(dt * gyro),
                 gyro_noise=noise,
@@ -186,6 +257,19 @@ def _fly(trial: _Trial) -> None:
             state = update.state
             interval_rate[i] = update.mean_rate
             gyro_nis[i] = update.nis
+        if coupled:
+            # Independent of the gyro increment. Retain the profile's shared
+            # delta-velocity and accelerometer bias innovations in starting axes.
+            gain = np.zeros((state.dimension, 12))
+            gain[:3, :3] = -0.5 * dt * rotation
+            gain[3:6, :3] = -rotation
+            gain[9:12, 6:9] = np.eye(3)
+            state = eskf.with_covariance(
+                state, state.covariance + gain @ joint @ gain.T
+            )
+            if np.isfinite(gps[i, 0]):
+                state = eskf.observe_position(state, gps[i, :3], std=3.0)
+                state = eskf.observe_velocity(state, gps[i, 3:], std=0.15)
         if np.isfinite(star[0]):
             tracked = filtering.update(
                 state,
@@ -194,8 +278,16 @@ def _fly(trial: _Trial) -> None:
                     covariance=np.eye(3) * replay._Aiding.star_std**2,
                 ),
             )
+            if coupled:
+                star_delta[i] = np.concatenate(
+                    [tracked.state.position, tracked.state.velocity]
+                ) - np.concatenate([state.position, state.velocity])
             state = tracked.state
             star_nis[i] = tracked.nis
+        if coupled:
+            pv[i] = np.concatenate([state.position, state.velocity])
+            pv_cov[i] = state.covariance[:6, :6]
+            np.linalg.cholesky(state.covariance)
         attitude[i] = state.attitude
         angle_covariance[i] = state.covariance[6:9, 6:9]
         if law is not None:
@@ -205,6 +297,9 @@ def _fly(trial: _Trial) -> None:
         np.savez_compressed(
             output,
             allow_pickle=False,
+            pv=pv,
+            pv_covariance=pv_cov,
+            star_delta_pv=star_delta,
             attitude_wxyz=attitude,
             angle_covariance=angle_covariance,
             interval_rate=interval_rate,
@@ -222,13 +317,14 @@ def compare(
     mission: Mission,
     *,
     workers: int = 1,
+    coupled: bool = False,
     schedule: Aiding = Aiding.STANDARD,
     acceleration_density: float = 1e-5,
     jerk_density: float = 0.0001,
 ) -> None:
     """Replay one shared stream using all four predictors with fixed noise densities."""
     directory.mkdir(parents=True, exist_ok=False)
-    capture(directory / "sensors.npz", mission, schedule=schedule)
+    capture(directory / "sensors.npz", mission, schedule=schedule, coupled=coupled)
     trials = [
         _Trial(
             directory=directory,
@@ -246,6 +342,11 @@ def compare(
 def _main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--coupled",
+        action="store_true",
+        help="Propagate position and velocity with accelerometer and GPS updates",
+    )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--seed", type=int, default=81889)
     parser.add_argument("--profile", default="hg1700ag58")
@@ -270,7 +371,13 @@ def _main() -> None:
         canopy_stress=flight.CanopyStress.COMBINED,
         star_min_altitude_m=args.star_min_altitude_m,
     )
-    compare(args.directory, mission, workers=args.workers, schedule=args.aiding)
+    compare(
+        args.directory,
+        mission,
+        workers=args.workers,
+        coupled=args.coupled,
+        schedule=args.aiding,
+    )
 
 
 if __name__ == "__main__":
