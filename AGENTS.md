@@ -23,8 +23,8 @@ normalization or interoperability requirement it serves.
 
 - Keep quaternion operations in [QuatOps](packages/quatops/README.md) (Python 3.9+).
   Run `python3 -m scripts.ci --package quatops` or the equivalent default.
-- Keep attitude and navigation filters in [quatops-estimation](packages/quatops-estimation/README.md)
-  (Python 3.12+). Use the [estimator guide](packages/quatops-estimation/llms.txt) and [catalog](packages/quatops-estimation/docs/catalog.json). Keep executable examples in the estimator package. Verify both wheels with
+- Keep research filters in [quatops-estimation](packages/quatops-estimation/README.md)
+  (Python 3.12+). Use the [estimator guide](packages/quatops-estimation/llms.txt) and [catalog](packages/quatops-estimation/docs/catalog.json). Keep the estimator local to the research workflow. Only core targets PyPI. Verify both wheels with
   `python3.12 -m scripts.ci --package quatops-estimation`.
 - Keep `imu-error-model` external and test-only. Run
   `python3.12 -m scripts.ci qualification` for [sensor studies](qualification/README.md).

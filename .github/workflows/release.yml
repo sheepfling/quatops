@@ -1,10 +1,10 @@
-name: Release one Python package
+name: Release QuatOps core
 
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the checked artifacts to PyPI
+        description: Publish the checked quatops artifacts to PyPI
         type: boolean
         default: false
 
@@ -14,8 +14,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    outputs:
-      package: ${{ steps.select.outputs.package }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,35 +21,18 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Select the distribution from the checked-out tag
-        id: select
+      - name: Require a core release tag
         run: |
           case "$GITHUB_REF" in
-            refs/tags/quatops-estimation-v[0-9]*)
-              package=quatops-estimation
-              version=${GITHUB_REF_NAME#quatops-estimation-v}
-              ;;
-            refs/tags/v[0-9]*)
-              package=quatops
-              version=${GITHUB_REF_NAME#v}
-              ;;
-            *) echo "Select a vVERSION or quatops-estimation-vVERSION tag"; exit 1 ;;
+            refs/tags/v[0-9]*) ;;
+            *) echo "Select a QuatOps core tag such as v0.0.1a0"; exit 1 ;;
           esac
-          echo "package=$package" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Test core
-        if: steps.select.outputs.package == 'quatops'
         run: python -m scripts.ci --package quatops
-      - name: Test estimator against the published core floor
-        if: steps.select.outputs.package == 'quatops-estimation'
-        run: python -m scripts.ci --package quatops-estimation minimum
-      - name: Build and verify tag against package metadata
-        env:
-          PROJECT: ${{ steps.select.outputs.package }}
-          VERSION: ${{ steps.select.outputs.version }}
+      - name: Build core and verify the release version
         run: |
           python -m pip install build twine
-          python -m build --outdir dist "packages/$PROJECT"
+          python -m build --outdir dist packages/quatops
           python -m twine check --strict dist/*
           python - <<'PY'
           import os
@@ -60,25 +41,29 @@ jobs:
 
           wheel, = Path("dist").glob("*.whl")
           package, = Distribution.discover(path=[str(wheel)])
-          if package.name != os.environ["PROJECT"] or package.version != os.environ["VERSION"]:
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          if package.name != "quatops" or package.version != version:
               raise SystemExit(f"Tag mismatch for {package.name} {package.version}")
+          expected = {wheel, Path(f"dist/quatops-{version}.tar.gz")}
+          if set(Path("dist").iterdir()) != expected:
+              raise SystemExit("Expected only the QuatOps core wheel and source archive")
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.select.outputs.package }}
+          name: quatops
           path: dist/
           if-no-files-found: error
 
   publish:
     if: inputs.publish
     needs: build
-    environment: pypi-${{ needs.build.outputs.package }}
+    environment: pypi-quatops
     permissions:
       id-token: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build.outputs.package }}
+          name: quatops
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1

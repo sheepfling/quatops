@@ -1,12 +1,13 @@
 # QuatOps
 
 Tested Hamilton and JPL quaternion operations for Python tuples and NumPy
-batches, with separate attitude and inertial navigation filters.
+batches. **QuatOps is the package for application use.** The estimator and
+flight simulations exercise the quaternion math under noisy, coupled motion.
 
 | Project | Python | Start here |
 |---|---|---|
 | [quatops](packages/quatops/README.md) | 3.9+ | [Choose an operation](packages/quatops/docs/operations.md) for rotations, composition, interpolation and Jacobians |
-| [quatops-estimation](packages/quatops-estimation/README.md) | 3.12+ | [Choose a filter](packages/quatops-estimation/README.md#choose-an-entry-point) for attitude, inertial navigation, custom states or an IMM |
+| [quatops-estimation](packages/quatops-estimation/README.md) (research) | 3.12+ | [Choose a filter](packages/quatops-estimation/README.md#choose-an-entry-point) for attitude, inertial navigation, custom states or an IMM |
 | [Qualification](qualification/README.md) | 3.12+ | [Replay IMU, GPS and star-tracker data](qualification/README.md#paired-sensor-replay) and check consistency |
 
 ## Quick start
@@ -18,7 +19,7 @@ Run from the repository root in a virtual environment. Choose one install.
 python -m pip install ./packages/quatops
 # Scalar and vectorized operations
 python -m pip install './packages/quatops[numpy]'
-# Both libraries
+# Local estimation research and core
 python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
@@ -76,5 +77,4 @@ append `#subdirectory=packages/quatops` after the revision. See the
 
 ## Releases
 
-Use the [package release guide](RELEASE.md) for independent versioning,
-minimum dependency checks and manual publication.
+Only `quatops` targets PyPI. See the [core release guide](RELEASE.md).

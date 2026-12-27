@@ -11,7 +11,7 @@ Game integrations and experimental converters remain outside the alpha.
 
 - **Source installs** now use `pip install ./packages/quatops` from the
   repository root. Git dependencies need `#subdirectory=packages/quatops`.
-  Import paths are unchanged. The MEKF ships separately as `quatops-estimation`.
+  Import paths are unchanged. The MEKF lives in the local `quatops-estimation` research project.
 - The Hamilton and JPL tuple APIs now specify all three rows and columns
   of `to_rotation_matrix`. The optional `to_homogeneous_matrix` translation
   accepts real components independently of the quaternion component type.

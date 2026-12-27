@@ -10,9 +10,9 @@ deviate. A **may** is optional.
 
 The estimator under `packages/quatops-estimation` and the checkout-only
 `qualification` suite use Python 3.12+ and native type statements. Keep their
-dependencies out of the core distribution. Use independent estimator versions
-and prefix its Git tags with `quatops-estimation-v`. Core version discovery
-accepts numeric and `v`-prefixed release tags.
+dependencies out of the core distribution. The estimator is a local research
+consumer. Keep its wheel checks separate from the core-only PyPI workflow.
+Core releases use `v`-prefixed tags.
 
 **Python 3.9 is intentional for the QuatOps core alpha and shared CLI.** Preserve it during cleanup,
 typing and documentation work. The general Python 3.12 baseline and the

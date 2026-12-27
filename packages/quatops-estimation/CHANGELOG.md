@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.1a0 (unreleased)
+## 0.0.1a0 (local research version)
 
 Initial attitude and gyro bias MEKF with vector and attitude observations,
 Solà, closed-form, Van Loan and compiled covariance propagation.

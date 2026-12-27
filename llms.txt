@@ -4,7 +4,7 @@
 
 - [Core agent guide](packages/quatops/llms.txt) explains conventions and backend selection.
 - [Operation index](packages/quatops/docs/operations.md) and [JSON catalog](packages/quatops/docs/operations.json) identify public functions and tests.
-- [Estimator agent guide](packages/quatops-estimation/llms.txt) and [JSON catalog](packages/quatops-estimation/docs/catalog.json) map attitude, navigation, process and sensor tasks to public APIs and tests.
+- [Local estimation research guide](packages/quatops-estimation/llms.txt) and [JSON catalog](packages/quatops-estimation/docs/catalog.json) map attitude, navigation, process and sensor tasks to public APIs and tests.
 - [Qualification](qualification/README.md) covers simulation and consistency tests.
 
 Run `python3 -m scripts.core_catalog --find rotate --convention Hamilton` from the repository root.

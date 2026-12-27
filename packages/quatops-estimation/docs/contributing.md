@@ -25,10 +25,12 @@ and use text fences for partial fragments.
 3. Declare exports, update the [catalog](catalog.json) and link a runnable guide.
    Record supported changes in the [changelog](../CHANGELOG.md).
 
-## Release boundaries
+## Research scope
 
-The estimator version lives in its own pyproject.toml. Use
-`quatops-estimation-v<version>` for its tags. Core uses `v<version>`.
-The minimum check installs the exact core floor from the configured index.
-For an offline rehearsal set `PIP_FIND_LINKS` to a directory containing
-the matching wheel. Run the index check without this override before release.
+Keep the local distribution independently installable so experiments can
+exercise the same imports outside the checkout. Record the commit and sensor
+settings with results. The package version alone cannot identify a study.
+
+The optional minimum check installs the exact core floor from the configured
+index. Before core is published, set `PIP_FIND_LINKS` to a directory with
+the matching core wheel. This check is independent of core publication.

@@ -1,4 +1,14 @@
-# QuatOps Estimation
+# QuatOps Estimation research
+
+This checkout project stress-tests QuatOps in attitude and navigation filters.
+It exercises quaternion propagation, local rotation errors, Jacobians and
+covariance resets under noisy measurements and sensor outages. The
+[qualification studies](../../qualification/README.md) compare estimates
+against simulated truth.
+
+Install locally to reproduce or extend the experiments. Interfaces may change
+as the studies evolve. For reusable quaternion operations, start with
+[QuatOps core](../quatops/README.md).
 
 Use `mekf` for attitude and gyro bias, or [`eskf`](docs/navigation.md#inertial-navigation)
 for position, velocity, attitude and both IMU biases. Both use body-to-world
@@ -69,4 +79,4 @@ The attitude demo needs only the base install.
 
 From the repository root run `python3.12 -m scripts.ci --package quatops-estimation quick`
 for editable tests or omit `quick` to test installed wheels.
-See the [contributor guide](docs/contributing.md) for dependencies and release checks.
+See the [contributor guide](docs/contributing.md) for dependencies and compatibility checks.

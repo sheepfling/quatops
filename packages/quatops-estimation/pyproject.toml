@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quatops-estimation"
 version = "0.0.1a0"
-description = "Hamilton attitude MEKF and fixed-gravity inertial navigation ESKF"
+description = "Research filters for stress-testing QuatOps with attitude MEKF and navigation ESKF"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

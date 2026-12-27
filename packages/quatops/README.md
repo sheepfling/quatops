@@ -148,8 +148,8 @@ python3 -m scripts.ci numba
 
 ### Attitude estimation
 
-For a Hamilton attitude and gyro bias MEKF, see the separate
-`packages/quatops-estimation` distribution and `qualification/README.md`
+For a research example of a Hamilton attitude and gyro bias MEKF, see
+`packages/quatops-estimation` and `qualification/README.md`
 in a full checkout. Both use Python 3.12+. The core install and default CI
 remain scoped to QuatOps. Run these checks from the repository root.
 
