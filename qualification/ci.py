@@ -22,6 +22,7 @@ def _setup() -> Path:
         "qualification/requirements.txt",
         "ruff",
         "mypy",
+        "scipy-stubs",
     )
     run(python, "pip", "check")
     return python
