@@ -148,6 +148,43 @@ class Statistics:
             )
         return errors
 
+    def extend(self, other: "Statistics") -> None:
+        """Append another segment, retaining raw time integrals and per-fix counts."""
+        if not other._samples:
+            return
+        if other._pv_dimension is not None:
+            if self._pv_dimension not in (None, other._pv_dimension):
+                raise ValueError(
+                    "cannot average GPS innovations of different dimensions"
+                )
+            self._pv_dimension = other._pv_dimension
+            self.last_pv_nis = other.last_pv_nis
+        self._samples += other._samples
+        self._end = other._end
+        self._duration += other._duration
+        self._position += other._position
+        self._velocity += other._velocity
+        self._acceleration += other._acceleration
+        self._angle += other._angle
+        self._peak_position = max(self._peak_position, other._peak_position)
+        self._peak_velocity = max(self._peak_velocity, other._peak_velocity)
+        self._pv_nees = (
+            None
+            if self._pv_nees is None or other._pv_nees is None
+            else self._pv_nees + other._pv_nees
+        )
+        self._attitude_nees = (
+            None
+            if self._attitude_nees is None or other._attitude_nees is None
+            else self._attitude_nees + other._attitude_nees
+        )
+        self._pv_nis += other._pv_nis
+        self._fixes += other._fixes
+        self._star_nis += other._star_nis
+        self._stars += other._stars
+        for name, mass in other._mass.items():
+            self._mass[name] = self._mass.get(name, 0.0) + mass
+
     def summary[P](self, phase: P) -> Segment[P]:
         """Report the elapsed-time means, preserving the caller's label and mode names."""
         dt = self._duration

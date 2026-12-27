@@ -124,9 +124,15 @@ def navigation_imu(imu_seed: SeedSequence) -> ImuModel:
 
 
 def navigation_initial(
-    initial: Generator, *, velocity: np.ndarray | None = None
+    initial: Generator,
+    *,
+    velocity: np.ndarray | None = None,
+    accel_bias_std: float = ACCEL_BIAS,
+    gyro_bias_std: float = BIAS_STD,
 ) -> eskf.State:
-    sigma = np.repeat([POSITION_STD, VELOCITY_STD, ANGLE_STD, ACCEL_BIAS, BIAS_STD], 3)
+    sigma = np.repeat(
+        [POSITION_STD, VELOCITY_STD, ANGLE_STD, accel_bias_std, gyro_bias_std], 3
+    )
     return eskf.State(
         position=tuple(initial.normal(0, POSITION_STD, 3)),
         velocity=tuple(
