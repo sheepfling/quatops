@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 from dataclasses import fields, replace
+from itertools import islice
 from math import pi, tan
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from qualification.experiment import Experiment, Inputs, Sample, Sensors
 from qualification.friendship_imu import LaunchVehicle, Mission, experiment
 from qualification.inertial import Inertial
 from qualification.road import Car, Drive
+from qualification.trajectory import sample_times
 from quatops.python import hamilton
 from quatops_estimation import eskf, motion
 
@@ -152,6 +154,29 @@ def test_fractional_deadlines_and_partial_last_sample() -> None:
         0.6,
         0.9,
     ]
+
+
+def test_changing_cadence_never_duplicates_the_road_endpoint() -> None:
+    # 0.14 * 100 rounds just above 14. A fifteenth interval would have dt=0.
+    setup = Experiment(
+        trajectory=Drive(duration_s=0.14), sensors=Sensors(profile="ideal", hz=100)
+    )
+    rows = list(setup.observations(seed=3))
+    assert [row.inputs.seconds for row in rows] == [i / 100 for i in range(1, 15)]
+    assert list(sample_times(0.005, 100)) == [0.005]
+    assert list(sample_times(0.1 + 0.2, 10)) == [0.1, 0.2, 0.1 + 0.2]
+    assert list(sample_times(0.301, 10)) == [0.1, 0.2, 0.3, 0.301]
+
+
+def test_custom_burn_cutoff_occurs_once_on_the_imu_grid() -> None:
+    first, *rest = LaunchVehicle().stages
+    vehicle = LaunchVehicle(stages=(replace(first, duration=148.08), *rest))
+    flight = experiment(Mission(powered=True, vehicle=vehicle, profile="ideal", hz=25))
+    # The 3,702nd tick lands at cutoff. The next interval starts a new burn.
+    cutoff, after = islice(flight.observations(seed=1), 3701, 3703)
+    assert cutoff.inputs.seconds == 148.08
+    assert after.inputs.seconds == pytest.approx(148.12)
+    assert after.inputs.dt == pytest.approx(1 / 25)
 
 
 def test_vehicle_walkthrough_runs_in_reader_order() -> None:

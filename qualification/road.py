@@ -2,12 +2,12 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from math import ceil, cos, isfinite, pi, sin, tan
+from math import cos, isfinite, pi, sin, tan
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from qualification.trajectory import Truth
+from qualification.trajectory import Truth, sample_times
 
 __all__ = ["Car", "Drive"]
 
@@ -27,7 +27,8 @@ class Car:
 class Drive:
     """Constant speed and steering on level ground in a local z-up frame.
 
-    The IMU and GPS are at the rear axle. Body x points forward and y left.
+    The IMU and navigation origin are at the rear axle. A GPS antenna
+    offset belongs to the sensor setup. Body x points forward and y left.
     Positive steering turns left for positive speed. Heading is measured from x.
     """
 
@@ -65,8 +66,7 @@ class Drive:
         initial = self.initial_attitude.apply([speed, 0.0, 0.0])
         previous = initial
         start = 0.0
-        for i in range(1, ceil(hz * self.duration_s) + 1):
-            t = min(i / hz, self.duration_s)
+        for t in sample_times(self.duration_s, hz):
             dt = t - start
             half = rate * t / 2
             mid = self.heading_rad + half

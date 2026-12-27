@@ -268,7 +268,10 @@ body-to-world rotation and a callable accepting sample Hz. Yield successive
 acceleration, attitude and cumulative non-gravitational world impulse per
 unit mass in m/s. Start the impulse at zero. Supply **cumulative** impulse,
 since the simulated IMU takes differences between endpoints. A phase label
-can be any type. The [road model](road.py) shows a non-orbital example.
+can be any type. Use `qualification.trajectory.sample_times(duration_s, hz)`
+for each continuous arc. It includes the exact end once and keeps a final
+partial interval. Add the elapsed time of previous arcs for the absolute
+timestamp. The [road model](road.py) shows a non-orbital example.
 
 Run the walkthrough and its independent substitution checks from the repository root.
 

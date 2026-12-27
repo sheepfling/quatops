@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from itertools import groupby
 from json import dumps
-from math import ceil, degrees, isfinite, pi, sin, sqrt
+from math import degrees, isfinite, pi, sin, sqrt
 
 import numpy as np
 from numpy.random import SeedSequence, default_rng
@@ -20,7 +20,7 @@ from qualification.canopy_truth import CanopyProfile
 from qualification.experiment import Experiment, Receiver, Sample, Sensors
 from qualification.friendship import CanopyStress, Conditions, Phase
 from qualification.inertial import Inertial
-from qualification.trajectory import Truth
+from qualification.trajectory import Truth, sample_times
 from quatops.python import hamilton
 from quatops_estimation import eskf
 
@@ -143,8 +143,7 @@ def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth[Phase]]:
             [v, *[e.truth.velocity for e in knots]],
         )
         previous = 0.0
-        for i in range(1, ceil(duration * hz) + 1):
-            t = min(i / hz, duration)
+        for t in sample_times(duration, hz):
             dt = t - previous
             if phase is Phase.ASCENT:
                 point = flight._ascent(t)

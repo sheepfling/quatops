@@ -2,12 +2,29 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from math import isfinite, ulp
 from typing import Protocol
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-__all__ = ["Trajectory", "Truth"]
+__all__ = ["Trajectory", "Truth", "sample_times"]
+
+
+def sample_times(duration_s: float, hz: int) -> Iterator[float]:
+    """Yield positive local timestamps, ending exactly once at the arc boundary.
+
+    Keep a partial last interval. A tick within one float spacing of the
+    endpoint represents that endpoint, even when duration_s * hz rounds up.
+    """
+    if not isfinite(duration_s) or duration_s <= 0 or hz <= 0:
+        raise ValueError("expected positive finite duration and sampling rate")
+    ticks = int(duration_s * hz)
+    if ticks and duration_s - ticks / hz <= ulp(duration_s):
+        ticks -= 1
+    for i in range(1, ticks + 1):
+        yield i / hz
+    yield duration_s
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)

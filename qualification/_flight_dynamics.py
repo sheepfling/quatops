@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from math import ceil, cos, isfinite, pi, sin, sqrt
+from math import cos, isfinite, pi, sin, sqrt
 from typing import ClassVar
 
 import numpy as np
@@ -11,7 +11,7 @@ from scipy.spatial.transform import Rotation
 
 from qualification import friendship as flight
 from qualification.friendship import CanopyStress, Conditions, Phase
-from qualification.trajectory import Truth
+from qualification.trajectory import Truth, sample_times
 from quatops.numpy.hamilton.wxyz import to_xyzw
 from quatops.python import hamilton
 
@@ -351,8 +351,7 @@ def powered(
         if phase != arc.phase:
             phase = arc.phase
             age = 0.0
-        times = np.arange(1, ceil(arc.duration * hz) + 1) / hz
-        times[-1] = arc.duration
+        times = np.fromiter(sample_times(arc.duration, hz), dtype=float)
         previous = 0.0
         states = arc.evaluate(times).T
         rotations = Rotation.from_quat(to_xyzw(states[:, _Q]))
