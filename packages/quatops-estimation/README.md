@@ -177,7 +177,11 @@ corrected_motor = update(predicted_motor, SpeedReading(measured=5.1)).state
   channels belong in a joint observation.
 - **Algorithms.** Choose `ekf`, `ckf`, `ukf` or `hybrid` independently on
   prediction, projection and update. EKF defaults to centered differences.
-  Supply analytic Jacobians for poorly scaled coordinates. Measurement
+  Euclidean and navigation spaces scale each additive step by the larger
+  of one and the absolute coordinate value. Angular differences stay local.
+  Custom spaces can override `difference_steps(point)` to supply one finite,
+  positive perturbation per local axis. Prefer analytic Jacobians when the
+  function varies sharply over the default steps. Measurement
   Jacobians differentiate the prediction, while residuals subtract it.
   Use `project` to map a point and its uncertainty into another space.
 - **Davis partitions.** Declare ordered local error indices per operation.

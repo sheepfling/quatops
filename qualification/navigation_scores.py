@@ -10,6 +10,7 @@ import numpy as np
 from scipy.stats import chi2
 
 from qualification.friendship import Phase
+from quatops.numpy.hamilton.wxyz import boxminus, from_xyzw, to_rotvec
 
 __all__ = ["NavigationReport", "NavigationScore", "evaluate"]
 
@@ -25,6 +26,9 @@ class NavigationScore:
     position_m: float
     velocity_m_s: float
     attitude_deg: float
+    predicted_attitude_rms_deg: float
+    mean_attitude_covariance_deg2: list[list[float]]
+    interval_rate_rms_deg_s: float | None
     peak_attitude_deg: float
     accel_bias_m_s2: float
     gyro_bias_rad_s: float
@@ -49,6 +53,8 @@ class NavigationReport:
     flight: NavigationScore
     phases: dict[Phase, NavigationScore]
     entry_window: NavigationScore | None
+    before_first_star: NavigationScore | None
+    after_first_star: NavigationScore | None
 
 
 def evaluate(path: Path) -> NavigationReport:
@@ -93,6 +99,14 @@ def evaluate(path: Path) -> NavigationReport:
             raise ValueError(
                 "expected increasing times and finite navigation diagnostics"
             )
+        rate_error = None
+        if "delta_rotation_wxyz" in data:
+            truth_q = from_xyzw(data["attitude_xyzw"])
+            initial = np.vstack(([1.0, 0.0, 0.0, 0.0], truth_q[:-1]))
+            true_delta = boxminus(truth_q, initial, frame="body")
+            rate_error = (true_delta - to_rotvec(data["delta_rotation_wxyz"])) / dt[
+                :, None
+            ]
         angle = np.linalg.norm(error[:, 6:9], axis=1)
 
         def segment(rows: np.ndarray) -> NavigationScore:
@@ -112,7 +126,16 @@ def evaluate(path: Path) -> NavigationReport:
                 return np.sum(visible**2, axis=1)
 
             fixes, stars = observations(fix), observations(star)
+            attitude_p = (
+                np.average(covariance[rows, 6:9, 6:9], axis=0, weights=weights)
+                * (180 / np.pi) ** 2
+            )
             return NavigationScore(
+                predicted_attitude_rms_deg=sqrt(float(np.trace(attitude_p))),
+                mean_attitude_covariance_deg2=attitude_p.tolist(),
+                interval_rate_rms_deg_s=degrees(rms(rate_error))
+                if rate_error is not None
+                else None,
                 seconds=float(weights.sum()),
                 blocks=len(weights),
                 shortest_block_s=float(weights.min()),
@@ -144,7 +167,17 @@ def evaluate(path: Path) -> NavigationReport:
             else np.round(np.cumsum(dt * entry), 8)
         )
         window = entry & (age >= 600) & (age < 900)
+        visible = np.flatnonzero(np.isfinite(star[:, 0]))
+        before = after = None
+        if visible.size:
+            first = seconds[visible[0]]
+            pre = (seconds >= first - 60) & (seconds < first)
+            if pre.any():
+                before = segment(pre)
+            after = segment((seconds >= first) & (seconds < first + 60))
         return NavigationReport(
+            before_first_star=before,
+            after_first_star=after,
             flight=segment(np.ones(len(dt), dtype=bool)),
             phases={p: segment(phase == p) for p in Phase if np.any(phase == p)},
             entry_window=segment(window) if window.any() else None,

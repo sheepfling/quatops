@@ -39,6 +39,24 @@ def test_duration_weighted_scores_and_outages(tmp_path: Path) -> None:
     assert window.joint_nees == 12.0
     assert window.stars == window.fixes == 0
     assert window.star_nis is window.pv_nis is None
+    assert window.interval_rate_rms_deg_s is None
+    assert window.predicted_attitude_rms_deg == pytest.approx(np.rad2deg(np.sqrt(3)))
+    trace["attitude_xyzw"] = np.tile([0.0, 0.0, 0.0, 1.0], (n, 1))
+    trace["delta_rotation_wxyz"] = np.tile([1.0, 0.0, 0.0, 0.0], (n, 1))
+    trace["delta_rotation_wxyz"][-1] = [np.cos(0.15), np.sin(0.15), 0.0, 0.0]
+    np.savez(path, allow_pickle=False, **trace)
+    measured = evaluate(path).entry_window
+    assert measured is not None
+    assert measured.interval_rate_rms_deg_s == pytest.approx(
+        np.rad2deg(0.1) * np.sqrt(0.75)
+    )
+    trace["star_white"][-1] = [1.0, 1.0, 1.0]
+    np.savez(path, allow_pickle=False, **trace)
+    report = evaluate(path)
+    assert report.before_first_star is not None and report.before_first_star.stars == 0
+    assert (
+        report.after_first_star is not None and report.after_first_star.star_nis == 3.0
+    )
     trace["posterior"][0, 0] = 0.9
     np.savez(path, allow_pickle=False, **trace)
     with pytest.raises(ValueError, match="posterior"):

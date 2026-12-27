@@ -1,20 +1,23 @@
 """Regenerate rotational consistency plots and scores without rerunning prediction."""
 
 from argparse import ArgumentParser
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from json import dumps
 from pathlib import Path
+from statistics import fmean
 
 import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
+from matplotlib.transforms import Bbox
 from scipy.stats import chi2
 
 from qualification.friendship import Phase
 from qualification.rotation_flight import Predictor
-from quatops.numpy.hamilton.wxyz import boxminus
+from quatops.numpy.hamilton.wxyz import boxminus, from_xyzw
 
-__all__ = ["render"]
+__all__ = ["append_pages", "check_navigation", "render"]
 
 _INK = "#17354e"
 _TEAL = "#007b75"
@@ -182,7 +185,7 @@ def _page(
     return fig
 
 
-def _comparison(scores: dict[str, dict[str, _Scores]], title: str) -> Figure:
+def _comparison(scores: dict[Predictor, dict[str, _Scores]], title: str) -> Figure:
     fig = Figure(figsize=(12, 7))
     fig.subplots_adjust(
         left=0.16, right=0.96, bottom=0.12, top=0.78, hspace=0.56, wspace=0.25
@@ -242,8 +245,232 @@ def _comparison(scores: dict[str, dict[str, _Scores]], title: str) -> Figure:
     return fig
 
 
-def render(directory: Path) -> None:
-    """Write one plot per predictor, a PDF and JSON by flight, phase and altitude."""
+def check_navigation(directory: Path, navigation: Mapping[str, np.ndarray]) -> None:
+    """Require the first rotation replay to match the navigation flight at block endpoints."""
+    with np.load(directory / "sensors.npz", allow_pickle=False) as stream:
+        for key in ("profile", "seed", "hz", "star_min_altitude_m", "schedule"):
+            if stream[key].item() != navigation[key].item():
+                raise ValueError(f"rotation replay has a different {key}")
+        time = stream["seconds"]
+        blocks = navigation["seconds"]
+        indices = np.searchsorted(time, blocks)
+        if (
+            not len(blocks)
+            or blocks[-1] != time[-1]
+            or not np.array_equal(time[indices], blocks)
+        ):
+            raise ValueError("rotation replay has different flight times")
+        truth = from_xyzw(navigation["attitude_xyzw"])
+        if not np.allclose(
+            boxminus(stream["truth_wxyz"][indices], truth, frame="body"), 0, atol=1e-9
+        ) or not np.array_equal(stream["phase"][indices], navigation["phase"]):
+            raise ValueError("rotation replay has different trajectory")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Calibration:
+    attitude_rms_deg: float
+    attitude_nees: float
+    tracker_nis: float | None
+    interval_rate_rms_deg_s: float
+    endpoint_rms_deg_s: float | None
+    predicted_endpoint_rms_deg_s: float | None
+    rate_nees: float | None
+    rate_coverage95: float | None
+    gyro_nis: float | None
+
+
+def _pool(rows: Sequence[_Scores]) -> _Calibration:
+    """Pool identical schedules, giving each independent seed equal weight."""
+    rates = [r.endpoint_rate_deg_s for r in rows if r.endpoint_rate_deg_s is not None]
+    return _Calibration(
+        attitude_rms_deg=fmean(r.attitude_deg.rms**2 for r in rows) ** 0.5,
+        attitude_nees=fmean(r.attitude_deg.nees for r in rows),
+        tracker_nis=fmean(r.tracker_nis for r in rows if r.tracker_nis is not None)
+        if rows[0].star_fixes
+        else None,
+        interval_rate_rms_deg_s=fmean(r.interval_rate_rms_deg_s**2 for r in rows)
+        ** 0.5,
+        endpoint_rms_deg_s=fmean(r.rms**2 for r in rates) ** 0.5 if rates else None,
+        predicted_endpoint_rms_deg_s=fmean(r.predicted_rms**2 for r in rates) ** 0.5
+        if rates
+        else None,
+        rate_nees=fmean(r.nees for r in rates) if rates else None,
+        rate_coverage95=fmean(r.coverage95 for r in rates) if rates else None,
+        gyro_nis=fmean(r.gyro_nis for r in rows if r.gyro_nis is not None)
+        if rates
+        else None,
+    )
+
+
+def _calibration_page(
+    pooled: dict[Predictor, dict[str, _Calibration]], profile: str, seeds: list[int]
+) -> Figure:
+    fig = Figure(figsize=(13, 9))
+    fig.text(
+        0.05,
+        0.93,
+        f"Rotational calibration   /   {profile}   /   {len(seeds)} flight{'s' if len(seeds) != 1 else ''}",
+        weight="bold",
+        size=19,
+        color=_INK,
+    )
+    fig.text(
+        0.05,
+        0.882,
+        "Angular RMS in degrees and rate RMS in degrees per second. Reference means are 3 for NEES and NIS. Coverage uses the 95% rate ellipsoid.",
+        color=_INK,
+    )
+    ax = fig.add_axes((0.045, 0.12, 0.91, 0.72))
+    ax.axis("off")
+    rows = []
+
+    def display(value: float | None, precision: int = 2) -> str:
+        return "—" if value is None else f"{value:.{precision}f}"
+
+    for section in ("flight", *Phase):
+        for name, results in pooled.items():
+            if section not in results:
+                continue
+            r = results[section]
+            rows.append(
+                [
+                    section.title() if name == Predictor.GYRO else "",
+                    name,
+                    display(r.attitude_rms_deg, 3),
+                    display(r.attitude_nees),
+                    display(r.tracker_nis),
+                    display(r.interval_rate_rms_deg_s, 5),
+                    display(r.endpoint_rms_deg_s, 5),
+                    display(r.predicted_endpoint_rms_deg_s, 5),
+                    display(r.rate_nees),
+                    display(r.gyro_nis),
+                    "—" if r.rate_coverage95 is None else f"{r.rate_coverage95:.1%}",
+                ]
+            )
+    table = ax.table(
+        cellText=rows,
+        colLabels=[
+            "Phase",
+            "Predictor",
+            "Angle RMS",
+            "Angle NEES",
+            "Star NIS",
+            "Interval RMS",
+            "End RMS",
+            "Pred. end",
+            "Rate NEES",
+            "Gyro NIS",
+            "Coverage",
+        ],
+        colWidths=[0.074, 0.158, *([0.085] * 9)],
+        cellLoc="center",
+        bbox=Bbox.unit(),
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(9)
+    for (i, _), cell in table.get_celld().items():
+        cell.set_edgecolor("white")
+        cell.set_facecolor(
+            _INK
+            if not i
+            else "#def2ed"
+            if i <= len(Predictor)
+            else "#edf2f6"
+            if ((i - 1) // len(Predictor)) % 2
+            else "white"
+        )
+        cell.set_text_props(
+            color="white" if not i else _INK,
+            weight="bold" if i <= len(Predictor) else "normal",
+        )
+    fig.text(
+        0.05,
+        0.065,
+        "Equal weight per seed. Each model sees the same sensor stream within a seed. Dashes indicate unavailable estimates or absent observations.",
+        color=_INK,
+    )
+    return fig
+
+
+def _acquisition(
+    runs: dict[int, dict[Predictor, dict[str, _Scores]]], first: float, profile: str
+) -> Figure:
+    fig = Figure(figsize=(12, 7))
+    fig.subplots_adjust(
+        left=0.105, right=0.955, top=0.79, bottom=0.18, wspace=0.26, hspace=0.5
+    )
+    fig.text(
+        0.06,
+        0.925,
+        f"First star fix   /   {profile}   /   {first:.1f} s",
+        weight="bold",
+        size=17,
+        color=_INK,
+    )
+    fig.text(
+        0.06,
+        0.86,
+        "Paired predictors by IMU seed. Each window covers up to 60 seconds. The dashed line marks the rate NEES reference of 3.",
+        color=_INK,
+    )
+    axes = fig.subplots(2, 2)
+    for j, key in enumerate(("before_first_star", "after_first_star")):
+        ticks = np.arange(len(runs))
+        for i, (predictor, marker) in enumerate(
+            zip(Predictor, ("o", "s", "^", "x"), strict=True)
+        ):
+            position = ticks + 0.13 * (i - 1.5)
+            rows = [trial[predictor][key] for trial in runs.values()]
+            axes[0, j].plot(
+                position,
+                [r.attitude_deg.rms for r in rows],
+                marker=marker,
+                linestyle="none",
+                label=predictor.value,
+            )
+            if predictor != Predictor.GYRO:
+                axes[1, j].plot(
+                    position,
+                    [r.endpoint_rate_deg_s.nees for r in rows if r.endpoint_rate_deg_s],
+                    marker=marker,
+                    linestyle="none",
+                )
+        axes[0, j].set_title(["Before first fix", "From first fix"][j], weight="bold")
+        axes[1, j].axhline(3, color=_AMBER, ls="--")
+        axes[1, j].set_xlabel("IMU seed")
+        for ax, label in zip(
+            axes[:, j], ("Attitude RMS (°)", "Rate NEES"), strict=True
+        ):
+            ax.set_ylabel(label)
+            ax.set_xticks(ticks, list(map(str, runs)))
+            ax.set_xlim(-0.5, len(runs) - 0.5)
+            if ax.get_ylim()[1] > 250:
+                ax.set_yscale("log")
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.grid(axis="y", alpha=0.25)
+    fig.legend(
+        *axes[0, 0].get_legend_handles_labels(),
+        loc="lower center",
+        ncols=4,
+        frameon=False,
+    )
+    return fig
+
+
+def append_pages(
+    directories: Sequence[Path], *, pdf: PdfPages, output: Path, formats: Sequence[str]
+) -> None:
+    """Add the first replay's plots and pooled calibration for matching seeds."""
+    directory = directories[0]
+    output.mkdir(parents=True, exist_ok=True)
+
+    def save(fig: Figure, name: str) -> None:
+        pdf.savefig(fig)
+        for fmt in formats:
+            fig.savefig(output / f"{name}.{fmt}", dpi=145)
+        fig.clear()
+
     with np.load(directory / "sensors.npz", allow_pickle=False) as stream:
         time = stream["seconds"]
         dt = stream["dt"]
@@ -267,10 +494,46 @@ def render(directory: Path) -> None:
         "above_gate": ~below,
         **{p.value: phase == p for p in Phase},
     }
-    scores: dict[str, dict[str, _Scores]] = {}
-    with PdfPages(directory / "rotation.pdf") as pdf:
+    if stars.any():
+        first = float(time[stars][0])
+        masks["before_first_star"] = (time >= first - 60) & (time < first)
+        masks["after_first_star"] = (time >= first) & (time < first + 60)
+    runs: dict[int, dict[Predictor, dict[str, _Scores]]] = {}
+    density = None
+    for path in directories:
+        with np.load(path / "sensors.npz", allow_pickle=False) as other:
+            trial_seed = int(other["seed"])
+            if trial_seed in runs:
+                raise ValueError("rotation ensemble requires distinct seeds")
+            if (
+                str(other["profile"]) != profile
+                or int(other["hz"]) != hz
+                or str(other["schedule"]) != schedule
+                or float(other["star_min_altitude_m"]) != threshold
+                or not np.array_equal(other["seconds"], time)
+                or not np.array_equal(other["dt"], dt)
+                or not np.array_equal(other["phase"], phase)
+                or not np.array_equal(other["truth_wxyz"], truth)
+                or not np.array_equal(other["body_rate"], rate)
+                or not np.array_equal(other["altitude"] < threshold, below)
+                or not np.array_equal(np.isfinite(other["star_wxyz"][:, 0]), stars)
+            ):
+                raise ValueError(
+                    "rotation ensemble requires matching flight and sensor settings"
+                )
+        scores: dict[Predictor, dict[str, _Scores]] = {}
+        runs[trial_seed] = scores
         for predictor in Predictor:
-            with np.load(directory / f"{predictor}.npz", allow_pickle=False) as data:
+            with np.load(path / f"{predictor}.npz", allow_pickle=False) as data:
+                current = {
+                    "acceleration_density": float(data["acceleration_density"]),
+                    "jerk_density": float(data["jerk_density"]),
+                }
+                if density is not None and current != density:
+                    raise ValueError(
+                        "rotation ensemble requires matching noise densities"
+                    )
+                density = current
                 latent = predictor != Predictor.GYRO
                 result = _Result(
                     attitude=_Errors.measure(
@@ -295,24 +558,34 @@ def render(directory: Path) -> None:
                 for name, mask in masks.items()
                 if mask.any()
             }
-            fig = _page(
-                result,
-                title=f"{profile}   /   {predictor}   /   {hz} Hz   /   star gate {threshold / 1000:g} km",
-                time=time,
-                dt=dt,
-                below=below,
-            )
-            pdf.savefig(fig)
-            fig.savefig(directory / f"{predictor}.png", dpi=145)
-            fig.clear()
-        fig = _comparison(
+            if trial_seed == seed:
+                fig = _page(
+                    result,
+                    title=f"Rotation only   /   {profile}   /   {predictor}   /   {hz} Hz   /   seed {seed}",
+                    time=time,
+                    dt=dt,
+                    below=below,
+                )
+                save(fig, predictor.value)
+    scores = runs[seed]
+    pooled = {
+        k: {
+            name: _pool([trial[k][name] for trial in runs.values()])
+            for name in scores[k]
+        }
+        for k in Predictor
+    }
+    save(
+        _comparison(
             scores,
-            f"{profile}   /   {hz} Hz   /   {threshold / 1000:g} km star gate   /   seed {seed}",
-        )
-        pdf.savefig(fig)
-        fig.savefig(directory / "comparison.png", dpi=145)
-        fig.clear()
-    (directory / "scores.json").write_text(
+            f"Rotation only   /   {profile}   /   {hz} Hz   /   {threshold / 1000:g} km star gate   /   seed {seed}",
+        ),
+        "comparison",
+    )
+    save(_calibration_page(pooled, profile, list(runs)), "calibration")
+    if "before_first_star" in scores[Predictor.GYRO]:
+        save(_acquisition(runs, first, profile), "first-star")
+    (output / "scores.json").write_text(
         dumps(
             {
                 "seed": seed,
@@ -320,6 +593,21 @@ def render(directory: Path) -> None:
                 "hz": hz,
                 "schedule": schedule,
                 "star_min_altitude_m": threshold,
+                "seeds": list(runs),
+                "first_star_s": first if stars.any() else None,
+                "additional_predictors_by_seed": {
+                    str(k): {
+                        name: {phase: asdict(row) for phase, row in rows.items()}
+                        for name, rows in trial.items()
+                    }
+                    for k, trial in runs.items()
+                    if k != seed
+                },
+                "density": density,
+                "calibration": {
+                    k: {name: asdict(row) for name, row in group.items()}
+                    for k, group in pooled.items()
+                },
                 "predictors": {
                     k: {name: asdict(row) for name, row in rows.items()}
                     for k, rows in scores.items()
@@ -332,7 +620,17 @@ def render(directory: Path) -> None:
     )
 
 
+def render(directory: Path, *, additional: Sequence[Path] = ()) -> None:
+    """Generate rotational plots, scores and a calibration summary."""
+    with PdfPages(directory / "rotation.pdf") as pdf:
+        append_pages(
+            [directory, *additional], pdf=pdf, output=directory, formats=("png",)
+        )
+
+
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    render(parser.parse_args().directory)
+    parser.add_argument("--additional", type=Path, action="append", default=[])
+    args = parser.parse_args()
+    render(args.directory, additional=args.additional)

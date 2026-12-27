@@ -62,6 +62,71 @@ deg² or (deg/s)². Predicted RMS is the square root of its trace. Coverage
 is time inside the 95% Gaussian ellipsoid. For these three-component
 errors and innovations the reference NEES and NIS means are 3.
 
+### Generate a combined flight report
+
+Use `flight_plots` to put the navigation IMM and the rotation study in
+one PDF. The first rotation directory must match the first navigation
+trace's seed, sensor, cadence, tracker conditions and flight trajectory.
+Additional rotation directories must use distinct seeds with the same
+truth, observation schedule and noise settings. For a single seed omit
+the two additional captures and their `--rotation` flags, and use only
+seed 81889 in the navigation loop and input paths. The example uses Bash
+or Zsh brace expansion.
+
+```sh
+# After the rotation_flight loop above, with the qualification environment active
+for sensor in hg1700ag58 ICM-42688-P
+do
+    for seed in 81890 81891
+    do
+        python -m qualification.rotation_flight "artifacts/rot80-$sensor-$seed" \
+            --profile "$sensor" --seed "$seed" --workers 4
+    done
+    for seed in 81889 81890 81891
+    do
+        trace="artifacts/flight80/$seed-$sensor-10-standard.npz"
+        python -m qualification.friendship_bank --profile "$sensor" --seed "$seed" \
+            --hz 10 --powered --lifting --inflation-s 5 --canopy-stress combined \
+            --blind --early-entry --entry-models both --profile-noise \
+            --adaptive-intervals --estimate-inflation --coupled-canopy \
+            --canopy-noise 1e-5 --canopy-force-floor 0.003 --trace "$trace"
+    done
+    python -m qualification.flight_plots artifacts/flight80/818{89,90,91}-"$sensor"-10-standard.npz \
+        --rotation "artifacts/rot80-$sensor" \
+        --rotation "artifacts/rot80-$sensor-81890" \
+        --rotation "artifacts/rot80-$sensor-81891" \
+        --output "artifacts/flight80/$sensor"
+done
+```
+
+Rerun only the last command for each sensor to rebuild from saved data.
+In `flight.pdf`, page 2 and `navigation.json` describe the first joint
+flight. The next page and `navigation-seeds.json` show each navigation
+seed including the 60-second windows around its first star fix. The
+navigation rate compares the bias-corrected block rotation
+with the true rotation over that same block, divided by elapsed time.
+Older traces without block increments omit this measurement. The rotation
+appendix uses individual IMU intervals and separate attitude filters.
+
+In `rotation/scores.json`, `predictors` describes the first rotation seed,
+`additional_predictors_by_seed` holds the others, and `calibration` combines
+all seeds with equal weight. RMS is pooled in squared units. The
+calibration page separates phases, observed and predicted rate RMS,
+NEES, NIS and 95% rate coverage. The first-fix page compares up to 60 s
+immediately before and after tracker acquisition. For rotation-only
+reports pass one `--additional DIRECTORY` per extra seed to
+`qualification.rotation_report`.
+
+Across these three simulated seeds, angular acceleration gave the lowest
+interval rate RMS for both IMUs. Its mean rate NEES was 1.97 on HG1700
+and 15.13 on ICM. For ICM seed 81891, attitude RMS fell from 158.47°
+to 9.06° across the first-fix windows, with rate NEES about 4,957 in
+the recovery window. On the same seed the joint navigation IMM achieved
+1.19° and 0.19° in the corresponding windows. This outlier changes the
+interpretation of the single-seed result. Inspect tracker acquisition before tuning a global
+noise multiplier. This study tests three sensor realizations on one
+synthetic trajectory.
+
 ### Matched replay
 
 The default study uses seed 81889, 10 Hz, two-stage ascent, one orbit,
@@ -1860,6 +1925,7 @@ depends on the simulator or plotting library.
 .venv-qualification/bin/python -m qualification.flight_plots artifacts/flight.npz --output artifacts/plots
 ```
 
+For the rotational appendix see [Generate a combined flight report](#generate-a-combined-flight-report).
 Open `artifacts/plots/flight.pdf`. The same directory contains a PNG and
 an SVG per page. Pass `--pdf-only` to skip individual figures. The archive
 can be plotted again without simulating the flight. Use separate filenames

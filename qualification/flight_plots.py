@@ -2,7 +2,8 @@
 
 from argparse import ArgumentParser
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from json import dumps
 from pathlib import Path
 
 import numpy as np
@@ -12,11 +13,14 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.colors import SymLogNorm
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
+from matplotlib.transforms import Bbox
 from scipy.stats import chi2
 
 from qualification import friendship as flight
+from qualification import rotation_report
 from qualification._flight_dynamics import _east, _wind_ramp
 from qualification.canopy_truth import CanopyProfile
+from qualification.navigation_scores import NavigationReport, NavigationScore, evaluate
 
 __all__ = ["render"]
 
@@ -386,6 +390,128 @@ class _Report:
                 ax.set_title(["IMU", "Prediction"][i] + "   /   " + "XYZ"[j])
                 self.timeline(ax, "m/s²", bottom=i == 1)
         self.save(fig, "acceleration")
+
+    def rotation_summary(self, report: NavigationReport) -> None:
+        d = self.data
+        threshold = float(d["star_min_altitude_m"]) / 1000
+        fig = self.page(
+            "Joint navigation IMM   /   attitude and gyro control",
+            f"Star fixes require altitude ≥ {threshold:g} km. Interval rates use the rotation over each navigation block. NEES and NIS reference mean is 3.",
+        )
+        ax = fig.add_axes((0.09, 0.56, 0.86, 0.24))
+        time = d["seconds"] / 60
+        altitude = (np.linalg.norm(d["position"], axis=1) - flight._R) / 1000
+        stars = np.isfinite(d["star_white"][:, 0])
+        ax.plot(time, altitude, color=_INK, label="Altitude")
+        ax.axhline(threshold, color=_ORANGE, ls="--", label="Star gate")
+        ax.scatter(
+            time[stars],
+            altitude[stars],
+            s=3,
+            color=_TEAL,
+            label="Tracker fixes",
+            zorder=4,
+        )
+        self.timeline(ax, "Altitude (km)")
+        ax.legend(ncols=3, loc="lower center")
+        rows = [
+            ("Flight", report.flight),
+            *((phase.value.title(), score) for phase, score in report.phases.items()),
+        ]
+        self.rotation_table(fig, rows, bottom=0.17, height=0.29)
+        fig.text(
+            0.046,
+            0.10,
+            "Predicted RMS uses the trace of the mean local angle covariance. Star NIS averages available fixes only.",
+            color=_INK,
+        )
+        fig.text(
+            0.046,
+            0.065,
+            "This filter uses gyro control. Endpoint rate covariance, rate NEES and gyro NIS apply only to latent-rate predictors.",
+            color=_INK,
+        )
+        self.save(fig, "navigation-rotation")
+
+    def rotation_ensemble(self, reports: dict[int, NavigationReport]) -> None:
+        fig = self.page(
+            "Joint navigation IMM   /   first star fix",
+            "Each window covers up to 60 s before or from the first tracker update. Rates use navigation block intervals.",
+            trials=len(reports),
+        )
+        rows = []
+        for seed, report in reports.items():
+            rows.append((str(seed), report.flight))
+            if report.before_first_star is not None:
+                rows.append(("Before", report.before_first_star))
+            if report.after_first_star is not None:
+                rows.append(("From fix", report.after_first_star))
+        self.rotation_table(fig, rows, bottom=0.14, height=0.65)
+        fig.text(
+            0.046,
+            0.072,
+            "Seed rows cover the whole flight. The joint filter also uses position, velocity and specific force during tracker outages.",
+            color=_INK,
+        )
+        self.save(fig, f"navigation-seeds-{next(iter(reports))}")
+
+    @staticmethod
+    def rotation_table(
+        fig: Figure,
+        rows: Sequence[tuple[str, NavigationScore]],
+        *,
+        bottom: float,
+        height: float,
+    ) -> None:
+        table_axis = fig.add_axes((0.045, bottom, 0.91, height))
+        table_axis.axis("off")
+        values = []
+        for label, row in rows:
+            values.append(
+                [
+                    label,
+                    f"{row.attitude_deg:.4f}",
+                    f"{row.predicted_attitude_rms_deg:.4f}",
+                    f"{row.attitude_coverage95:.1%}",
+                    f"{row.attitude_nees:.2f}",
+                    str(row.stars),
+                    f"{row.star_nis:.2f}" if row.star_nis is not None else "—",
+                    f"{row.interval_rate_rms_deg_s:.5f}"
+                    if row.interval_rate_rms_deg_s is not None
+                    else "—",
+                ]
+            )
+        table = table_axis.table(
+            cellText=values,
+            colLabels=[
+                "Segment",
+                "RMS (°)",
+                "Predicted (°)",
+                "95% coverage",
+                "Angle NEES",
+                "Star fixes",
+                "Star NIS",
+                "Rate RMS (°/s)",
+            ],
+            cellLoc="center",
+            bbox=Bbox.unit(),
+        )
+        table.auto_set_font_size(False)
+        table.set_fontsize(10)
+        for (i, _), cell in table.get_celld().items():
+            cell.set_edgecolor("white")
+            cell.set_facecolor(
+                _INK
+                if not i
+                else "#e4f1f0"
+                if rows[i - 1][0].isdigit() or i == 1
+                else "#eef3f6"
+                if i % 2 == 0
+                else "white"
+            )
+            cell.set_text_props(
+                color="white" if not i else _INK, weight="bold" if i <= 1 else "normal"
+            )
 
     def integration(self) -> None:
         d = self.data
@@ -1059,13 +1185,20 @@ class _Report:
 
 
 def render(
-    paths: Sequence[Path], output: Path, *, formats: Sequence[str] = ("png", "svg")
+    paths: Sequence[Path],
+    output: Path,
+    *,
+    rotations: Sequence[Path] = (),
+    formats: Sequence[str] = ("png", "svg"),
 ) -> None:
     """Plot the first flight and add ensemble means for matching independent seeds."""
     if not paths:
         raise ValueError("supply a flight trace")
     data = _load(paths[0])
     average = _ensemble(data, paths[1:])
+    if rotations:
+        rotation_report.check_navigation(rotations[0], data)
+    navigation = evaluate(paths[0]) if int(data["version"]) >= 4 else None
     output.mkdir(parents=True, exist_ok=True)
     with (
         rc_context(
@@ -1087,6 +1220,27 @@ def render(
     ):
         report = _Report(data, output, pdf, formats)
         report.overview()
+        if navigation is not None:
+            report.rotation_summary(navigation)
+            (output / "navigation.json").write_text(
+                dumps(asdict(navigation), indent=2, allow_nan=False) + "\n"
+            )
+            if len(paths) > 1:
+                reports = {int(data["seed"]): navigation}
+                for path in paths[1:]:
+                    with np.load(path, allow_pickle=False) as other:
+                        reports[int(other["seed"])] = evaluate(path)
+                pairs = list(reports.items())
+                for index in range(0, len(pairs), 6):
+                    report.rotation_ensemble(dict(pairs[index : index + 6]))
+                (output / "navigation-seeds.json").write_text(
+                    dumps(
+                        {str(k): asdict(v) for k, v in reports.items()},
+                        indent=2,
+                        allow_nan=False,
+                    )
+                    + "\n"
+                )
         report.trajectory()
         report.powered()
         report.reconstruction()
@@ -1106,15 +1260,31 @@ def render(
         if len(paths) > 1:
             report.consistency(average, len(paths))
             report.consistency(average, len(paths), marginal=True)
+        if rotations:
+            rotation_report.append_pages(
+                rotations, pdf=pdf, output=output / "rotation", formats=formats
+            )
 
 
 def _main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--output", type=Path, default=Path("artifacts/plots"))
+    parser.add_argument(
+        "--rotation",
+        type=Path,
+        action="append",
+        default=[],
+        help="Append matched rotation study. Repeat for additional independent seeds.",
+    )
     parser.add_argument("--pdf-only", action="store_true")
     args = parser.parse_args()
-    render(args.paths, args.output, formats=() if args.pdf_only else ("png", "svg"))
+    render(
+        args.paths,
+        args.output,
+        rotations=args.rotation,
+        formats=() if args.pdf_only else ("png", "svg"),
+    )
 
 
 if __name__ == "__main__":
