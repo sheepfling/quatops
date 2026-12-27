@@ -170,6 +170,7 @@ def capture(
             star_wxyz=stars,
             profile=mission.profile,
             seed=mission.seed,
+            vehicle=mission.vehicle_json(),
             hz=mission.hz,
             star_min_altitude_m=mission.star_min_altitude_m,
             schedule=schedule.value,

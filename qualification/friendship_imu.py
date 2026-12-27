@@ -9,20 +9,33 @@ from json import dumps
 from math import ceil, degrees, isfinite, pi, sin, sqrt
 
 import numpy as np
-from imu_error_model import ImuModel, load_example_profile
 from numpy.random import SeedSequence, default_rng
 from scipy.interpolate import CubicHermiteSpline
 from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as imu
 from qualification import friendship as flight
-from qualification._flight_dynamics import Truth, powered
+from qualification._flight_dynamics import LaunchVehicle, Stage, powered
 from qualification.canopy_truth import CanopyProfile
+from qualification.experiment import Experiment, Receiver, Sample, Sensors
 from qualification.friendship import CanopyStress, Conditions, Phase
+from qualification.inertial import Inertial
+from qualification.trajectory import Truth
 from quatops.python import hamilton
 from quatops_estimation import eskf
 
-__all__ = ["Aiding", "Mission", "Sample", "Score", "run", "samples"]
+__all__ = [
+    "Aiding",
+    "Flight",
+    "LaunchVehicle",
+    "Mission",
+    "Sample",
+    "Score",
+    "Stage",
+    "experiment",
+    "run",
+    "samples",
+]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -36,13 +49,24 @@ class Mission:
     lifting: bool = False
     inflation_s: float = 0.0
     powered: bool = False
+    vehicle: LaunchVehicle | None = None
     canopy_stress: CanopyStress = CanopyStress.NONE
     canopy_profile: CanopyProfile | None = None
     star_min_altitude_m: float = 80000.0
 
+    def vehicle_json(self) -> str:
+        """Serialize custom hardware for replay. Empty denotes the original preset."""
+        return (
+            dumps(asdict(self.vehicle), sort_keys=True, allow_nan=False)
+            if self.vehicle
+            else ""
+        )
+
     def __post_init__(self) -> None:
         if not isfinite(self.star_min_altitude_m) or self.star_min_altitude_m < 0:
             raise ValueError("star minimum altitude must be finite and nonnegative")
+        if self.vehicle is not None and not self.powered:
+            raise ValueError("custom hardware requires powered flight")
         stress = CanopyStress(self.canopy_stress)
         if (
             stress != CanopyStress.NONE or self.canopy_profile is not None
@@ -53,24 +77,6 @@ class Mission:
             raise ValueError("expected one to three orbits")
         if self.hz < 2:
             raise ValueError("expected at least 2 Hz")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Sample:
-    """Interval-mean body readings and independent inertial truth at interval end."""
-
-    phase: Phase
-    seconds: float
-    dt: float
-    gyro: np.ndarray
-    force: np.ndarray
-    position: np.ndarray
-    velocity: np.ndarray
-    attitude: Rotation
-    acceleration: np.ndarray
-    phase_seconds: float
-    bias: np.ndarray | None = None
-    body_rate: np.ndarray | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -116,7 +122,7 @@ def _gravity(position: np.ndarray) -> np.ndarray:
     return -flight._MU * position / np.linalg.norm(position) ** 3
 
 
-def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth]:
+def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth[Phase]]:
     history = flight._history(conditions)
     impulse = np.zeros(3)
     start = flight._ascent(0.0)
@@ -170,70 +176,6 @@ def _baseline(conditions: Conditions, hz: int) -> Iterator[Truth]:
         elapsed += duration
 
 
-def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample]:
-    """Drive one sensor realization from prescribed or integrated flight truth."""
-    conditions = Conditions(
-        orbits=mission.orbits,
-        lifting=mission.lifting,
-        inflation_s=mission.inflation_s,
-        canopy_stress=mission.canopy_stress,
-        canopy_profile=mission.canopy_profile,
-    )
-    generate = powered if mission.powered else _baseline
-    cfg = load_example_profile(mission.profile).config
-    scale = imu.OutputScale.from_config(cfg)
-    sensor = ImuModel(cfg, rng=default_rng(SeedSequence(mission.seed, spawn_key=(0,))))
-    impulse = np.zeros(3)
-    sensor.measure(0.0, impulse, np.eye(3))
-    for truth in generate(conditions, mission.hz):
-        reading = sensor.measure(
-            truth.seconds, truth.impulse, truth.attitude.as_matrix()
-        )
-        bias = None
-        if capture_bias:
-            snapshot = sensor.snapshot()
-            bias = np.concatenate(
-                [
-                    np.add(
-                        snapshot.accelerometer_turn_on_bias,
-                        snapshot.accelerometer_bias,
-                    ),
-                    np.add(snapshot.gyroscope_turn_on_bias, snapshot.gyroscope_bias),
-                ]
-            )
-            for component in snapshot.accelerometer_flicker_states:
-                bias[:3] += component
-            for component in snapshot.gyroscope_flicker_states:
-                bias[3:] += component
-        yield Sample(
-            bias=bias,
-            phase=truth.phase,
-            seconds=truth.seconds,
-            phase_seconds=truth.phase_seconds,
-            dt=truth.dt,
-            gyro=reading.angular_rate / scale.gyro,
-            force=reading.acceleration / scale.accel,
-            position=truth.position,
-            velocity=truth.velocity,
-            attitude=truth.attitude,
-            acceleration=truth.acceleration,
-            body_rate=truth.body_rate,
-        )
-
-
-def _initial_state(seed: int) -> eskf.State:
-    init = default_rng(SeedSequence(seed, spawn_key=(1,)))
-    start = flight._ascent(0.0)
-    base = imu.navigation_initial(init, velocity=start.velocity)
-    return replace(base, position=tuple(start.position + base.position))
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class _Fix:
-    position: np.ndarray
-    velocity: np.ndarray
-
-
 class Aiding(StrEnum):
     """External measurement availability in the entry phase."""
 
@@ -250,89 +192,107 @@ class Aiding(StrEnum):
         return 600 <= sample.phase_seconds < (630 if self == Aiding.STANDARD else 900)
 
 
-class _Aiding:
-    """Draw scheduled fixes at the first estimator epoch reaching each deadline."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Visibility:
+    schedule: Aiding
+    minimum_radius: float
 
-    star_std = 0.005
-
-    def __init__(self, mission: Mission, schedule: Aiding = Aiding.STANDARD) -> None:
-        seed = mission.seed
-        self.minimum_radius = flight._R + mission.star_min_altitude_m
-        self.schedule = Aiding(schedule)
-        self._fix = default_rng(SeedSequence(seed, spawn_key=(2,)))
-        self._star = default_rng(SeedSequence(seed, spawn_key=(3,)))
-        self._next_fix = 1.0
-        self._next_star = 2.0
-
-    def fix(self, sample: Sample) -> _Fix | None:
-        if sample.seconds < self._next_fix:
-            return None
-        self._next_fix += 1.0
-        position = sample.position + self._fix.normal(0.0, 3.0, 3)
-        velocity = sample.velocity + self._fix.normal(0.0, 0.15, 3)
-        if self.schedule.withheld(sample, tracker=False) or (
+    def __call__(self, sample: Sample[Phase], tracker: bool) -> bool:
+        if self.schedule.withheld(sample, tracker=tracker):
+            return True
+        if tracker:
+            return bool(np.linalg.norm(sample.position) < self.minimum_radius)
+        return (
             sample.phase is Phase.COAST
             and 600 <= sample.phase_seconds % flight._PERIOD < 660
-        ):
-            return None
-        return _Fix(position=position, velocity=velocity)
-
-    def star(self, sample: Sample) -> hamilton.Quaternion | None:
-        if sample.seconds < self._next_star:
-            return None
-        self._next_star += 2.0
-        reading = sample.attitude * Rotation.from_rotvec(
-            self._star.normal(0.0, self.star_std, 3)
         )
-        # Simulate sensor availability after consuming the scheduled draw.
-        if np.linalg.norm(sample.position) < self.minimum_radius:
-            return None
-        if self.schedule.withheld(sample, tracker=True):
-            return None
-        return hamilton.from_xyzw(reading.as_quat())
+
+
+class _Aiding(Receiver[Phase]):
+    """The block IMM requests fixes only at eligible block endpoints."""
+
+    star_std = Sensors().star_std
+
+    def __init__(self, mission: Mission, schedule: Aiding = Aiding.STANDARD) -> None:
+        setup = experiment(mission, schedule=schedule)
+        super().__init__(setup.sensors, seed=mission.seed, withheld=setup.withheld)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Flight:
+    """Orbital trajectory using powered hardware or the prescribed baseline."""
+
+    conditions: Conditions
+    vehicle: LaunchVehicle | None = None
+
+    @property
+    def initial_attitude(self) -> Rotation:
+        """The launch starts aligned with the inertial axes."""
+        return Rotation.identity()
+
+    def __call__(self, hz: int) -> Iterator[Truth[Phase]]:
+        """Sample the selected dynamics without reading instrument settings."""
+        if self.vehicle is None:
+            return _baseline(self.conditions, hz)
+        return powered(self.conditions, hz, self.vehicle)
+
+
+def experiment(
+    mission: Mission, *, schedule: Aiding = Aiding.STANDARD
+) -> Experiment[Phase]:
+    """Assemble the orbital preset without exposing its phases to the estimator."""
+    conditions = Conditions(
+        orbits=mission.orbits,
+        lifting=mission.lifting,
+        inflation_s=mission.inflation_s,
+        canopy_stress=mission.canopy_stress,
+        canopy_profile=mission.canopy_profile,
+    )
+    vehicle = (mission.vehicle or LaunchVehicle()) if mission.powered else None
+    return Experiment(
+        trajectory=Flight(conditions=conditions, vehicle=vehicle),
+        sensors=Sensors(hz=mission.hz, profile=mission.profile),
+        withheld=_Visibility(
+            schedule=Aiding(schedule),
+            minimum_radius=flight._R + mission.star_min_altitude_m,
+        ),
+    )
+
+
+def samples(mission: Mission, *, capture_bias: bool = False) -> Iterator[Sample[Phase]]:
+    """Stream the same preset used by the flight bank and archived comparisons."""
+    yield from experiment(mission).samples(seed=mission.seed, capture_bias=capture_bias)
+
+
+def _initial_state(seed: int) -> eskf.State:
+    init = default_rng(SeedSequence(seed, spawn_key=(1,)))
+    start = flight._ascent(0.0)
+    base = imu.navigation_initial(init, velocity=start.velocity)
+    return replace(base, position=tuple(start.position + base.position))
 
 
 def run(mission: Mission = Mission()) -> list[Score]:
     """Propagate one joint ESKF through all phases without truth resets."""
-    aiding = _Aiding(mission)
+    estimator = Inertial(gravity=_gravity)
     state = _initial_state(mission.seed)
+    stream = experiment(mission).run(seed=mission.seed, initial=state, step=estimator)
     results = []
-    for phase, history in groupby(samples(mission), key=lambda s: s.phase):
+    for phase, history in groupby(stream, key=lambda r: r.reference.phase):
         count = fixes = stars = 0
         duration = angle = accel = position = velocity = 0.0
-        for sample in history:
+        for result in history:
+            sample = result.reference
             count += 1
             dt = sample.dt
             duration += dt
-            # Estimate gravity at mid-interval from navigation state only.
-            mid = np.asarray(state.position) + 0.5 * dt * np.asarray(state.velocity)
-            model = eskf.SpecificForce(
-                accel=tuple(sample.force),
-                gravity=tuple(_gravity(mid)),
-                accel_std=imu.ACCEL_DENSITY / sqrt(dt),
+            delta = (
+                estimator.model(state, result.inputs).acceleration(state)
+                - sample.acceleration
             )
-            delta = model.acceleration(state) - sample.acceleration
             accel += dt * float(delta @ delta)
-            state = eskf.predict(
-                state,
-                gyro=sample.gyro,
-                accel=model.accel,
-                gravity=model.gravity,
-                dt=dt,
-                accel_std=model.accel_std,
-                gyro_std=imu.GYRO_DENSITY / sqrt(dt),
-                accel_walk_std=imu.ACCEL_WALK,
-                gyro_walk_std=imu.BIAS_WALK,
-            )
-            fix = aiding.fix(sample)
-            if fix is not None:
-                state = eskf.observe_position(state, fix.position, std=3.0)
-                state = eskf.observe_velocity(state, fix.velocity, std=0.15)
-                fixes += 1
-            star = aiding.star(sample)
-            if star is not None:
-                state = eskf.observe_attitude(state, star, std=aiding.star_std)
-                stars += 1
+            state = result.estimate
+            fixes += int(result.inputs.fix is not None)
+            stars += int(result.inputs.star is not None)
             estimate = Rotation.from_quat(hamilton.to_xyzw(state.attitude))
             angle += dt * float((estimate.inv() * sample.attitude).magnitude() ** 2)
             position += dt * float(np.sum((sample.position - state.position) ** 2))

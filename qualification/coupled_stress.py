@@ -19,6 +19,7 @@ from numpy.random import SeedSequence, default_rng
 from scipy.spatial.transform import Rotation
 
 from qualification import _imu_study as imu
+from qualification._imu_scale import OutputScale
 from quatops.python import hamilton
 from quatops_estimation import eskf
 
@@ -90,7 +91,7 @@ def _trial(
         if profile is None
         else ImuModel(profile.config, rng=default_rng(sensor_seed))
     )
-    scale = imu.OutputScale.from_config(sensor.config)
+    scale = OutputScale.from_config(sensor.config)
     dt = _DT / substeps
     rng = default_rng(scenario_seed)
     truth = Rotation.random(random_state=rng)

@@ -206,6 +206,7 @@ class Recorder:
                 modes=np.asarray(self.names, dtype=str),
                 parameter_names=np.asarray(self.parameter_names),
                 seed=mission.seed,
+                vehicle=mission.vehicle_json(),
                 hz=mission.hz,
                 star_min_altitude_m=mission.star_min_altitude_m,
                 orbits=mission.orbits,

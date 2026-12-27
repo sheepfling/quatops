@@ -105,22 +105,6 @@ def vector_innovation(
     )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class OutputScale:
-    """Counts per SI unit for each simulated IMU channel."""
-
-    accel: float
-    gyro: float
-
-    @classmethod
-    def from_config(cls, cfg: ImuConfig) -> OutputScale:
-        accel = cfg.accelerometer.output_scale * cfg.output_scale_accelerometer
-        gyro = cfg.gyroscope.output_scale * cfg.output_scale_gyroscope
-        if not accel or not gyro:
-            raise ValueError("profile output scales must be nonzero")
-        return cls(accel=accel, gyro=gyro)
-
-
 def navigation_imu(imu_seed: SeedSequence) -> ImuModel:
     return ImuModel(
         ImuConfig(

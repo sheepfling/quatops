@@ -179,6 +179,7 @@ def _existing(trial: _Trial) -> FlightScore:
     with np.load(trial.path, allow_pickle=False) as trace:
         expected = {
             **asdict(trial.mission),
+            "vehicle": trial.mission.vehicle_json(),
             "canopy_noise": trial.noise,
             "canopy_force_floor": trial.floor,
             "entry_models": EntryModels.BOTH,
@@ -195,6 +196,8 @@ def _existing(trial: _Trial) -> FlightScore:
         ):
             raise ValueError(f"{trial.path} has a different canopy profile")
         for key, value in expected.items():
+            if key == "vehicle" and not value and key not in trace:
+                continue  # Older archives used the original preset.
             if (
                 0.0
                 if key == "star_min_altitude_m" and key not in trace

@@ -115,6 +115,7 @@ def _main() -> None:
     for t in trials:
         expected = {
             **asdict(t.mission),
+            "vehicle": t.mission.vehicle_json(),
             "schedule": t.schedule,
             "noise_profile": t.calibration,
             "early_entry": True,
@@ -132,6 +133,8 @@ def _main() -> None:
         }
         with np.load(t.trace, allow_pickle=False) as data:
             for key, value in expected.items():
+                if key == "vehicle" and not value and key not in data:
+                    continue  # Older archives used the original preset.
                 if (
                     0.0
                     if key == "star_min_altitude_m" and key not in data

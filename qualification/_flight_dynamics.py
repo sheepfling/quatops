@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from math import ceil, cos, pi, sin, sqrt
+from math import ceil, cos, isfinite, pi, sin, sqrt
 from typing import ClassVar
 
 import numpy as np
@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation
 
 from qualification import friendship as flight
 from qualification.friendship import CanopyStress, Conditions, Phase
+from qualification.trajectory import Truth
 from quatops.numpy.hamilton.wxyz import to_xyzw
 from quatops.python import hamilton
 
@@ -26,6 +27,8 @@ _NORMAL = np.array([0.0, -sin(0.61), cos(0.61)])
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Stage:
+    """One launch burn with mass in kg, flow in kg/s and pitch in radians."""
+
     mass: float
     flow: float
     exhaust: float
@@ -33,6 +36,69 @@ class Stage:
     pitch_start: float
     pitch_end: float
     inertia: hamilton.Vector
+
+    def __post_init__(self) -> None:
+        _positive(self.mass, self.flow, self.duration, self.exhaust, *self.inertia)
+        if self.flow * self.duration >= self.mass:
+            raise ValueError("stage must retain positive mass at cutoff")
+        if not isfinite(self.pitch_start) or not isfinite(self.pitch_end):
+            raise ValueError("pitch must be finite")
+
+
+def _positive(*values: float) -> None:
+    if any(not isfinite(x) or x <= 0 for x in values):
+        raise ValueError("expected positive finite vehicle parameters")
+
+
+# Fixed pitch endpoints and second-stage flow were fitted offline to a
+# 200 x 300 km target orbit. No online fit or state replacement at cutoff.
+_STAGES = (
+    Stage(
+        mass=130000,
+        flow=600,
+        exhaust=2850,
+        duration=150,
+        pitch_start=0.0,
+        pitch_end=1.11335225,
+        inertia=(2e5, 9e6, 9e6),
+    ),
+    Stage(
+        mass=31000,
+        flow=95.1237316,
+        exhaust=3260,
+        duration=270,
+        pitch_start=1.11335225,
+        pitch_end=1.65503823,
+        inertia=(5e4, 8e5, 8e5),
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LaunchVehicle:
+    """Powered truth hardware. Drag coefficients multiply density and speed squared."""
+
+    stages: tuple[Stage, ...] = _STAGES
+    capsule_inertia: hamilton.Vector = (620.0, 850.0, 740.0)
+    capsule_drag: float = flight._DRAG
+    canopy_drag: float = flight.CANOPY_DRAG
+    deployment_altitude_m: float = 3000.0
+    line_arm_m: float = 0.03
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.line_arm_m) or self.line_arm_m < 0:
+            raise ValueError("canopy lever arm must be finite and nonnegative")
+        if not self.stages:
+            raise ValueError("at least one launch stage is required")
+        _positive(
+            *self.capsule_inertia,
+            self.capsule_drag,
+            self.canopy_drag,
+            self.deployment_altitude_m,
+        )
+
+
+_DEFAULT = LaunchVehicle()
 
 
 def initial() -> np.ndarray:
@@ -74,7 +140,12 @@ def _east(up: np.ndarray) -> np.ndarray:
 
 
 def _rhs(
-    t: float, y: np.ndarray, phase: Phase, conditions: Conditions, stage: Stage | None
+    t: float,
+    y: np.ndarray,
+    phase: Phase,
+    conditions: Conditions,
+    stage: Stage | None,
+    vehicle: LaunchVehicle = _DEFAULT,
 ) -> np.ndarray:
     p, v, q, omega = y[_P], y[_V], y[_Q], y[_W]
     radius = float(np.linalg.norm(p))
@@ -93,7 +164,7 @@ def _rhs(
             )
     speed = float(np.linalg.norm(relative))
     height = radius - flight._R
-    inertia = np.array([620.0, 850.0, 740.0])
+    inertia = np.asarray(vehicle.capsule_inertia)
     gain = 0.35
     target = None
     side = 0.0
@@ -132,7 +203,7 @@ def _rhs(
             else np.zeros(3)
         )
     else:
-        coefficient = flight._DRAG
+        coefficient = vehicle.capsule_drag
         if phase == Phase.CHUTE:
             u = min(1.0, t / conditions.inflation_s) if conditions.inflation_s else 1.0
             area = _smooth(u)
@@ -146,7 +217,7 @@ def _rhs(
                     side += 0.06 * area * sin(2 * pi * t / 6)
                 else:
                     side += area * conditions.canopy_profile.swing(t)
-            coefficient += (flight.CANOPY_DRAG - coefficient) * area
+            coefficient += (vehicle.canopy_drag - coefficient) * area
         force = (
             -coefficient
             * conditions.density_scale
@@ -177,7 +248,9 @@ def _rhs(
         flow = relative / speed
         lateral = side * np.linalg.norm(force) * (north - (north @ flow) * flow)
         force += lateral
-        torque += 1500.0 * 0.03 * (rotation.T @ _cross(up, lateral))
+        torque += (
+            conditions.mass_kg * vehicle.line_arm_m * (rotation.T @ _cross(up, lateral))
+        )
     if target is not None:
         error = hamilton.to_rotvec(hamilton.from_rotation_matrix(rotation.T @ target))
         torque += gain**2 * inertia * error
@@ -190,30 +263,6 @@ def _rhs(
             force,
         ]
     )
-
-
-# Fixed pitch endpoints and second-stage flow were fitted offline to a
-# 200 x 300 km target orbit. No online fit or state replacement at cutoff.
-_STAGES = (
-    Stage(
-        mass=130000,
-        flow=600,
-        exhaust=2850,
-        duration=150,
-        pitch_start=0.0,
-        pitch_end=1.11335225,
-        inertia=(2e5, 9e6, 9e6),
-    ),
-    Stage(
-        mass=31000,
-        flow=95.1237316,
-        exhaust=3260,
-        duration=270,
-        pitch_start=1.11335225,
-        pitch_end=1.65503823,
-        inertia=(5e4, 8e5, 8e5),
-    ),
-)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -241,11 +290,13 @@ def _arc(
     conditions: Conditions,
     duration: float,
     stage: Stage | None = None,
+    *,
+    vehicle: LaunchVehicle = _DEFAULT,
 ) -> Arc:
     def rhs(t: float, y: np.ndarray) -> np.ndarray:
-        return _rhs(t, y, phase, conditions, stage)
+        return _rhs(t, y, phase, conditions, stage, vehicle)
 
-    threshold = 3000.0 if phase == Phase.ENTRY else 0.0
+    threshold = vehicle.deployment_altitude_m if phase == Phase.ENTRY else 0.0
 
     landing = phase in (Phase.ENTRY, Phase.CHUTE)
     solution = solve_ivp(
@@ -264,11 +315,13 @@ def _arc(
     return Arc(phase=phase, duration=float(solution.t[-1]), evaluate=solution.sol)
 
 
-def arcs(conditions: Conditions) -> Iterator[Arc]:
+def arcs(conditions: Conditions, vehicle: LaunchVehicle = _DEFAULT) -> Iterator[Arc]:
     """Propagate each arc from the preceding solution without resetting navigation."""
     y = initial()
-    for stage in _STAGES:
-        segment = _arc(y, Phase.ASCENT, conditions, stage.duration, stage)
+    for stage in vehicle.stages:
+        segment = _arc(
+            y, Phase.ASCENT, conditions, stage.duration, stage, vehicle=vehicle
+        )
         yield segment
         y = segment.evaluate(np.array([segment.duration]))[:, 0]
     r = np.linalg.norm(y[_P])
@@ -283,30 +336,18 @@ def arcs(conditions: Conditions) -> Iterator[Arc]:
             duration = 36.0
         else:
             duration = 4000.0  # Safety limit for the terminal altitude events.
-        segment = _arc(y, phase, conditions, duration)
+        segment = _arc(y, phase, conditions, duration, vehicle=vehicle)
         yield segment
         y = segment.evaluate(np.array([segment.duration]))[:, 0]
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class Truth:
-    phase: Phase
-    seconds: float
-    phase_seconds: float
-    dt: float
-    position: np.ndarray
-    velocity: np.ndarray
-    attitude: Rotation
-    acceleration: np.ndarray
-    impulse: np.ndarray
-    body_rate: np.ndarray | None = None
-
-
-def powered(conditions: Conditions, hz: int) -> Iterator[Truth]:
+def powered(
+    conditions: Conditions, hz: int, vehicle: LaunchVehicle = _DEFAULT
+) -> Iterator[Truth[Phase]]:
     elapsed = age = 0.0
     phase = Phase.ASCENT
     velocity = flight._ascent(0.0).velocity
-    for arc in arcs(conditions):
+    for arc in arcs(conditions, vehicle):
         if phase != arc.phase:
             phase = arc.phase
             age = 0.0

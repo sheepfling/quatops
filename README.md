@@ -10,6 +10,8 @@ flight simulations exercise the quaternion math under noisy, coupled motion.
 | [quatops-estimation](packages/quatops-estimation/README.md) (research) | 3.12+ | [Choose a filter](packages/quatops-estimation/README.md#choose-an-entry-point) for attitude, inertial navigation, custom states or an IMM |
 | [Qualification](qualification/README.md) | 3.12+ | [Replay IMU, GPS and star-tracker data](qualification/README.md#paired-sensor-replay) and check consistency |
 
+[Swap a vehicle, sensor suite or estimator](qualification/experiments.md) in the research checkout.
+
 ## Quick start
 
 Run from the repository root in a virtual environment. Choose one install.

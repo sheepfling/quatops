@@ -1,5 +1,8 @@
 # Attitude and inertial filter qualification
 
+To [change the vehicle, sensors or estimator](experiments.md), start with a
+road turn or configure the powered Friendship 7 preset.
+
 For a new process or sensor, start with the [custom model checks](../packages/quatops-estimation/docs/verification.md#verify-a-custom-model).
 The quick run below exercises those checks on a 15-dimensional inertial prior.
 
