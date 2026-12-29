@@ -10,7 +10,22 @@ permissions:
   contents: read
 
 jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-markdown.txt
+      - name: Check Markdown with mdrepo and rumdl
+        run: python -m scripts.ci docs
+
   test:
+    defaults:
+      run:
+        working-directory: packages/quatops
     # Ubuntu 26.04 does not provide the CPython 3.9 build used by this matrix.
     runs-on: ubuntu-24.04
     strategy:
@@ -39,6 +54,9 @@ jobs:
         run: python -m scripts.ci --current lint
 
   typecheck:
+    defaults:
+      run:
+        working-directory: packages/quatops
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -58,5 +76,31 @@ jobs:
           tar -xzf quatops-*.tar.gz
           cd quatops-*/
           test ! -d experiments
+          test ! -d packages
+          test ! -d qualification
           python -m pytest --collect-only -qq
           python -m pytest -q tests/test_local_ci.py tests/test_discovery.py
+
+  estimation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build and test isolated distributions
+        run: python -m scripts.ci --package quatops-estimation
+
+  qualification:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Test synthetic IMU qualification
+        run: python -m scripts.ci qualification

@@ -1,157 +1,93 @@
 # QuatOps
 
-QuatOps provides **tested Hamilton and JPL quaternion operations** for
-Python tuples and NumPy batches. Choose the algebra and layout at import
-time, then reuse the library for composition, vector rotation, interpolation,
-conversions and attitude estimation.
+Tested Hamilton and JPL quaternion operations for Python tuples and NumPy
+batches. **QuatOps is the package for application use.** The estimator and
+flight simulations exercise the quaternion math under noisy, coupled motion.
 
-A quaternion product fits in a few lines. A sign error can pass identity
-tests and still reverse the order of two rotations. Before writing a new
-formula by hand or asking an AI assistant to generate one, look up the
-tested operation and check its convention.
+| Project | Python | Start here |
+|---|---|---|
+| [quatops](packages/quatops/README.md) | 3.9+ | [Choose an operation](packages/quatops/docs/operations.md) for rotations, composition, interpolation and Jacobians |
+| [quatops-estimation](packages/quatops-estimation/README.md) (research) | 3.12+ | [Choose a filter](packages/quatops-estimation/README.md#choose-an-entry-point) for attitude, inertial navigation, custom states or an IMM |
+| [Qualification](qualification/README.md) | 3.12+ | [Replay IMU, GPS and star-tracker data](qualification/README.md#paired-sensor-replay) and check consistency |
+
+[Swap a vehicle, sensor suite or estimator](qualification/experiments.md) in the research checkout.
+The [road turn](qualification/experiments.md#compare-imm-banks-on-one-drive)
+takes a few seconds and shows how to change an IMM bank without changing the
+observations.
 
 ## Quick start
 
-**Use Hamilton for new code.** Start with `wxyz` so Python tuples and NumPy
-batches use the same coefficient order. For scalar-last Hamilton arrays,
-choose `quatops.numpy.hamilton.xyzw`. Use JPL when the interface requires
-the product that subtracts the vector cross product.
-
-After [installation](#install), rotate the x-axis a quarter turn about z.
-The result points along the positive y-axis.
-
-```pycon
->>> from math import dist, pi
->>> from quatops.python import hamilton
->>> q = hamilton.from_rotvec((0, 0, pi / 2))
->>> dist(hamilton.rotate(q, (1, 0, 0)), (0, 1, 0)) < 1e-12
-True
-
-```
-
-For batches, install the NumPy extra. Here the first row leaves the vector
-unchanged and the second applies the same quarter turn.
-
-```pycon
->>> from math import pi
->>> import numpy as np
->>> from quatops.numpy.hamilton import wxyz as hamilton_batch
->>> qs = hamilton_batch.from_rotvec([(0, 0, 0), (0, 0, pi / 2)])
->>> rotated = hamilton_batch.rotate(qs, (1, 0, 0))
->>> np.testing.assert_allclose(rotated, [[1, 0, 0], [0, 1, 0]], atol=1e-12)
-
-```
-
-## Use QuatOps in another project
-
-The [short guide for coding assistants](https://github.com/sheepfling/quatops/blob/main/llms.txt)
-includes a reusable `AGENTS.md` instruction and a known rotation to test.
-After installation, search the installed API from your project's environment.
+Run from the repository root in a virtual environment. Choose one install.
 
 ```sh
-python -m pydoc quatops
-python -m pydoc quatops.python.hamilton.rotate
-python -m pydoc quatops.numpy.hamilton.wxyz
+# Scalar operations
+python -m pip install ./packages/quatops
+# Scalar and vectorized operations
+python -m pip install './packages/quatops[numpy]'
+# Local estimation research and core
+python -m pip install ./packages/quatops ./packages/quatops-estimation
 ```
 
-The last command requires the NumPy extra. The links below track the
-[repository](https://github.com/sheepfling/quatops) on `main`. Check the
-installed version when working with a pinned dependency.
+**Use Hamilton for new code.** A positive quarter turn about z sends x to y.
 
-## Find the right operation
+```python
+from math import pi
+from quatops.python import hamilton
 
-Start with the [task index](https://github.com/sheepfling/quatops/blob/main/docs/operations.md) or search from a checkout
-with standard Python. These queries work before installation.
+q = hamilton.from_rotvec((0, 0, pi / 2))
+y = hamilton.rotate(q, (1, 0, 0))
+```
+
+For batches use `quatops.numpy.hamilton.wxyz`. When integrating existing data,
+check [algebra, storage, axis and transform direction](packages/quatops/docs/API.md#convention-storage-and-rotation)
+independently. Scalar-last storage alone cannot identify JPL multiplication.
+
+## Find a tested implementation
+
+Search the [JSON catalog](packages/quatops/docs/operations.json) before
+implementing quaternion math. The query needs only the standard library.
 
 ```sh
-python3 -m scripts.core_catalog --find "rotate a vector" --convention Hamilton --representation tuple
-python3 -m scripts.core_catalog --find interpolate --convention Hamilton --representation numpy --order wxyz --axis last
+python3 -m scripts.core_catalog --find rotate --convention Hamilton \
+  --representation numpy --order wxyz --axis last
 ```
 
-Try a task such as `compose rotations` or an exact name such as `multiply`.
-Spaces, hyphens and underscores are interchangeable. Exact names take priority.
-Each JSON result gives the canonical module to import, function name, layout, rule,
-known limit and designated test. An empty list means no catalog match.
-For example, the first query gives `quatops.python.hamilton` and `rotate`.
-
-| Input | Hamilton (positive cross term) | JPL (negative cross term) |
-| --- | --- | --- |
-| Python tuple | `quatops.python.hamilton` (wxyz) | `quatops.python.jpl` (xyzw) |
-| NumPy (..., 4), wxyz | `quatops.numpy.hamilton.wxyz` | `quatops.numpy.jpl.wxyz` |
-| NumPy (..., 4), xyzw | `quatops.numpy.hamilton.xyzw` | `quatops.numpy.jpl.xyzw` |
-
-**An xyzw array can use either algebra.** Check the producer's convention
-and transform direction. Both QuatOps families apply active right-handed
-rotations. In `multiply(a, b)`, the rotation of `b` acts first. Use
-`from_xyzw` to load coefficients in the selected algebra. To preserve a
-Hamilton rotation when switching to JPL, use the JPL module's
-`from_hamilton` with Hamilton **wxyz** input.
-See the [convention contract](https://github.com/sheepfling/quatops/blob/main/docs/API.md#convention-storage-and-rotation)
-for passive transforms. For (4, ...) arrays, use `--axis first`.
-
-## Verification and scope
-
-The [JSON catalog](https://raw.githubusercontent.com/sheepfling/quatops/main/docs/operations.json) links each operation to its
-designated test. The [convention tests](https://github.com/sheepfling/quatops/blob/main/tests/test_convention_products.py)
-show how to distinguish a storage change from a change of algebra.
-
-The Python tuple modules have no third-party runtime dependency. NumPy
-modules operate on batches without an application-level loop. Both expose
-the convention in the import path. We test against independent formulas,
-SciPy and `numpy-quaternion`. See the [numerical contracts](https://github.com/sheepfling/quatops/blob/main/docs/API.md)
-for assumptions and limits. Game integrations and experimental frame
-converters are outside the supported alpha scope.
-
-## How QuatOps fits
-
-| Tool | Best fit |
-| --- | --- |
-| QuatOps | Lightweight Python operations, vectorized NumPy batches, explicit Hamilton/JPL behavior, and quaternion algebra alongside rotation tools. |
-| [SciPy `Rotation`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.html) | A rotation-focused object with conversions among quaternions, matrices, rotation vectors, Euler angles, and other rotation representations. |
-| [`numpy-quaternion`](https://quaternion.readthedocs.io/en/latest/) | A quaternion dtype integrated with NumPy arrays and NumPy-style quaternion arithmetic. |
-
-## Install
-
-For a source install from another project, choose one command. Replace
-`main` with a reviewed commit SHA to pin the dependency.
-
-```sh
-# Python tuples
-python -m pip install "quatops @ git+https://github.com/sheepfling/quatops.git@main"
-# Python tuples and NumPy batches
-python -m pip install "quatops[numpy] @ git+https://github.com/sheepfling/quatops.git@main"
-```
-
-From a local QuatOps checkout, use `python -m pip install .` or
-`python -m pip install '.[numpy]'` respectively.
+See the [core documentation](packages/quatops/docs/README.md),
+[agent guide](llms.txt) and [Solà and JPL notes](packages/quatops/references/README.md).
 
 ## Local CI
 
-From the root of a Git checkout, run one command with Python 3.9–3.15
-(on Windows use `py` in place of `python3`).
+Run from the repository root. See the [contributor instructions](AGENTS.md)
+and [verification guide](packages/quatops/docs/contributing/VERIFICATION.md).
 
-```sh
-python3 -m scripts.ci
-```
+| Task | Command |
+|---|---|
+| Check core QuatOps | `python3 -m scripts.ci` |
+| Check all Markdown with mdrepo and rumdl | `python3.12 -m scripts.ci docs` |
+| Check estimator code, tests and examples | `python3.12 -m scripts.ci --package quatops-estimation quick` |
+| [Preview a Shuttle launch and gliding return](qualification/shuttle.md) | `.venv-qualification/bin/python -m qualification.shuttle_report artifacts/shuttle/preview --preview` |
+| [Fly a one-orbit IMU and IMM replay](qualification/README.md#friendship-7-imu-and-imm-comparison) | `.venv-qualification/bin/python -m qualification.friendship_bank` |
+| [Trace one GPS spike](qualification/README.md#debug-one-trial) | `python3.12 -m scripts.ci fusion --scenario fault --method imm --trial 7 --table` |
+| Check both wheels in isolation before submission | `python3.12 -m scripts.ci --package quatops-estimation` |
+| Refresh the editable environment and check studies | `python3.12 -m scripts.ci qualification` |
+| Repeat simulation checks | `python3.12 -m scripts.ci qualification quick` |
+| Check Markdown, both packages and qualification | `python3.12 -m scripts.ci all-packages` |
 
-The first run creates `.venv` and installs development tools. Later runs
-reuse it. Look for `PASS` after lint, type checks, strict catalog verification
-and tests. See [checkout and troubleshooting](https://github.com/sheepfling/quatops/blob/main/docs/contributing/VERIFICATION.md)
-for the clone command, individual checks and failure recovery.
+The [Markdown check](packages/quatops/docs/contributing/VERIFICATION.md#check-repository-markdown)
+runs the same command locally and in GitHub Actions. It sets up `.venv-docs`
+automatically. The default core command stays independent of these tools.
 
-To check Numba on **both Python 3.12 and 3.15**, install both interpreters
-and run the [two-version check](https://github.com/sheepfling/quatops/blob/main/docs/contributing/VERIFICATION.md#check-numba-on-python-312-and-315).
+Each package has a local `.venv` for development. Only `.venv-qualification`
+installs the IMU simulator. The quick commands reuse their environments. See [qualification](qualification/README.md)
+for individual test commands and reproducible Monte Carlo comparisons.
 
-```sh
-python3 -m scripts.ci numba
-```
+## Updating an existing checkout
 
-## Documentation and compatibility
+Replace `pip install .` with `pip install ./packages/quatops`. Reinstall editable
+dependencies with `python -m pip install -e ./packages/quatops`. For Git URLs,
+append `#subdirectory=packages/quatops` after the revision. See the
+[install examples](packages/quatops/README.md#install). Python imports are unchanged.
 
-The [API contract](https://github.com/sheepfling/quatops/blob/main/docs/API.md) covers storage rules, available operations,
-validation behavior, and numerical limits. The
-[documentation map](https://github.com/sheepfling/quatops/blob/main/docs/README.md) separates user guides from contributor
-verification and benchmark tools.
+## Releases
 
-The package retains alternative import paths for compatibility. Use the
-canonical paths in the API contract for new code.
+Only `quatops` targets PyPI. See the [core release guide](RELEASE.md).

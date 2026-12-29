@@ -1,0 +1,16 @@
+# QuatOps Estimation research
+
+This local project exercises advanced quaternion math. Use [core](../quatops/llms.txt) for reusable operations. Only core targets PyPI.
+
+> Use the public Hamilton wxyz filters. Attitude maps body to world, with local angle errors in radians.
+
+- [Start here](README.md) for installation and ordered runnable tracks.
+- [API guide](docs/API.md) and [JSON catalog](docs/catalog.json) map tasks to modules, constraints and tests.
+- [Attitude](docs/attitude.md) covers gyro bias and independent fixes.
+- [Navigation](docs/navigation.md) covers specific force and sensor updates.
+- [Model selection](docs/process-models.md) separates the state, motion law and driving noise.
+- [Vehicle replay](../../qualification/experiments.md) shows how to change a bank, switching law or sensor assumptions while reusing the same observations.
+- [Latent angular rates](docs/angular.md) covers gyro outages and increment updates.
+- [Generic inference](docs/inference.md) and [verification](docs/verification.md) cover user-defined models.
+- [Navigation IMM](docs/imm.md) and [generic IMM](docs/mixture.md) cover competing hypotheses.
+- [Development](docs/contributing.md) explains the test and research boundaries.

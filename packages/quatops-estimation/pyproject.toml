@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quatops-estimation"
+version = "0.0.1a0"
+description = "Research filters for stress-testing QuatOps with attitude MEKF and navigation ESKF"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["quatops>=0.0.1a0", "numpy>=1.26"]
+
+[project.urls]
+Repository = "https://github.com/sheepfling/quatops/tree/main/packages/quatops-estimation"
+Documentation = "https://github.com/sheepfling/quatops/blob/main/packages/quatops-estimation/docs/API.md"
+Issues = "https://github.com/sheepfling/quatops/issues"
+"Estimator catalog" = "https://raw.githubusercontent.com/sheepfling/quatops/main/packages/quatops-estimation/docs/catalog.json"
+"Agent guide" = "https://raw.githubusercontent.com/sheepfling/quatops/main/packages/quatops-estimation/llms.txt"
+
+[project.optional-dependencies]
+ensemble = ["scipy>=1.11.3"]
+switching = ["pydantic>=2.11,<3", "scipy>=1.11.3"]
+van-loan = ["scipy>=1.11.3"]
+performance = ["scipy>=1.11.3", "numba>=0.61"]
+test = ["pydantic>=2.11,<3", "pytest>=8", "scipy>=1.11.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+quatops_estimation = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+extend-select = ["I", "PLC0415", "UP", "F403", "RUF022", "D", "ANN", "TID251"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["quatops", "quatops_estimation"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+include = ["src"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"imu_error_model".msg = "Keep sensor simulation in qualification."
+"qualification".msg = "Study code consumes the public estimator API."
+"experiments".msg = "Use supported QuatOps operations."
+"scripts".msg = "Checkout tools are unavailable to wheel consumers."

@@ -1,0 +1,2 @@
+mdrepo==0.0.2.post0
+rumdl==0.2.79

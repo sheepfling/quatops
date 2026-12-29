@@ -1,12 +1,15 @@
-"""Checkout tools invoked with python -m scripts.<command> from the project root.
+"""Repository commands shared across the two distributions."""
 
-Only paths live here so exporting the catalogs needs no installed dependencies.
-"""
-
+import subprocess
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ROOT / "docs"
-CATALOG = DOCS / "operations.json"
-REGISTRY = DOCS / "behavior_contracts.json"
-SOLA_EQUATIONS = DOCS / "sola_equations.csv"
+CORE = ROOT / "packages/quatops"
+
+
+def run_core(module: str, args: Sequence[str]) -> int:
+    """Keep core catalog paths and pytest node IDs relative to the project."""
+    flags = ["-S"] if sys.flags.no_site else []
+    return subprocess.call([sys.executable, *flags, "-m", module, *args], cwd=CORE)

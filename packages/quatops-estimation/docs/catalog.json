@@ -1,0 +1,317 @@
+[
+  {
+    "module": "quatops_estimation.aerodynamics",
+    "task": "Model CSAC and CVAC loads in an atmosphere",
+    "entry_points": [
+      "Aerodynamics",
+      "LayeredAtmosphere",
+      "ExponentialAtmosphere"
+    ],
+    "guide": "docs/vehicles.md",
+    "tests": [
+      "tests/test_aerodynamics.py",
+      "tests/test_custom_drag.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.angular",
+    "task": "Predict latent rates through gyro outages",
+    "entry_points": [
+      "ConstantAngularAcceleration",
+      "ConstantRate",
+      "RigidBody",
+      "BodyRate"
+    ],
+    "guide": "docs/angular.md",
+    "tests": [
+      "tests/test_angular.py"
+    ],
+    "constraint": "Condition once on either a point sample or an integrated angle."
+  },
+  {
+    "module": "quatops_estimation.chains",
+    "task": "Discretize P, PV, PVA and PVAJ chains",
+    "entry_points": [
+      "transition"
+    ],
+    "guide": "docs/process-models.md",
+    "tests": [
+      "tests/test_chains.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.ensemble",
+    "task": "Benchmark paired Monte Carlo inference rules",
+    "entry_points": [
+      "compare",
+      "summary",
+      "Trial"
+    ],
+    "guide": "docs/verification.md",
+    "tests": [
+      "tests/test_ensemble.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.eskf",
+    "task": "Integrate specific force and gyro with both biases",
+    "entry_points": [
+      "State",
+      "SpecificForce",
+      "predict",
+      "predict_motion",
+      "MotionModel"
+    ],
+    "guide": "docs/navigation.md",
+    "tests": [
+      "tests/test_eskf.py"
+    ],
+    "algorithms": [
+      "ekf"
+    ],
+    "covariance": [
+      "full"
+    ],
+    "constraint": "Use one translation prediction per interval."
+  },
+  {
+    "module": "quatops_estimation.filtering",
+    "task": "Predict navigation state, update measurements and project PVA",
+    "entry_points": [
+      "predict",
+      "update",
+      "RootState",
+      "project"
+    ],
+    "guide": "docs/filtering.md",
+    "tests": [
+      "tests/test_filtering.py",
+      "tests/test_hybrid.py"
+    ],
+    "algorithms": [
+      "ekf",
+      "ckf",
+      "ukf",
+      "hybrid"
+    ],
+    "covariance": [
+      "full",
+      "root"
+    ],
+    "constraint": "Hybrid needs a compatible partition. Direct world position and velocity observations are linear."
+  },
+  {
+    "module": "quatops_estimation.forces",
+    "task": "Compose gravity, J2, thrust and custom forces",
+    "entry_points": [
+      "CentralGravity",
+      "BodyThrust",
+      "Force",
+      "TranslationalDynamics"
+    ],
+    "guide": "docs/forces.md",
+    "tests": [
+      "tests/test_forces.py",
+      "tests/test_powered.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.imm",
+    "task": "Mix navigation hypotheses and update mode weights",
+    "entry_points": [
+      "Bank",
+      "Mode",
+      "GyroControl"
+    ],
+    "guide": "docs/imm.md",
+    "tests": [
+      "tests/test_imm.py",
+      "tests/test_angular.py"
+    ],
+    "algorithms": [
+      "ekf",
+      "ckf",
+      "ukf",
+      "hybrid"
+    ],
+    "covariance": [
+      "full",
+      "root"
+    ],
+    "constraint": "Interaction uses full covariance. Latent angular prediction requires full covariance EKF modes."
+  },
+  {
+    "module": "quatops_estimation.inference",
+    "task": "Implement custom states, processes, observations and Davis partitions",
+    "entry_points": [
+      "StateSpace",
+      "ProcessModel",
+      "Observation",
+      "Partition",
+      "Estimate",
+      "predict",
+      "update"
+    ],
+    "guide": "docs/inference.md",
+    "tests": [
+      "tests/test_inference.py",
+      "tests/test_hybrid.py"
+    ],
+    "algorithms": [
+      "ekf",
+      "ckf",
+      "ukf",
+      "hybrid"
+    ],
+    "covariance": [
+      "root"
+    ],
+    "constraint": "Supply a partition for nonlinear hybrid operations."
+  },
+  {
+    "module": "quatops_estimation.measurements",
+    "task": "Fuse GPS, velocity and star tracker measurements",
+    "entry_points": [
+      "GpsPosition",
+      "WorldVelocity",
+      "StarTracker",
+      "MeasurementModel"
+    ],
+    "guide": "docs/navigation.md",
+    "tests": [
+      "tests/test_measurements.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.mekf",
+    "task": "Estimate Hamilton attitude and gyro bias",
+    "entry_points": [
+      "State",
+      "RootState",
+      "predict",
+      "observe_vector",
+      "observe_attitude"
+    ],
+    "guide": "docs/attitude.md",
+    "tests": [
+      "tests/test_mekf.py"
+    ],
+    "algorithms": [
+      "ekf",
+      "ckf",
+      "ukf"
+    ],
+    "covariance": [
+      "full",
+      "root"
+    ],
+    "constraint": "One reference vector leaves rotation about it unobserved."
+  },
+  {
+    "module": "quatops_estimation.mixture",
+    "task": "Mix custom states in a common space",
+    "entry_points": [
+      "Bank",
+      "Mode",
+      "Hypothesis",
+      "shared_mode"
+    ],
+    "guide": "docs/mixture.md",
+    "tests": [
+      "tests/test_mixture.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.motion",
+    "task": "Model free motion, jerk, bicycle motion and quadratic drag",
+    "entry_points": [
+      "ConstantJerk",
+      "FreeChain",
+      "KinematicBicycle",
+      "QuadraticDrag"
+    ],
+    "guide": "docs/vehicles.md",
+    "tests": [
+      "tests/test_motion.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.navigation_config",
+    "task": "Load a navigation bank with the switching extra",
+    "entry_points": [
+      "Bicycle",
+      "NavigationConfig",
+      "NavigationSetup",
+      "SensorConfig"
+    ],
+    "guide": "docs/imm.md",
+    "tests": [
+      "tests/test_navigation_config.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.parameters",
+    "task": "Constrain scalar parameter drift with mean reversion",
+    "entry_points": [
+      "PiecewiseOU",
+      "ParameterModel"
+    ],
+    "guide": "docs/vehicles.md",
+    "tests": [
+      "tests/test_parameters.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.process_noise",
+    "task": "Choose CWCV, CWCA or CWCJ driving noise",
+    "entry_points": [
+      "WhiteNoise",
+      "ProcessNoise"
+    ],
+    "guide": "docs/process-models.md",
+    "tests": [
+      "tests/test_process_noise.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.switching",
+    "task": "Specify mode probabilities, schedules and continuous time transitions",
+    "entry_points": [
+      "FixedTransition",
+      "ScheduledTransition",
+      "ContinuousTimeMarkov",
+      "TransitionModel",
+      "grouped_transition"
+    ],
+    "guide": "docs/imm.md",
+    "tests": [
+      "tests/test_switching.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.switching_config",
+    "task": "Parse switching policies with the switching extra",
+    "entry_points": [
+      "SwitchingConfig"
+    ],
+    "guide": "docs/imm.md",
+    "tests": [
+      "tests/test_switching.py"
+    ]
+  },
+  {
+    "module": "quatops_estimation.verification",
+    "task": "Verify derivatives, replay truth and report NEES and NIS",
+    "entry_points": [
+      "verify_process",
+      "verify_observation",
+      "verify_space",
+      "replay"
+    ],
+    "guide": "docs/verification.md",
+    "tests": [
+      "tests/test_verification.py",
+      "tests/test_replay.py"
+    ]
+  }
+]

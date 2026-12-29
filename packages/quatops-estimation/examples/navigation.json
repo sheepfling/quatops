@@ -1,0 +1,36 @@
+{
+  "modes": [
+    {
+      "name": "coast",
+      "probability": 0.8,
+      "motion": {"kind": "coast"},
+      "driver": "CWCA",
+      "spectral_density": 0.0001
+    },
+    {
+      "name": "braking",
+      "probability": 0.2,
+      "motion": {"kind": "drag", "coefficient": 0.01},
+      "driver": "CWCA",
+      "spectral_density": 0.01,
+      "algorithm": "ckf",
+      "square_root": true
+    }
+  ],
+  "switching": {
+    "policy": {
+      "kind": "dwell",
+      "rows": [
+        {"name": "coast", "seconds": 60, "destinations": [{"name": "braking", "probability": 1}]},
+        {"name": "braking", "seconds": 10, "destinations": [{"name": "coast", "probability": 1}]}
+      ]
+    }
+  },
+  "sensors": {
+    "gyro_density": 0.001,
+    "gyro_walk_std": 0.00001,
+    "position_std": 1.0,
+    "velocity_std": 0.1,
+    "attitude_std": 0.01
+  }
+}

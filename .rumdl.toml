@@ -1,0 +1,4 @@
+[global]
+respect-gitignore = true
+line-length = 80
+extend-enable = ["MD051", "MD057"]
