@@ -36,7 +36,9 @@ class Motor(ProcessModel[np.ndarray, float]):
         return directions
 
 def disturbances(point: np.ndarray, control: float, dt: float) -> NoiseFactor:
-    return NoiseFactor(columns=np.sqrt(dt) * np.diag([0.1 + 0.01 * abs(control), 0.02]))
+    return NoiseFactor(
+        columns=np.sqrt(dt) * np.diag([0.1 + 0.01 * abs(control), 0.02])
+    )
 
 @dataclass(frozen=True, kw_only=True)
 class SpeedReading(Observation[np.ndarray]):

@@ -11,7 +11,8 @@ the basis products in (144–145). To find every mapped identity, including
 the ordered composition check, run this from `packages/quatops`.
 
 ```sh
-python3 -m scripts.core_catalog --find multiply --convention JPL --representation tuple --references
+python3 -m scripts.core_catalog --find multiply --convention JPL \
+  --representation tuple --references
 ```
 
 Each `sola` entry identifies the source page, equation range and expected
@@ -105,6 +106,7 @@ speed on a fixed axis (228–229).
 Run the focused checks from a configured checkout with
 
 ```sh
-.venv/bin/python -m pytest -q tests/test_sola_oracle.py tests/test_matrix_oracle.py tests/test_convention_products.py
+.venv/bin/python -m pytest -q tests/test_sola_oracle.py \
+  tests/test_matrix_oracle.py tests/test_convention_products.py
 python3 -m scripts.ci coverage
 ```

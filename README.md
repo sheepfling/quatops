@@ -11,7 +11,9 @@ flight simulations exercise the quaternion math under noisy, coupled motion.
 | [Qualification](qualification/README.md) | 3.12+ | [Replay IMU, GPS and star-tracker data](qualification/README.md#paired-sensor-replay) and check consistency |
 
 [Swap a vehicle, sensor suite or estimator](qualification/experiments.md) in the research checkout.
-The [road turn](qualification/experiments.md#compare-imm-banks-on-one-drive) takes a few seconds and shows how to change an IMM bank without changing the observations.
+The [road turn](qualification/experiments.md#compare-imm-banks-on-one-drive)
+takes a few seconds and shows how to change an IMM bank without changing the
+observations.
 
 ## Quick start
 
@@ -46,19 +48,22 @@ Search the [JSON catalog](packages/quatops/docs/operations.json) before
 implementing quaternion math. The query needs only the standard library.
 
 ```sh
-python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation numpy --order wxyz --axis last
+python3 -m scripts.core_catalog --find rotate --convention Hamilton \
+  --representation numpy --order wxyz --axis last
 ```
 
-See the [agent guide](llms.txt), [Solà and JPL notes](packages/quatops/references/README.md)
-and [verification guide](packages/quatops/docs/contributing/VERIFICATION.md).
+See the [core documentation](packages/quatops/docs/README.md),
+[agent guide](llms.txt) and [Solà and JPL notes](packages/quatops/references/README.md).
 
 ## Local CI
 
-Run from the repository root. Choose the command for the change.
+Run from the repository root. See the [contributor instructions](AGENTS.md)
+and [verification guide](packages/quatops/docs/contributing/VERIFICATION.md).
 
 | Task | Command |
 |---|---|
 | Check core QuatOps | `python3 -m scripts.ci` |
+| Check all Markdown with mdrepo and rumdl | `python3.12 -m scripts.ci docs` |
 | Check estimator code, tests and examples | `python3.12 -m scripts.ci --package quatops-estimation quick` |
 | [Preview a Shuttle launch and gliding return](qualification/shuttle.md) | `.venv-qualification/bin/python -m qualification.shuttle_report artifacts/shuttle/preview --preview` |
 | [Fly a one-orbit IMU and IMM replay](qualification/README.md#friendship-7-imu-and-imm-comparison) | `.venv-qualification/bin/python -m qualification.friendship_bank` |
@@ -66,7 +71,11 @@ Run from the repository root. Choose the command for the change.
 | Check both wheels in isolation before submission | `python3.12 -m scripts.ci --package quatops-estimation` |
 | Refresh the editable environment and check studies | `python3.12 -m scripts.ci qualification` |
 | Repeat simulation checks | `python3.12 -m scripts.ci qualification quick` |
-| Check both packages and qualification | `python3.12 -m scripts.ci all-packages` |
+| Check Markdown, both packages and qualification | `python3.12 -m scripts.ci all-packages` |
+
+The [Markdown check](packages/quatops/docs/contributing/VERIFICATION.md#check-repository-markdown)
+runs the same command locally and in GitHub Actions. It sets up `.venv-docs`
+automatically. The default core command stays independent of these tools.
 
 Each package has a local `.venv` for development. Only `.venv-qualification`
 installs the IMU simulator. The quick commands reuse their environments. See [qualification](qualification/README.md)

@@ -118,7 +118,7 @@ stores `(0,0,−s,s)`. Merely reordering the Hamilton input to `(0,0,s,s)`
 and reading it as JPL sends +X to −Y. For [SciPy’s scalar-last input](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.from_quat.html),
 convert a JPL `xyzw` value to `(−jx,−jy,−jz,jw)` for the same action.
 
-**Reference guide**
+#### Reference guide
 
 - [Solà, §3.1, Table 2](https://arxiv.org/pdf/1711.02508v1#page=34)
   compares two *passive* convention bundles. The local-to-global and
@@ -268,9 +268,10 @@ normalization:
 
 In particular, `from_wxyz`/`to_wxyz` are validating layout identities in
 `wxyz` modules, and `from_xyzw`/`to_xyzw` are validating layout identities in
-`xyzw` modules. `to_wxyz` and `to_xyzw` return plain tuples in the scalar families and arrays in NumPy, so
-labels cannot imply the wrong field order. Reordering does not convert Hamilton
-to JPL; use the explicit conversion functions above for that.
+`xyzw` modules. `to_wxyz` and `to_xyzw` return plain tuples in the scalar
+families and arrays in NumPy, so labels cannot imply the wrong field
+order. Reordering does not convert Hamilton to JPL. Use the explicit
+conversion functions above for that.
 
 ## Shared operations
 
@@ -592,10 +593,10 @@ rotation errors as a 3×3 matrix. By default it centers on the Markley mean;
 
 NumPy mean and covariance inputs use the sample axis immediately before the
 four quaternion components: `(..., samples, 4)` in trailing layout and
-`(4, ..., samples)` in layout with the coefficient axis at axis 0. Weights have shape
-`(..., samples)` and broadcast over the batch axes. Covariance matrices place
-their two matrix axes last when the coefficient axis is last and first when
-the coefficient axis is at axis 0.
+`(4, ..., samples)` in layout with the coefficient axis at axis 0.
+Weights have shape `(..., samples)` and broadcast over the batch axes.
+Covariance matrices place their two matrix axes last when the coefficient
+axis is last and first when the coefficient axis is at axis 0.
 
 Scalar `random_quaternion(rng=None)` and NumPy
 `random_quaternion(size=None, rng=None)` draw uniform unit quaternions on
@@ -670,8 +671,8 @@ returns `(2, 3, 4)`; rotating `(2, 1, 4)` quaternions by `(1, 3, 3)` vectors
 returns `(2, 3, 3)`. `norm` removes the final axis and yields a NumPy scalar
 for shape `(4,)`. Modules with the coefficient axis at axis 0 apply the same
 rules to remaining batch axes, and `norm` removes the coefficient axis. No
-output memory layout is guaranteed. Array-like inputs must infer a boolean, signed or
-unsigned integer, or real floating dtype. Complex, object (including
+output memory layout is guaranteed. Array-like inputs must infer a boolean,
+signed or unsigned integer, or real floating dtype. Complex, object (including
 `Fraction` or `Decimal`), string, and other dtypes are rejected even when their
 values look real. Values are cast to float64, which can round or underflow;
 conversion to a non-finite float64 raises `ValueError`.
@@ -687,8 +688,9 @@ These are functions on the selected module, not methods on the quaternion
 value. Scalar and typed results are nested tuples; NumPy results are float64
 arrays. For a trailing-axis NumPy input shaped `(..., 4)`, rotation matrices
 have shape `(..., 3, 3)` and multiplication matrices have shape `(..., 4, 4)`.
-For inputs with the coefficient axis at axis 0 `(4, ...)`, these outputs have shapes `(3, 3, ...)`
-and `(4, 4, ...)`. Batch dimensions are preserved, including empty batches.
+For inputs with the coefficient axis at axis 0 `(4, ...)`, these outputs
+have shapes `(3, 3, ...)` and `(4, 4, ...)`. Batch dimensions are
+preserved, including empty batches.
 Matrix input uses the module's native coefficient ordering.
 
 `to_rotation_matrix(q)` implements the active action already used by
@@ -733,16 +735,18 @@ Output axis-angle and rotation-vector angles use a principal range `[0, pi]`.
 Identity uses axis +X and zero angle or the zero RotVec. Canonical quaternion
 sign has `w > 0`; at `w == 0`, the first nonzero x/y/z component is positive
 for Hamilton and negative for JPL, giving the same canonical physical axis.
-Signed zeros in canonical outputs become positive zero. This half-turn tie is exact, without a tolerance. `from_axis_angle`
-treats input `+math.pi` or `-math.pi` as an exact half-turn; `from_rotvec` does
-so when its computed float64 norm equals `math.pi`. Adjacent angle values are
+Signed zeros in canonical outputs become positive zero. This half-turn tie
+is exact, without a tolerance. `from_axis_angle` treats input `+math.pi` or
+`-math.pi` as an exact half-turn. `from_rotvec` does so when its computed
+float64 norm equals `math.pi`. Adjacent angle values are
 not snapped. Scalar and NumPy vector norm calculations can round a near-`pi`
 norm differently by an ulp, so their raw quaternion components can differ at
 this boundary even when the represented rotations agree within rounding.
 `to_axis_angle` can return an angle rounded to `pi` even when the original
-nonzero scalar part means its axis need not satisfy the exact-half-turn sign tie. At extreme axis component
-ratios, the first nonzero component used for the exact-half-turn tie can also
-underflow in the returned axis; sign selection still uses the original input.
+nonzero scalar part means its axis need not satisfy the exact-half-turn
+sign tie. At extreme axis component ratios, the first nonzero component
+used for the exact-half-turn tie can also underflow in the returned axis.
+Sign selection still uses the original input.
 A round trip preserves the rotation only to the extent that the intermediate
 representation can express it, not the raw quaternion components.
 
@@ -769,13 +773,13 @@ a documented double-rounding limit, not a correctly-rounded conversion guarantee
   Both rotation actions are active and right-handed, and `multiply(lhs, rhs)`
   composes rotations so that `rhs` acts first and `lhs` second.
 - Quaternion algebra has no implicit normalization. In particular, `rotate`
-  uses the inverse and accepts any finite nonzero quaternion: nonzero scalar multiples represent
-  the same rotation. Internal scaling limits avoidable overflow without
-  modifying the input or its represented rotation.
+  uses the inverse and accepts any finite nonzero quaternion: nonzero
+  scalar multiples represent the same rotation. Internal scaling limits
+  avoidable overflow without modifying the input or its represented rotation.
 - Operations reject malformed component shapes or counts, non-real or
   non-finite inputs, incompatible broadcast dimensions, and zero quaternions
-  in `normalize`, `inverse`, `divide`, and `rotate` with `ValueError`. One invalid entry
-  rejects a whole NumPy call. `norm` of zero is zero.
+  in `normalize`, `inverse`, `divide`, and `rotate` with `ValueError`. One
+  invalid entry rejects a whole NumPy call. `norm` of zero is zero.
 - Arithmetic that produces a non-finite result raises `OverflowError`. Norm,
   normalization, and inverse use scaled calculations to reduce avoidable
   overflow or underflow; finite underflow and rounding follow floating-point

@@ -1,4 +1,4 @@
-"""Shared environment setup for the Python 3.12 checkout commands."""
+"""Shared environment setup for checkout commands."""
 
 import os
 import subprocess

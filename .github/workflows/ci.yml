@@ -10,6 +10,18 @@ permissions:
   contents: read
 
 jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-markdown.txt
+      - name: Check Markdown with mdrepo and rumdl
+        run: python -m scripts.ci docs
+
   test:
     defaults:
       run:

@@ -1,4 +1,4 @@
-"""Run core checks by default, isolated estimator builds or IMU qualification."""
+"""Run core checks by default, repository docs, estimator builds or qualification."""
 
 import argparse
 import subprocess
@@ -21,6 +21,8 @@ def main(argv: Sequence[str]) -> int:
     args, checks = parser.parse_known_args(argv)
     if "--help" in checks or "-h" in checks:
         print(
+            "Repository documentation (Python 3.10+)\n"
+            "  python -m scripts.ci docs\n"
             "Repository commands (Python 3.12+)\n"
             "  python -m scripts.ci --package quatops-estimation\n"
             "  python -m scripts.ci --package quatops-estimation quick\n"
@@ -32,13 +34,20 @@ def main(argv: Sequence[str]) -> int:
             flush=True,
         )
         return run_core("scripts.ci", ["--help"])
+    if "docs" in checks:
+        if args.package or checks != ["docs"]:
+            parser.error("run docs separately from the repository root")
+        if sys.version_info < (3, 10):
+            parser.error("docs requires Python 3.10+ for mdrepo")
+        return subprocess.call([sys.executable, "-m", "scripts._docs"], cwd=ROOT)
     if "all-packages" in checks:
         if args.package or checks != ["all-packages"]:
             parser.error("run all-packages separately")
         if sys.version_info < (3, 12):
             parser.error("all-packages requires Python 3.12+")
         return (
-            run_core("scripts.ci", [])
+            main(["docs"])
+            or run_core("scripts.ci", [])
             or main(["--package", "quatops-estimation"])
             or main(["qualification"])
         )

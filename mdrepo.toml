@@ -1,0 +1,13 @@
+include = ["*.md", "**/*.md"]
+respect-gitignore = true
+fail-on = "warning"
+
+[links]
+check-case = true
+check-durable-targets = true
+# rumdl checks missing targets and heading fragments.
+check-missing-targets = false
+
+[orphans]
+enabled = true
+roots = ["README.md"]

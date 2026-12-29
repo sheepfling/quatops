@@ -30,7 +30,9 @@ frame, noise, timing and initialization contracts.
 From the repository root, list hybrid filter entry points and their tests.
 
 ```sh
-jq '.[] | select((.algorithms // []) | index("hybrid")) | {module,entry_points,constraint,tests}' packages/quatops-estimation/docs/catalog.json
+jq '.[] | select((.algorithms // []) | index("hybrid")) |
+    {module,entry_points,constraint,tests}' \
+    packages/quatops-estimation/docs/catalog.json
 ```
 
 The catalog is checkout data. Imports and numerical operations never read it.

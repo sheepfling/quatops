@@ -4,14 +4,16 @@
 
 Read the [Python engineering policy](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md)
 before changing source, tests, tooling, typing or public documentation.
-**Keep Python 3.9 for core QuatOps and the shared CLI.** This is an intentional project
-decision. Do not raise it for modernization or ask again during routine work.
-Python 3.12 and 3.15 are the dedicated Numba jobs. The main matrix is 3.9–3.15.
+**Keep Python 3.9 for core QuatOps and the shared CLI.** This is an intentional
+project decision. Do not raise it for modernization or ask again during
+routine work. Python 3.12 and 3.15 are the dedicated Numba jobs.
+The main matrix is 3.9–3.15.
 
 Follow the [import architecture](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md#architecture-and-imports).
 Keep first-party dependencies acyclic. Import at module scope and document
 any operational exception. Never use a late import or a typing guard to
-hide a cycle. Run `packages/quatops/tests/test_import_architecture.py` after import changes.
+hide a cycle. Run `packages/quatops/tests/test_import_architecture.py`
+after import changes.
 
 Apply the [record and copying rules](packages/quatops/docs/contributing/PYTHON_ENGINEERING.md#named-records-collections-and-copying)
 to nested data, test fixtures and scripts as well as return values. Name distinct
@@ -21,10 +23,16 @@ normalization or interoperability requirement it serves.
 
 ## Choose the package
 
+- Run `python3.12 -m scripts.ci docs` from the root for Markdown changes.
+  Link new pages from a reachable guide. Run the owning project's tests
+  for executable examples. See the [Markdown checks](packages/quatops/docs/contributing/VERIFICATION.md#check-repository-markdown).
 - Keep quaternion operations in [QuatOps](packages/quatops/README.md) (Python 3.9+).
   Run `python3 -m scripts.ci --package quatops` or the equivalent default.
 - Keep research filters in [quatops-estimation](packages/quatops-estimation/README.md)
-  (Python 3.12+). Use the [estimator guide](packages/quatops-estimation/llms.txt) and [catalog](packages/quatops-estimation/docs/catalog.json). Keep the estimator local to the research workflow. Only core targets PyPI. Verify both wheels with
+  (Python 3.12+). Use the [estimator guide](packages/quatops-estimation/llms.txt)
+  and [catalog](packages/quatops-estimation/docs/catalog.json). Keep the
+  estimator local to the research workflow. Only core targets PyPI.
+  Verify both wheels with
   `python3.12 -m scripts.ci --package quatops-estimation`.
 - Keep `imu-error-model` external and test-only. Run
   `python3.12 -m scripts.ci qualification` for [sensor studies](qualification/README.md).
@@ -49,8 +57,10 @@ Start with the [task index](packages/quatops/docs/operations.md) or query the ch
 [JSON catalog](packages/quatops/docs/operations.json) from the repository root.
 
 ```sh
-python3 -m scripts.core_catalog --find "compose rotations" --convention Hamilton --representation tuple
-python3 -m scripts.core_catalog --find rotate --convention Hamilton --representation numpy --order wxyz --axis last
+python3 -m scripts.core_catalog --find "compose rotations" \
+  --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find rotate --convention Hamilton \
+  --representation numpy --order wxyz --axis last
 ```
 
 - Check the caller's algebra, coefficient order, component axis and transform

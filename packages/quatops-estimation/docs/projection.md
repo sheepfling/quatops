@@ -67,8 +67,9 @@ models still work with `eskf.predict_motion` for EKF prediction.
   before parameter rows. The bicycle applies it as an interval departure from the
   wheel-derived arc. Drag treats it as additional external acceleration.
 - Supply optional `noise=` on the step for a model-specific discrete
-  covariance in output order, including cross-blocks (6×6 for PV alone). Additional independent `process_noise=` on the predictor uses
-  the same callable interface as IMU prediction. The white-noise kernels
+  covariance in output order, including cross-blocks (6×6 for PV alone).
+  Additional independent `process_noise=` on the predictor uses the same
+  callable interface as IMU prediction. The white-noise kernels
   describe free translation. For disturbances shaped by drag or vehicle
   constraints, discretize them with your model and supply the result once.
 - The filter propagates gyro attitude, bias random walks and all cross-blocks.

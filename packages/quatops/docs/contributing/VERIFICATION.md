@@ -19,7 +19,7 @@ Allow network access for setup and extra time for initial Numba compilation.
 No activation is needed. After edits, run **`python3 -m scripts.ci`** again.
 A successful run ends with `PASS` and exits zero.
 
-Use `packages/quatops` as the working directory throughout this guide. The
+Use `packages/quatops` as the working directory unless specified. The
 repository root also forwards `scripts.ci`, `scripts.core_catalog` and
 `scripts.behavior_contracts` here. Reports and test paths are package-relative.
 
@@ -41,6 +41,30 @@ The [CI workflow](../../../../.github/workflows/ci.yml) uses the same
 preinstalled environment. The default local run uses one interpreter. GitHub
 runs lint, mypy and tests on the Python matrix, strict coverage on 3.12,
 3.13 and 3.15, and Pyright on 3.15.
+
+## Check repository Markdown
+
+From the **repository root**, use Python 3.10 or newer. GitHub Actions runs
+the same command with Python 3.12.
+
+```sh
+python3.12 -m scripts.ci docs
+```
+
+The command creates `.venv-docs`, installs the
+[pinned tools](../../../../requirements-markdown.txt) and checks Markdown
+across the checkout. No activation or global install is needed. Both checks
+run even if one fails. Neither edits the source files.
+
+- [mdrepo](../../../../mdrepo.toml) checks path case, links to ignored
+  files and reachability from the [root README](../../../../README.md).
+  Link new pages from an existing guide and keep targets in the checkout.
+- [rumdl](../../../../.rumdl.toml) checks Markdown style, relative links
+  and heading fragments. Check command continuations when wrapping lines.
+
+`python3.12 -m scripts.ci all-packages` starts with this check and then
+runs the package and qualification suites, including executable examples.
+The standalone core suite still runs on Python 3.9.
 
 ## Check Numba on Python 3.12 and 3.15
 
@@ -71,7 +95,8 @@ rotation in each environment. Run the versions serially on an idle machine.
 
 ```sh
 for version in 3.12 3.15; do
-    .venv-numba-$version/bin/python -m pytest tests/benchmarks/test_public_operations.py \
+    .venv-numba-$version/bin/python -m pytest \
+        tests/benchmarks/test_public_operations.py \
         -m benchmark -k '10k_quatops and not checked' --benchmark-only \
         --benchmark-json=build/numba/$version/benchmarks.json
 done
@@ -134,7 +159,8 @@ background. Neither receives test credit.
 For the reverse lookup, run this without installing NumPy or running tests.
 
 ```sh
-python3 -m scripts.core_catalog --find to_hamilton --representation numpy --order xyzw --axis first --references
+python3 -m scripts.core_catalog --find to_hamilton --representation numpy \
+  --order xyzw --axis first --references
 ```
 
 - `source`, `url`, `first`, `last`, `section` and `page` locate the published
@@ -160,7 +186,10 @@ share one test. Read `scope` for the property and its limits.
 To find the JPL implementations checked against equation 189, run
 
 ```sh
-jq '.sola[] | select((.first|tonumber) <= 189 and (.last|tonumber) >= 189 and .convention == "JPL") | [.module,.operation,.status]' build/core-coverage/coverage.json
+jq '.sola[] |
+    select((.first|tonumber) <= 189 and (.last|tonumber) >= 189 and
+           .convention == "JPL") |
+    [.module,.operation,.status]' build/core-coverage/coverage.json
 ```
 
 ### Behavioral verification
@@ -180,7 +209,9 @@ To inspect measured results, filter `behaviors.csv` by `operation = rotate`,
 `convention = JPL` and `axis = first`, or query the JSON.
 
 ```sh
-jq '.behaviors[] | select(.operation == "rotate" and .convention == "JPL" and .axis == "first")' build/core-coverage/coverage.json
+jq '.behaviors[] |
+    select(.operation == "rotate" and .convention == "JPL" and
+           .axis == "first")' build/core-coverage/coverage.json
 jq '{unreviewed, verification_exit, pytest_exit, dependencies}' build/core-coverage/coverage.json
 ```
 
@@ -210,7 +241,8 @@ suites. For example, `algebra.overflow` expands to `norm.overflow` and other
 operation-specific IDs. Duplicate requirements fail expansion. The family suites
 compare expanded IDs against independent parameter lists. Dispatch checks
 also compare the inventory against canonical NumPy pairs and the core kernel
-set. Keep checks in test helpers and verification tooling. Never load the registry in a runtime backend.
+set. Keep checks in test helpers and verification tooling. Never load
+the registry in a runtime backend.
 
 ### Query acceleration by operation and layout
 
@@ -220,9 +252,12 @@ The `kernels` field lists expected dispatcher names separated by spaces.
 A passing dispatch case confirms the calls actually occurred.
 
 ```sh
-jq '.behaviors[] | select(.variant == "dispatch" and .operation == "conjugate") |
+jq '.behaviors[] |
+    select(.variant == "dispatch" and .operation == "conjugate") |
     {module, batch_size, route, kernels, status}' build/core-coverage/coverage.json
-jq '.behaviors[] | select(.batch_size != "" and .route == "fallback" and .status != "passed")' build/core-coverage/coverage.json
+jq '.behaviors[] |
+    select(.batch_size != "" and .route == "fallback" and
+           .status != "passed")' build/core-coverage/coverage.json
 ```
 
 The registry's `dispatch` section defines one packed workload per canonical

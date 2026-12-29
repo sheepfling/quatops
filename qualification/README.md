@@ -18,8 +18,9 @@ python3.12 -m scripts.ci qualification quick
 ```
 
 This creates `.venv-qualification` on first use and runs simulation lint,
-type checks and tests. Repeat without reinstalling. After changing dependencies use
-`python3.12 -m scripts.ci qualification` to refresh the environment.
+type checks and tests. Repeat without reinstalling. After changing
+dependencies use `python3.12 -m scripts.ci qualification` to refresh
+the environment.
 On Windows use `.venv-qualification\Scripts\python.exe` in the commands below.
 
 | Change | Focused test after setup |
@@ -56,7 +57,8 @@ per instrument. Use a fresh directory for each capture. Rerun just
 source .venv-qualification/bin/activate
 for sensor in hg1700ag58 ICM-42688-P
 do
-    python -m qualification.rotation_flight "artifacts/rot80-$sensor" --profile "$sensor" --workers 4
+    python -m qualification.rotation_flight "artifacts/rot80-$sensor" \
+        --profile "$sensor" --workers 4
     python -m qualification.rotation_report "artifacts/rot80-$sensor"
 done
 ```
@@ -87,19 +89,22 @@ for sensor in hg1700ag58 ICM-42688-P
 do
     for seed in 81890 81891
     do
-        python -m qualification.rotation_flight "artifacts/rot80-$sensor-$seed" \
+        python -m qualification.rotation_flight \
+            "artifacts/rot80-$sensor-$seed" \
             --profile "$sensor" --seed "$seed" --workers 4
     done
     for seed in 81889 81890 81891
     do
         trace="artifacts/flight80/$seed-$sensor-10-standard.npz"
-        python -m qualification.friendship_bank --profile "$sensor" --seed "$seed" \
-            --hz 10 --powered --lifting --inflation-s 5 --canopy-stress combined \
+        python -m qualification.friendship_bank \
+            --profile "$sensor" --seed "$seed" --hz 10 --powered --lifting \
+            --inflation-s 5 --canopy-stress combined \
             --blind --early-entry --entry-models both --profile-noise \
             --adaptive-intervals --estimate-inflation --coupled-canopy \
             --canopy-noise 1e-5 --canopy-force-floor 0.003 --trace "$trace"
     done
-    python -m qualification.flight_plots artifacts/flight80/818{89,90,91}-"$sensor"-10-standard.npz \
+    python -m qualification.flight_plots \
+        artifacts/flight80/818{89,90,91}-"$sensor"-10-standard.npz \
         --rotation "artifacts/rot80-$sensor" \
         --rotation "artifacts/rot80-$sensor-81890" \
         --rotation "artifacts/rot80-$sensor-81891" \
@@ -131,9 +136,9 @@ and 15.13 on ICM. For ICM seed 81891, attitude RMS fell from 158.47°
 to 9.06° across the first-fix windows, with rate NEES about 4,957 in
 the recovery window. On the same seed the joint navigation IMM achieved
 1.19° and 0.19° in the corresponding windows. This outlier changes the
-interpretation of the single-seed result. Inspect tracker acquisition before tuning a global
-noise multiplier. This study tests three sensor realizations on one
-synthetic trajectory.
+interpretation of the single-seed result. Inspect tracker acquisition
+before tuning a global noise multiplier. This study tests three sensor
+realizations on one synthetic trajectory.
 
 ### Compare angular predictors in coupled navigation
 
@@ -212,10 +217,12 @@ sensor=ICM-42688-P
 root="artifacts/review-input/$sensor"
 for seed in 81889 81890 81891
 do
-    python -m qualification.rotation_flight "$root/$seed" --coupled --correct-gain \
+    python -m qualification.rotation_flight "$root/$seed" \
+        --coupled --correct-gain \
         --profile "$sensor" --seed "$seed" --workers 4
 done
-python -m qualification.flight_review "$root/81889" "$root/81890" "$root/81891" \
+python -m qualification.flight_review "$root/81889" \
+  "$root/81890" "$root/81891" \
     --output "artifacts/review/$sensor" --trials 32 --workers 3
 ```
 
@@ -261,7 +268,8 @@ do
 done
 python -m qualification.rotation_report "$out/81889" \
     --additional "$out/81890" --additional "$out/81891"
-python -m qualification.flight_benchmark "$out/81889" "$out/81890" "$out/81891" \
+python -m qualification.flight_benchmark "$out/81889" \
+  "$out/81890" "$out/81891" \
     --output "$out"
 ```
 
@@ -422,9 +430,12 @@ either sensitivity command to validate and reuse existing traces.
 source .venv-qualification/bin/activate
 mkdir -p artifacts
 python -m qualification.imu_sensitivity artifacts/imu-grid --workers 4 > artifacts/imu-grid.json
-python -m qualification.imu_sensitivity artifacts/imu-calibrated --matched-consumer --workers 4 > artifacts/imu-calibrated.json
+python -m qualification.imu_sensitivity artifacts/imu-calibrated \
+  --matched-consumer --workers 4 > artifacts/imu-calibrated.json
 python -m qualification.navigation_scores artifacts/imu-grid/*.npz
-python -m qualification.flight_plots artifacts/imu-calibrated/81889-ICM-42688-P-10-tracker-gap.npz --output artifacts/imu-calibrated/plots
+python -m qualification.flight_plots \
+  artifacts/imu-calibrated/81889-ICM-42688-P-10-tracker-gap.npz \
+  --output artifacts/imu-calibrated/plots
 ```
 
 The 18-run grid holds HG1700AG58 calibration fixed, including the initial
@@ -465,8 +476,12 @@ variance require profile noise. Older archives omit the integration page.
 ### Compare entry eligibility
 
 ```sh
-python -m qualification.canopy_ensemble artifacts/entry-control --seed 129 --blocks 8 --case combined --stratified-canopy --coupled-canopy --workers 4 > artifacts/entry-control.json
-python -m qualification.canopy_ensemble artifacts/early-entry --seed 129 --blocks 8 --case combined --stratified-canopy --coupled-canopy --workers 4 --early-entry > artifacts/early-entry.json
+python -m qualification.canopy_ensemble artifacts/entry-control --seed 129 \
+  --blocks 8 --case combined --stratified-canopy --coupled-canopy \
+  --workers 4 > artifacts/entry-control.json
+python -m qualification.canopy_ensemble artifacts/early-entry --seed 129 \
+  --blocks 8 --case combined --stratified-canopy --coupled-canopy --workers 4 \
+  --early-entry > artifacts/early-entry.json
 ```
 
 The control admits atmospheric models below 150 km. With `--early-entry`,
@@ -484,7 +499,8 @@ chi-square reference levels.
 After the quick setup above, run the [paired comparison](attitude_ensemble.py).
 
 ```sh
-.venv-qualification/bin/python -m qualification.attitude_ensemble --seed 41 --trials 64
+.venv-qualification/bin/python -m qualification.attitude_ensemble \
+  --seed 41 --trials 64
 ```
 
 Use `--first-trial 7 --trials 1` to replay trial 7. The four predictors
@@ -509,9 +525,12 @@ Run [orientation stress](orientation_stress.py) after the quick setup. Each
 JSON line describes one condition. Repeat any selector to include more cases.
 
 ```sh
-.venv-qualification/bin/python -m qualification.orientation_stress --case start --angle 180 --trials 2
-.venv-qualification/bin/python -m qualification.orientation_stress --trials 8 > orientation.jsonl
-.venv-qualification/bin/python -m qualification.orientation_stress --algorithm ekf --trials 64 > acquisition.jsonl
+.venv-qualification/bin/python -m qualification.orientation_stress \
+  --case start --angle 180 --trials 2
+.venv-qualification/bin/python -m qualification.orientation_stress \
+  --trials 8 > orientation.jsonl
+.venv-qualification/bin/python -m qualification.orientation_stress \
+  --algorithm ekf --trials 64 > acquisition.jsonl
 ```
 
 The six-state MEKF tracks Hamilton body-to-world attitude and constant gyro
@@ -569,9 +588,12 @@ across conditions within each study. The short regression suite runs in CI.
 
 ```sh
 .venv-qualification/bin/python -m pytest -q qualification/tests/test_reconstruction.py
-.venv-qualification/bin/python -m qualification.vector_stress --seed 2027 --trials 32
-.venv-qualification/bin/python -m qualification.vector_stress --case drift --drift-s 3600 --trials 4
-.venv-qualification/bin/python -m qualification.coupled_stress --seed 2027 --trials 32
+.venv-qualification/bin/python -m qualification.vector_stress \
+  --seed 2027 --trials 32
+.venv-qualification/bin/python -m qualification.vector_stress \
+  --case drift --drift-s 3600 --trials 4
+.venv-qualification/bin/python -m qualification.coupled_stress \
+  --seed 2027 --trials 32
 ```
 
 Start from a random SciPy rotation. A static accelerometer sees world up
@@ -655,9 +677,12 @@ synthetic baseline above. After quick setup, run from the repository root.
 
 ```sh
 .venv-qualification/bin/python -m qualification.coupled_stress --list-profiles
-.venv-qualification/bin/python -m qualification.coupled_stress --profile ideal --profile hg9900 --case gated
-.venv-qualification/bin/python -m qualification.coupled_stress --all-profiles --trials 4 --seed 2027
-.venv-qualification/bin/python -m qualification.coupled_stress --all-profiles --native-rate --case gated --trials 1
+.venv-qualification/bin/python -m qualification.coupled_stress \
+  --profile ideal --profile hg9900 --case gated
+.venv-qualification/bin/python -m qualification.coupled_stress \
+  --all-profiles --trials 4 --seed 2027
+.venv-qualification/bin/python -m qualification.coupled_stress \
+  --all-profiles --native-rate --case gated --trials 1
 ```
 
 Each JSON line identifies the simulator version, packaged resource, nominal
@@ -708,7 +733,8 @@ if needed and reuses it on later runs. Setup messages go to stderr so a
 redirected JSON report stays readable.
 
 ```sh
-python3.12 -m scripts.ci fusion --scenario fault --method imm --seed 47 --trial 7 --table
+python3.12 -m scripts.ci fusion --scenario fault --method imm --seed 47 \
+  --trial 7 --table
 ```
 
 Check the outage from 0.6 to 1.2 seconds, then the GPS spike at 1.5 s.
@@ -721,7 +747,8 @@ updates at that time. They are unavailable to the estimator.
 To compare a change with a reference method, repeat the selectors.
 
 ```sh
-python3.12 -m scripts.ci fusion --scenario wide --scenario aligned --method ekf --method hybrid --seed 47 --trials 8 --table
+python3.12 -m scripts.ci fusion --scenario wide --scenario aligned \
+  --method ekf --method hybrid --seed 47 --trials 8 --table
 ```
 
 The table prints a replay command for the largest **terminal** position
@@ -923,7 +950,8 @@ model. The simulator is only required for qualification. On Windows substitute
 ```sh
 python3.12 -m scripts.ci qualification
 .venv-qualification/bin/python packages/quatops-estimation/examples/demo.py
-.venv-qualification/bin/python -m qualification.imu_consistency --seed 47 --trials 100 --steps 100
+.venv-qualification/bin/python -m qualification.imu_consistency \
+  --seed 47 --trials 100 --steps 100
 ```
 
 The command prints JSON. Redirect it to a local file to compare runs.
@@ -1070,10 +1098,15 @@ continues to select Solà and Van Loan.
 
 ```sh
 .venv-qualification/bin/python -m qualification.imu_consistency --method all --timing
-.venv-qualification/bin/python -m qualification.imu_consistency --method all --dt 0.1 --steps 20
-.venv-qualification/bin/python -m qualification.imu_consistency --method all --rate-scale 10
-.venv-qualification/bin/python -m qualification.imu_consistency --method all --jitter 0.3
-.venv-qualification/bin/python -m qualification.imu_consistency --method all --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 --trials 1000 --seed 2026
+.venv-qualification/bin/python -m qualification.imu_consistency \
+  --method all --dt 0.1 --steps 20
+.venv-qualification/bin/python -m qualification.imu_consistency \
+  --method all --rate-scale 10
+.venv-qualification/bin/python -m qualification.imu_consistency \
+  --method all --jitter 0.3
+.venv-qualification/bin/python -m qualification.imu_consistency \
+  --method all --dt 0.1 --steps 20 --rate-scale 10 --jitter 0.3 \
+  --trials 1000 --seed 2026
 ```
 
 - `dt` is nominal. Each jittered interval is uniform between
@@ -1113,7 +1146,8 @@ The qualification command installs the performance extra. The
 default demo and `--method all` continue to work without Numba.
 
 ```sh
-.venv-qualification/bin/python -m qualification.imu_consistency --method all --include-numba --timing
+.venv-qualification/bin/python -m qualification.imu_consistency \
+  --method all --include-numba --timing
 .venv-qualification/bin/python -m qualification.imu_consistency --method numba --timing
 ```
 
@@ -1130,7 +1164,8 @@ with a new cache directory. The first run populates it. Compare
 ```sh
 cache_dir=$(mktemp -d)
 for pass in 1 2; do
-    NUMBA_CACHE_DIR="$cache_dir" .venv-qualification/bin/python -m qualification.imu_consistency \
+    NUMBA_CACHE_DIR="$cache_dir" \
+        .venv-qualification/bin/python -m qualification.imu_consistency \
         --method numba --timing --trials 1 --steps 1
 done
 ```
@@ -1148,8 +1183,10 @@ root.
 ```sh
 python3.12 -m scripts.ci qualification
 mkdir -p build/imu
-.venv-qualification/bin/python -m qualification.mekf_qualification --trials 50 --seed 2027 > build/imu/qualification.json
-.venv-qualification/bin/python -m qualification.mekf_qualification --case low_rate --seconds 3600 --trials 1 > build/imu/hour.json
+.venv-qualification/bin/python -m qualification.mekf_qualification \
+  --trials 50 --seed 2027 > build/imu/qualification.json
+.venv-qualification/bin/python -m qualification.mekf_qualification \
+  --case low_rate --seconds 3600 --trials 1 > build/imu/hour.json
 ```
 
 Use `--case` for one scenario and `--method` for one prediction method.
@@ -1196,7 +1233,8 @@ Gyro noise is sampled on each rate's own grid.
 Run this from the repository root after `python3.12 -m scripts.ci qualification`.
 
 ```sh
-.venv-qualification/bin/python -m qualification.mekf_qualification --check --trials 50 --seed 2027
+.venv-qualification/bin/python -m qualification.mekf_qualification \
+  --check --trials 50 --seed 2027
 ```
 
 With `--check`, JSON includes `reports`, individual `checks` and a suite
@@ -1268,13 +1306,15 @@ sensor model or changing the aiding schedule.
 After `python3.12 -m scripts.ci qualification`, run
 
 ```sh
-.venv-qualification/bin/python -m qualification.filter_methods --trials 100 --seed 2027
+.venv-qualification/bin/python -m qualification.filter_methods \
+  --trials 100 --seed 2027
 ```
 
 The [benchmark](filter_methods.py) uses the same random draws for all eight
-combinations of EKF, CKF, UKF and hybrid prediction with full and factored storage. Each
-independent trial begins with noisy navigation coordinates and known VTC
-coefficients. It predicts 100 ms of planar turning flight from 24 m/s, then
+combinations of EKF, CKF, UKF and hybrid prediction with full and
+factored storage. Each independent trial begins with noisy navigation
+coordinates and known VTC coefficients. It predicts 100 ms of planar
+turning flight from 24 m/s, then
 observes body velocity with independent 0.1 m/s noise per axis. The body
 orientation is fixed in truth. Analytic speed and heading supply the
 reference velocity. The EKF observation uses centered differences.
@@ -1326,7 +1366,8 @@ to retain the results.
 
 ```sh
 python3.12 -m scripts.ci qualification
-.venv-qualification/bin/python -m qualification.motion_comparison --trials 100 --seed 2027 --outage-seconds 2
+.venv-qualification/bin/python -m qualification.motion_comparison \
+  --trials 100 --seed 2027 --outage-seconds 2
 ```
 
 Each trial shares one initial navigation estimate, 10 Hz gyro stream and
@@ -1383,8 +1424,10 @@ on the estimate and IMU loads. The default uses the reference schedule.
 
 ```sh
 .venv-qualification/bin/python -m qualification.friendship_bank
-.venv-qualification/bin/python -m qualification.friendship_bank --algorithm hybrid --square-root
-.venv-qualification/bin/python -m qualification.friendship_bank --matrix --seed 41 > /tmp/flight-bank.jsonl
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --algorithm hybrid --square-root
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --matrix --seed 41 > /tmp/flight-bank.jsonl
 .venv-qualification/bin/python -m qualification.friendship_bank --orbits 3
 .venv-qualification/bin/python -m qualification.friendship_bank --profile ADIS16470
 ```
@@ -1403,8 +1446,11 @@ and reports as the prescribed baseline. These are synthetic vehicle and
 guidance parameters. The experiment does not reproduce Mercury telemetry.
 
 ```sh
-.venv-qualification/bin/python -m qualification.friendship_bank --powered --lifting --inflation-s 5 --entry-models both --profile-noise --blind --trace artifacts/powered/41.npz
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/powered/41.npz --output artifacts/powered/plots
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --powered --lifting --inflation-s 5 --entry-models both --profile-noise \
+  --blind --trace artifacts/powered/41.npz
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/powered/41.npz --output artifacts/powered/plots
 ```
 
 Start with `trajectory.png`, `powered.png` and `competition.png`. To compare
@@ -1484,7 +1530,8 @@ for seed in 41 42 43 44; do
     --inflation-s 5 --estimate-inflation --seed "$seed" \
     --trace "artifacts/opening/$seed.npz" > "artifacts/opening/$seed.json"
 done
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/opening/4*.npz --output artifacts/opening/plots
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/opening/4*.npz --output artifacts/opening/plots
 ```
 
 Open `deployment.png` to see the handoff, estimated drag, acceleration
@@ -1577,7 +1624,8 @@ for seed in 43 44; do
       --seed "$seed" --trace "$out.npz" > "$out.json"
   done
 done
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/canopy-fit/43-2.npz --output artifacts/canopy-fit/plots
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/canopy-fit/43-2.npz --output artifacts/canopy-fit/plots
 ```
 
 Open `canopy-consistency.png` for interval lengths and six-component
@@ -1662,7 +1710,9 @@ for seed in 43 44; do
       --canopy-stress "$case" --seed "$seed" --trace "$out.npz" > "$out.json"
   done
 done
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/canopy-stress/43-combined.npz --output artifacts/canopy-stress/plots
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/canopy-stress/43-combined.npz \
+  --output artifacts/canopy-stress/plots
 ```
 
 For disturbed traces, `canopy-motion.png` compares east and north velocity
@@ -1714,9 +1764,9 @@ transfers carry the 15-state navigation marginal and initialize the
 destination parameters afresh. The wind and oscillating modes start with
 horizontal ground velocity as the wind estimate and 1.5 m/s independent
 slip uncertainty per axis. The navigation covariance and its cross terms
-with the new wind estimate propagate through that initialization. Phase switching allocates
-canopy mass before splitting it over hypotheses. Adding the opening mode
-does not increase total canopy prior mass.
+with the new wind estimate propagate through that initialization. Phase
+switching allocates canopy mass before splitting it over hypotheses.
+Adding the opening mode does not increase total canopy prior mass.
 
 The wind-rate model integrates a local trend with interval noise. Wind
 and rate innovations have standard deviations of 0.025 m/s and 0.08 m/s²
@@ -1746,7 +1796,9 @@ for seed in 43 44; do
       --canopy-stress "$case" --seed "$seed" --trace "$out.npz" > "$out.json"
   done
 done
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/canopy-models/43-combined.npz --output artifacts/canopy-models/plots
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/canopy-models/43-combined.npz \
+  --output artifacts/canopy-models/plots
 ```
 
 Open `canopy-models.png` for mode probabilities, wind and swing estimates.
@@ -1822,7 +1874,8 @@ mkdir -p artifacts
   artifacts/can-holdbase --seed 128 --blocks 8 --workers 4 \
   > artifacts/can-holdbase.json
 .venv-qualification/bin/python -m qualification.canopy_ensemble \
-  artifacts/can-holdadaptive --seed 128 --blocks 8 --workers 4 --adaptive-canopy \
+  artifacts/can-holdadaptive --seed 128 --blocks 8 \
+  --workers 4 --adaptive-canopy \
   > artifacts/can-holdadaptive.json
 ```
 
@@ -2027,7 +2080,8 @@ with open("artifacts/can-longcue.json") as f:
   --powered --lifting --entry-models both --profile-noise --blind \
   --estimate-inflation --adaptive-intervals --inflation-s 8.08 \
   --canopy-noise 1e-5 --canopy-force-floor 0.003 --coupled-canopy \
-  --canopy-stress combined --seed 86821 --canopy-profile artifacts/profile.json \
+  --canopy-stress combined --seed 86821 \
+  --canopy-profile artifacts/profile.json \
   --trace artifacts/can-grid-replay.npz
 ```
 
@@ -2067,8 +2121,11 @@ Start with a continuous one-orbit replay. The original default remains
 scheduled CSAC with ballistic entry and instantaneous canopy deployment.
 
 ```sh
-.venv-qualification/bin/python -m qualification.friendship_bank --entry-models both --lifting --inflation-s 5 --blind --profile-noise --trace artifacts/lift.npz
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/lift.npz --output artifacts/lifting
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --entry-models both --lifting --inflation-s 5 --blind \
+  --profile-noise --trace artifacts/lift.npz
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/lift.npz --output artifacts/lifting
 ```
 
 Open `competition.png` for family probabilities and the three estimated
@@ -2091,9 +2148,9 @@ trace path. To compare families on the same sensor history, vary only
   speed schedule of amplitude 1.05 rad. Lift/drag reaches 0.22 above
   2 km/s and fades smoothly to zero at 800 m/s. `--inflation-s` ramps
   drag from capsule to canopy with a cubic smoothstep. Neither schedule
-  is supplied to the filter. These are synthetic loads. Without `--powered`, the attitude
-  remains scripted independently of the bank command, ascent prescribed
-  and orbit circular and equatorial.
+  is supplied to the filter. These are synthetic loads. Without
+  `--powered`, the attitude remains scripted independently of the bank
+  command, ascent prescribed and orbit circular and equatorial.
 - **Sensor gates.** With `--blind`, blocks may span phase boundaries.
   Start with five samples at 10 Hz. Split between consecutive readings
   if their force magnitudes differ by more than 1 m/s² and the smaller
@@ -2141,8 +2198,10 @@ depends on the simulator or plotting library.
 
 ```sh
 .venv-qualification/bin/python -m pip install -r qualification/requirements.txt
-.venv-qualification/bin/python -m qualification.friendship_bank --profile-noise --trace artifacts/flight.npz
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/flight.npz --output artifacts/plots
+.venv-qualification/bin/python -m qualification.friendship_bank \
+  --profile-noise --trace artifacts/flight.npz
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/flight.npz --output artifacts/plots
 ```
 
 For the rotational appendix see [Generate a combined flight report](#generate-a-combined-flight-report).
@@ -2165,9 +2224,11 @@ The renderer checks seed uniqueness, configuration and timeline alignment.
 
 ```sh
 for seed in $(seq 41 48); do
-    .venv-qualification/bin/python -m qualification.friendship_bank --profile-noise --seed "$seed" --trace "artifacts/ensemble/$seed.npz"
+    .venv-qualification/bin/python -m qualification.friendship_bank \
+        --profile-noise --seed "$seed" --trace "artifacts/ensemble/$seed.npz"
 done
-.venv-qualification/bin/python -m qualification.flight_plots artifacts/ensemble/*.npz --output artifacts/ensemble/plots
+.venv-qualification/bin/python -m qualification.flight_plots \
+  artifacts/ensemble/*.npz --output artifacts/ensemble/plots
 ```
 
 #### Reading the trace
@@ -2218,10 +2279,11 @@ The bank shares initialization, sensor streams and outage rules with
 the [single ESKF](#continuous-friendship-7-imu-reconstruction). Each method
 uses the same seeded history. The bank composes bias-corrected body rotations
 in order and rotates each accelerometer increment into the block's starting
-axes. The scheduled bank predicts once per second and in half-second blocks under canopy
-at the default rate. In scheduled runs partial blocks are flushed at every phase boundary.
-Aiding uses the first block endpoint reaching each deadline, so fix times
-can differ from the single ESKF. By default the equivalent held rate and force
+axes. The scheduled bank predicts once per second and in half-second
+blocks under canopy at the default rate. In scheduled runs partial blocks
+are flushed at every phase boundary. Aiding uses the first block endpoint
+reaching each deadline, so fix times can differ from the single ESKF.
+By default the equivalent held rate and force
 approximate the block dynamics. Noise uses the block duration and omits
 preintegration cross-correlations.
 
@@ -2304,7 +2366,8 @@ Repeat the paired one-orbit EKF study at 10 Hz from the repository root.
 ```sh
 for seed in $(seq 41 64); do
     .venv-qualification/bin/python -m qualification.friendship_bank --seed "$seed"
-    .venv-qualification/bin/python -m qualification.friendship_bank --seed "$seed" --profile-noise
+    .venv-qualification/bin/python -m qualification.friendship_bank \
+        --seed "$seed" --profile-noise
 done > /tmp/paired-flights.jsonl
 ```
 
@@ -2345,7 +2408,8 @@ retrofire, entry and parachute descent. Use three orbits for endurance.
 
 ```sh
 .venv-qualification/bin/python -m qualification.friendship_imu
-.venv-qualification/bin/python -m qualification.friendship_imu --orbits 3 --hz 10 --profile hg1700ag58 --seed 41
+.venv-qualification/bin/python -m qualification.friendship_imu \
+  --orbits 3 --hz 10 --profile hg1700ag58 --seed 41
 ```
 
 The default samples the packaged HG1700AG58 estimate at 10 Hz with
@@ -2402,7 +2466,8 @@ truncate the scheduled orbital outages and change subsequent sensor draws.
 
 ```sh
 .venv-qualification/bin/python -m qualification.friendship --orbits 1
-.venv-qualification/bin/python -m qualification.friendship_ensemble --orbits 1 --case continuous --trials 1
+.venv-qualification/bin/python -m qualification.friendship_ensemble \
+  --orbits 1 --case continuous --trials 1
 ```
 
 ## Synthetic Friendship 7 replay
@@ -2462,8 +2527,10 @@ Run the [ensemble](friendship_ensemble.py) from the same checkout.
 The second command reproduces just pair 1 (zero-based).
 
 ```sh
-.venv-qualification/bin/python -m qualification.friendship_ensemble --seed 41 --trials 4
-.venv-qualification/bin/python -m qualification.friendship_ensemble --seed 41 --first-trial 1 --trials 1
+.venv-qualification/bin/python -m qualification.friendship_ensemble \
+  --seed 41 --trials 4
+.venv-qualification/bin/python -m qualification.friendship_ensemble \
+  --seed 41 --first-trial 1 --trials 1
 ```
 
 Both arms run the full flight with independent random streams for the IMU,
@@ -2594,8 +2661,9 @@ the configured factor. Estimated values are conditional on the canopy
 mode. Navigation errors use the fused estimate. `outside_s` counts time
 outside the assumed band, which can be justified when truth moves.
 
-The three original baselines used seed 41, indices 0–7, 72 complete flights. Each row compares mean
-position RMSE in meters and mean joint position/velocity NEES at 120 s.
+The three original baselines used seed 41, indices 0–7, 72 complete
+flights. Each row compares mean position RMSE in meters and mean joint
+position/velocity NEES at 120 s.
 
 | Profile | Fixed RMSE | Constant RMSE | OU RMSE | Fixed NEES | Constant NEES | OU NEES |
 |---|---:|---:|---:|---:|---:|---:|
@@ -2624,7 +2692,8 @@ and `imm` on the same varied flights. To compare nominal and varied
 returns under the IMM alone, use the following command.
 
 ```sh
-.venv-qualification/bin/python -m qualification.friendship_ensemble --drag imm --seed 41 --trials 1
+.venv-qualification/bin/python -m qualification.friendship_ensemble \
+  --drag imm --seed 41 --trials 1
 ```
 
 The IMM uses three hypotheses for capsule drag and three for canopy
@@ -2688,12 +2757,15 @@ so pass the study settings explicitly.
 
 ```sh
 py=.venv-qualification/bin/python
-"$py" -m qualification.friendship_ensemble --case continuous --seed 1907 --trials 24 > /tmp/continuous.json
+"$py" -m qualification.friendship_ensemble --case continuous --seed 1907 \
+  --trials 24 > /tmp/continuous.json
 for case in discrete continuous slow sparse low-noise; do
-  "$py" -m qualification.friendship_ensemble --case "$case" --seed 1907 --trials 6 > "/tmp/matched-$case.json"
+  "$py" -m qualification.friendship_ensemble --case "$case" --seed 1907 \
+      --trials 6 > "/tmp/matched-$case.json"
 done
 "$py" -m qualification.filter_methods --seed 1907 --trials 256 --allocations
-"$py" -m qualification.fusion --scenario outage --scenario fault --trials 12 --seed 1907 --table
+"$py" -m qualification.fusion --scenario outage --scenario fault --trials 12 \
+  --seed 1907 --table
 ```
 
 The 24 independent continuous-time flights detected all four
@@ -2750,7 +2822,8 @@ measurements. Full-state NEES means ranged from 15.704 to 17.106
 After [quick setup](#everyday-development), replay three synthetic laps.
 
 ```sh
-.venv-qualification/bin/python -m qualification.orbital_coast --seed 41 --trials 64
+.venv-qualification/bin/python -m qualification.orbital_coast \
+  --seed 41 --trials 64
 ```
 
 The [study](orbital_coast.py) adapts the 7,000 km semimajor axis,
@@ -2790,7 +2863,8 @@ The second produces a local JSON report for analysis.
 
 ```sh
 .venv-qualification/bin/python -m qualification.aerospace_benchmark --trials 1 --table
-.venv-qualification/bin/python -m qualification.aerospace_benchmark --trials 64 --seed 2027 > aerospace.json
+.venv-qualification/bin/python -m qualification.aerospace_benchmark \
+  --trials 64 --seed 2027 > aerospace.json
 ```
 
 Replay one history with `--seed 2027 --first-trial 7 --trials 1 --table`.
@@ -2884,7 +2958,8 @@ to the constant-coefficient assumption and the imposed load switches.
 After running `python3.12 -m scripts.ci qualification`, run
 
 ```sh
-.venv-qualification/bin/python -m qualification.aerospace_imm --seed 2027 --trials 100
+.venv-qualification/bin/python -m qualification.aerospace_imm \
+  --seed 2027 --trials 100
 ```
 
 The [study](aerospace_imm.py) compares CSAC, flow-relative CVAC and their
@@ -2946,8 +3021,10 @@ streams control initial errors, IMU errors and external aiding.
 
 ```sh
 python3.12 -m scripts.ci qualification
-.venv-qualification/bin/python -m qualification.eskf_qualification --method sola --seed 2028 --trials 1000
-.venv-qualification/bin/python -m qualification.eskf_qualification --method van_loan --seed 2028 --trials 1000
+.venv-qualification/bin/python -m qualification.eskf_qualification \
+  --method sola --seed 2028 --trials 1000
+.venv-qualification/bin/python -m qualification.eskf_qualification \
+  --method van_loan --seed 2028 --trials 1000
 ```
 
 The [study](eskf_qualification.py) starts at rest and integrates constant
@@ -2995,8 +3072,12 @@ runs. During the outage the simulation still draws position and velocity
 measurements but withholds both from the filter.
 
 ```sh
-.venv-qualification/bin/python -m qualification.eskf_qualification --motion ramp --seconds 60 --outage-seconds 30 --seed 2029 --trials 50
-.venv-qualification/bin/python -m qualification.eskf_qualification --motion ramp --seconds 60 --outage-seconds 30 --seed 2029 --trials 50 --prior-std 0.1
+.venv-qualification/bin/python -m qualification.eskf_qualification \
+  --motion ramp --seconds 60 --outage-seconds 30 \
+  --seed 2029 --trials 50
+.venv-qualification/bin/python -m qualification.eskf_qualification \
+  --motion ramp --seconds 60 --outage-seconds 30 --seed 2029 \
+  --trials 50 --prior-std 0.1
 ```
 
 The outage is centered to the nearest IMU tick, rounding down at a tie.

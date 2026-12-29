@@ -64,8 +64,10 @@ Start with the [task index](https://github.com/sheepfling/quatops/blob/main/pack
 with standard Python. These queries work before installation.
 
 ```sh
-python3 -m scripts.core_catalog --find "rotate a vector" --convention Hamilton --representation tuple
-python3 -m scripts.core_catalog --find interpolate --convention Hamilton --representation numpy --order wxyz --axis last
+python3 -m scripts.core_catalog --find "rotate a vector" \
+  --convention Hamilton --representation tuple
+python3 -m scripts.core_catalog --find interpolate --convention Hamilton \
+  --representation numpy --order wxyz --axis last
 ```
 
 Try a task such as `compose rotations` or an exact name such as `multiply`.
@@ -122,8 +124,8 @@ python -m pip install "quatops @ git+https://github.com/sheepfling/quatops.git@m
 python -m pip install "quatops[numpy] @ git+https://github.com/sheepfling/quatops.git@main#subdirectory=packages/quatops"
 ```
 
-From the `packages/quatops` directory of a local checkout, use `python -m pip install .` or
-`python -m pip install '.[numpy]'` respectively.
+From the `packages/quatops` directory of a local checkout, use
+`python -m pip install .` or `python -m pip install '.[numpy]'` respectively.
 
 ## Local CI
 
@@ -134,8 +136,9 @@ From `packages/quatops` or the repository root, run one command with Python 3.9â
 python3 -m scripts.ci
 ```
 
-The first run creates `.venv` inside the core project and installs development tools. Later runs
-reuse it. Look for `PASS` after lint, type checks, strict catalog verification
+The first run creates `.venv` inside the core project and installs
+development tools. Later runs reuse it. Look for `PASS` after lint, type
+checks, strict catalog verification
 and tests. See [checkout and troubleshooting](https://github.com/sheepfling/quatops/blob/main/packages/quatops/docs/contributing/VERIFICATION.md)
 for the clone command, individual checks and failure recovery.
 

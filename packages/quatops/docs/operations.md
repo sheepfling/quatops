@@ -24,8 +24,10 @@ mixing sources. Scalar-last storage alone cannot identify the algebra.
 Search a checkout by task or function name without installing dependencies.
 
 ```sh
-python3 -m scripts.core_catalog --find "compose rotations" --representation tuple --convention Hamilton
-python3 -m scripts.core_catalog --find "rotation matrix" --representation numpy --order wxyz --axis last --convention Hamilton
+python3 -m scripts.core_catalog --find "compose rotations" \
+  --representation tuple --convention Hamilton
+python3 -m scripts.core_catalog --find "rotation matrix" \
+  --representation numpy --order wxyz --axis last --convention Hamilton
 ```
 
 Spaces, hyphens and underscores are interchangeable. Exact names take

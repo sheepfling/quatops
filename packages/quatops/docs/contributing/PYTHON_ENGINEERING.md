@@ -14,11 +14,11 @@ dependencies out of the core distribution. The estimator is a local research
 consumer. Keep its wheel checks separate from the core-only PyPI workflow.
 Core releases use `v`-prefixed tags.
 
-**Python 3.9 is intentional for the QuatOps core alpha and shared CLI.** Preserve it during cleanup,
-typing and documentation work. The general Python 3.12 baseline and the
-3.12/3.15 Numba checks do not change the package minimum. Raising the floor
-requires an explicit breaking-change decision. Revisit these exceptions
-together when that happens.
+**Python 3.9 is intentional for the QuatOps core alpha and shared CLI.**
+Preserve it during cleanup, typing and documentation work. The general
+Python 3.12 baseline and the 3.12/3.15 Numba checks do not change the
+package minimum. Raising the floor requires an explicit breaking-change
+decision. Revisit these exceptions together when that happens.
 
 - The package metadata, Ruff target, Pyright target and oldest CI job must
   agree. Keep the installer and checkout commands usable on 3.9. Run mypy
@@ -276,7 +276,8 @@ it. Keep it outside the numerical runtime. Use typed fields, native
 constructors, `ConfigDict`, `model_validate` and `model_dump`. Prefer
 `extra="forbid"` for controlled schemas and `frozen=True` for immutable
 records. Select strictness according to the input contract. Enable default
-validation for models with defaults unless an exception is documented. Never bypass validation on untrusted input.
+validation for models with defaults unless an exception is documented.
+Never bypass validation on untrusted input.
 
 Document public fields with `Annotated[T, Field(description=...)]`.
 Omit defaults on required fields, including required nullable fields.

@@ -77,6 +77,7 @@ For standalone examples, run [attitude estimation](examples/demo.py) or
 [configured navigation](examples/navigation.py) with the switching extra.
 The attitude demo needs only the base install.
 
-From the repository root run `python3.12 -m scripts.ci --package quatops-estimation quick`
-for editable tests or omit `quick` to test installed wheels.
+From the repository root run
+`python3.12 -m scripts.ci --package quatops-estimation quick` for editable
+tests or omit `quick` to test installed wheels.
 See the [contributor guide](docs/contributing.md) for dependencies and compatibility checks.

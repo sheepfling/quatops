@@ -8,13 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from scripts import CORE, ROOT, ci
+from scripts import CORE, ROOT, _docs, ci
+from scripts._environment import VENV_PYTHON
 
 
 @pytest.mark.parametrize(
     "args, module, arguments, expected_cwd",
     [
         ([], "scripts.ci", [], CORE),
+        (["docs"], "scripts._docs", [], ROOT),
         (["--package", "quatops", "test"], "scripts.ci", ["test"], CORE),
         (["--package", "quatops-estimation"], "scripts._estimation", ["wheels"], ROOT),
         (
@@ -49,6 +51,36 @@ def test_dispatch(
 
     monkeypatch.setattr(subprocess, "call", check)
     assert ci.main(args) == 7
+
+
+@pytest.mark.parametrize("args", [["docs", "test"], ["--package", "quatops", "docs"]])
+def test_docs_is_repository_wide(args: list[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        ci.main(args)
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("mdrepo, rumdl", [(0, 0), (1, 0), (0, 2), (1, 2)])
+def test_both_markdown_checks_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mdrepo: int, rumdl: int
+) -> None:
+    """Run both tools from the private environment even after a finding."""
+    python = tmp_path / VENV_PYTHON
+    calls: list[list[str]] = []
+
+    def check(command: list[str | Path], *, cwd: Path) -> int:
+        assert cwd == ROOT
+        calls.append([str(arg) for arg in command])
+        return mdrepo if command[0] == python else rumdl
+
+    monkeypatch.setattr(_docs, "environment", lambda directory: python)
+    monkeypatch.setattr(_docs, "run", lambda *args: None)
+    monkeypatch.setattr(subprocess, "call", check)
+    assert _docs.main() == (mdrepo or rumdl)
+    assert calls == [
+        [str(python), "-I", "-m", "mdrepo", "check", "--summary", "."],
+        [str(python.with_name(f"rumdl{python.suffix}")), "check", "--no-cache", "."],
+    ]
 
 
 def test_core_floor_matches_matrix() -> None:
@@ -92,17 +124,19 @@ def test_trial_cli_json_and_conflicting_options() -> None:
         assert result.returncode == 2 and not result.stdout
 
 
-@pytest.mark.parametrize("failure", [False, True])
-def test_all_packages(monkeypatch: pytest.MonkeyPatch, failure: bool) -> None:
+@pytest.mark.parametrize("fail_at", [None, "scripts._docs", "scripts._estimation"])
+def test_all_packages(monkeypatch: pytest.MonkeyPatch, fail_at: str | None) -> None:
     calls: list[list[str]] = []
 
     def record(command: list[str], *, cwd: Path) -> int:
         calls.append(command[2:])
-        return 7 if failure and len(calls) == 2 else 0
+        return 7 if command[2] == fail_at else 0
 
     monkeypatch.setattr(subprocess, "call", record)
-    assert ci.main(["all-packages"]) == (7 if failure else 0)
-    expected = [["scripts.ci"], ["scripts._estimation", "wheels"]]
-    if not failure:
+    assert ci.main(["all-packages"]) == (7 if fail_at else 0)
+    expected = [["scripts._docs"]]
+    if fail_at != "scripts._docs":
+        expected.extend([["scripts.ci"], ["scripts._estimation", "wheels"]])
+    if fail_at is None:
         expected.append(["qualification.ci", "qualification"])
     assert calls == expected

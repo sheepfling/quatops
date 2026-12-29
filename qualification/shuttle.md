@@ -7,9 +7,9 @@ ends under a canopy. Both are synthetic filter experiments.
 
 ## Run one flight
 
-From the checkout root, use Python 3.12 or newer. Setup also runs the qualification tests.
-Use a fresh directory for each configuration. Generated traces and plots stay in
-`artifacts/` and out of both wheels.
+From the checkout root, use Python 3.12 or newer. Setup also runs the
+qualification tests. Use a fresh directory for each configuration.
+Generated traces and plots stay in `artifacts/` and out of both wheels.
 
 ```sh
 python3.12 -m scripts.ci qualification quick
@@ -46,9 +46,10 @@ estimated position and attitude errors. The gear and vehicle are schematic.
 | `trace.npz` | Time-stamped truth, measurements, estimates, uncertainties and the exact input settings |
 | `shuttle.mp4` | Optional 50-second animation from the trace |
 
-Preview produces the first two plots, a two-page PDF and `study.json`. The full report adds
-the navigation pages. Replotting uses the settings embedded in the trace, so
-editing a separate configuration cannot relabel an old flight.
+Preview produces the first two plots, a two-page PDF and `study.json`.
+The full report adds the navigation pages. Replotting uses the settings
+embedded in the trace, so editing a separate configuration cannot relabel
+an old flight.
 
 ## Try a different return
 
@@ -58,7 +59,8 @@ a missed atmospheric encounter raises an error.
 
 ```sh
 printf '%s\n' '{"vehicle":{"plan":{"phasing_s":1417.007}}}' > artifacts/shuttle/late.json
-python -m qualification.shuttle_report artifacts/shuttle/late --preview --config artifacts/shuttle/late.json
+python -m qualification.shuttle_report artifacts/shuttle/late \
+  --preview --config artifacts/shuttle/late.json
 ```
 
 For more changes, copy `study.json`, edit the copy and pass `--config` to a
@@ -88,8 +90,11 @@ area increases from 250 to 252 m². Compare it with an explicit preflight fit.
 
 ```sh
 printf '%s\n' '{"vehicle":{"orbiter":{"airframe":{"area_m2":252.0}}}}' > artifacts/shuttle/large-wing.json
-python -m qualification.shuttle_report artifacts/shuttle/wing --config artifacts/shuttle/large-wing.json --preview
-python -m qualification.shuttle_report artifacts/shuttle/refit --config artifacts/shuttle/large-wing.json --preview --refit
+python -m qualification.shuttle_report artifacts/shuttle/wing \
+  --config artifacts/shuttle/large-wing.json --preview
+python -m qualification.shuttle_report artifacts/shuttle/refit \
+  --config artifacts/shuttle/large-wing.json \
+  --preview --refit
 python -m qualification.shuttle_report artifacts/shuttle/wing-replay --config artifacts/shuttle/refit/study.json
 ```
 

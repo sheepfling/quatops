@@ -5,7 +5,8 @@
 Continue from [Custom state spaces and Davis partitions](inference.md) in the same session.
 
 Start with one representative prior, control interval and measurement. These
-checks ship with the estimator and run only when called. Continue the [motor example](inference.md) in a test or an interactive session.
+checks ship with the estimator and run only when called. Continue the
+[motor example](inference.md) in a test or an interactive session.
 
 ```python
 from quatops_estimation.verification import verify_observation, verify_process
@@ -47,9 +48,10 @@ calibration or long-run consistency. Use independent truth and the
 ## Replay a custom model against truth
 
 Use `verification.replay` when you have a sequence of controls, independent
-truth and sensor readings. For the motor from [the custom process](inference.md), a control of 0.25 balances
-drag at speed 5. Here the sensor has a fixed drift of 0.04. Truth is used
-only for scoring.
+truth and sensor readings. For the motor from
+[the custom process](inference.md), a control of 0.25 balances drag at
+speed 5. Here the sensor has a fixed drift of 0.04. Truth is used only
+for scoring.
 
 ```python
 from quatops_estimation.verification import Epoch, replay

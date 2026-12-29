@@ -42,7 +42,9 @@ from dataclasses import replace
 from quatops_estimation.aerodynamics import Aerodynamics, ExponentialAtmosphere
 from quatops_estimation.forces import BodyThrust
 
-vehicle = replace(satellite, position=(radius + 8000., 0., 0.), velocity=(40., 500., 0.))
+vehicle = replace(
+    satellite, position=(radius + 8000., 0., 0.), velocity=(40., 500., 0.)
+)
 air = Aerodynamics.csac(coefficient=0.002, density=1.2)
 atmosphere = ExponentialAtmosphere(
     air=air, radius=radius, scale_height=8000., angular_velocity=(0., 0., 7.292115e-5),

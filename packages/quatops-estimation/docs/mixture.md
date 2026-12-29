@@ -5,9 +5,9 @@
 Continue from [Verify a custom model](verification.md) in the same session.
 
 Use `quatops_estimation.mixture.Bank` for any common point type. For
-example, the motor from [the custom process](inference.md) can switch between two disturbance levels.
-`shared_mode` supplies the identity maps when all hypotheses use the same
-coordinates and observations.
+example, the motor from [the custom process](inference.md) can switch
+between two disturbance levels. `shared_mode` supplies the identity maps
+when all hypotheses use the same coordinates and observations.
 
 ```python
 from quatops_estimation import mixture

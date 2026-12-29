@@ -282,8 +282,11 @@ for each continuous arc. It includes the exact end once and keeps a final
 partial interval. Add the elapsed time of previous arcs for the absolute
 timestamp. The [road model](road.py) shows a non-orbital example.
 
-Run the walkthrough and its independent substitution checks from the repository root.
+Run the walkthrough and its independent substitution checks from the
+repository root.
 
 ```sh
-.venv-qualification/bin/python -m pytest -q qualification/tests/test_experiment.py qualification/tests/test_imm_replay.py
+.venv-qualification/bin/python -m pytest -q \
+  qualification/tests/test_experiment.py \
+  qualification/tests/test_imm_replay.py
 ```

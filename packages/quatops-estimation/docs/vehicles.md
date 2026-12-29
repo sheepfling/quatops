@@ -53,7 +53,7 @@ equally before and after the exact drag step. Use shorter steps if gravity
 or thrust changes velocity substantially. Lift, stall and rotational
 aerodynamics require a different model.
 
-### Prescribe changing air conditions and directional loads
+## Prescribe changing air conditions and directional loads
 
 Use a fresh set of conditions per interval. This example chooses a
 flow-relative load and a world z reference.
@@ -87,7 +87,8 @@ inverse mass in the coefficients.
 
 One RK4 step advances translation and its Jacobian together. Check step
 convergence for strong loads or rapid changes. Density, wind and reference are prescribed
-independently of the estimate and held over the step. Spatial gradients, moments and stall are outside this model.
+independently of the estimate and held over the step. Spatial gradients,
+moments and stall are outside this model.
 
 For known coefficients use the model directly. For separate coefficient
 studies, `air.coefficient_transition(dt)` preserves a constant uncertain
